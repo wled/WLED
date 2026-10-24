@@ -158,7 +158,7 @@ float acos_t(float x) {
 }
 
 float asin_t(float x) {
-  float res = M_PI_2 - acos_t(x);
+  float res = (float)M_PI_2 - acos_t(x);
   #ifdef WLED_DEBUG_MATH
   Serial.printf("asin: %f,%f,%f,(%f)\n",x,res,asin(x),res-asin(x));
   #endif
