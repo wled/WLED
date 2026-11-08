@@ -1,0 +1,9 @@
+{
+  "name": "sendspin_viz_client",
+  "build": {"libArchive": false},
+  "dependencies": {
+    "sendspin/sendspin-cpp": ">=0.9.5",
+    "bblanchon/arduinojson": ">=7.4.2",
+    "esphome/noise-c": ">=0.1.13"
+  }
+}
