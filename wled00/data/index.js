@@ -34,7 +34,7 @@ var tabs = ["Colors", "Effects", "Segments", "Presets"];
 // with no usermod UI.  When a usermod contributes UI through the "ui" section of its
 // cdata.json, tools/cdata.js appends data/um.js after this file and it replaces this object
 // with the real implementation.  See um.js for the module author's API.
-var WLED = {module(){}, _emit(){}, _refill(){}, _fill(){}};
+var WLED = {module(){}, _emit(){}, _refill(){}, _fill(){}, _msg(){}};
 var _selFxInterval = null; // interval ID for selected effect position update
 var cfg = {
 	theme:{base:"dark", bg:{url:"", rnd: false, rndGrayscale: false, rndBlur: false}, alpha:{bg:0.6,tab:0.8}, color:{bg:""}},
@@ -1439,6 +1439,7 @@ function makeWS() {
 		if (e.data instanceof ArrayBuffer) return; // liveview packet
 		var json = JSON.parse(e.data);
 		if (json.leds) return; // JSON liveview packet
+		if (WLED._msg(json)) return; // fully consumed by usermod UI listeners, see um.js
 		clearTimeout(jsonTimeout);
 		jsonTimeout = null;
 		lastUpdate = new Date();
