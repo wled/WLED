@@ -105,10 +105,21 @@ During `setup()`, the usermod registers all TFT pins (MOSI, SCLK, CS, DC, RST, B
 
 ## Runtime configuration
 
-The usermod exposes one config key visible in the WLED settings UI:
+The usermod exposes these config keys in the WLED settings UI:
 
 | Key | Default | Description |
 |-----|---------|-------------|
 | `enabled` | `true` | Enable or disable the display. When disabled, the backlight is turned off immediately. |
+| `mirror bus` | `-1` | LED output to show on the display (0 = first output in LED settings). `-1` shows the status screen only. |
+| `mirror width` | `0` | LEDs per row of the mirrored output. `0` uses the 2D matrix width, or a single row when 2D is not configured. |
+| `mirror serpentine` | `false` | Odd rows run right to left, as on many wired matrices. |
 
 Settings are persisted in `cfg.json` under the `"TFT Display"` key.
+
+## LED mirror
+
+When `mirror bus` is set, the display shows that LED output as a grid of squares, scaled to fill the screen, with a two-line status band underneath. Pixels are read from the output's buffer in row order, so the display matches the physical wiring of that output.
+
+To use the display as a matrix with no LEDs attached, add an LED output of type **Null (no output)** with the desired LED count (width x height), and set up the 2D matrix in LED settings with a matching size, non-serpentine and starting top left. The Null type keeps a pixel buffer like a network output but never sends anything. Its "Config" field is unused.
+
+The mirror updates at up to 30 frames per second and only redraws LEDs that changed. In mirror mode the backlight timeout only applies while the LEDs are off.
