@@ -13,7 +13,7 @@ Example for customledtypes.json
  "i" = firmware type ID. Required for legacy types and "dynamic" types needing firmware-specific handling
        (like per frame prefix, etc.); it must match a TYPE_* ID in const.h
  "dyn" = dynamic type with a firmware ID (see above) note: must not be set for legacy types!
- "t" = type: D=digital, 2P=clock+data, A...=analog/PWM, N=network, H=HUB75, empty=on/off
+ "t" = type: D=digital, 2P=clock+data, A...=analog/PWM, N=network, V=virtual (no GPIO), H=HUB75, empty=on/off
  "n" = display name
  "cm" = channel map: 1=R, 2=G, 3=B, 4=W, 5=WW, 6=CW; order matters for digital types
  "cinv" = list of inverted channels, { "cm": "213", "cinv": 23 } inverts red and blue, use an array for channels >= 10 "cinv": [1, 4, 12]
@@ -63,6 +63,7 @@ Example for customledtypes.json
 	{ "i": 82, "t": "N", "n": "Art-Net RGB (network)",  "cm": "123" },
 	{ "i": 88, "t": "N", "n": "DDP RGBW (network)",     "cm": "1234" },
 	{ "i": 89, "t": "N", "n": "Art-Net RGBW (network)", "cm": "1234" },
+	{ "i": 83, "t": "V", "n": "Null (no output)",       "cm": "123" },
 
 	{ "i": 65, "t": "H", "n": "HUB75 (Half Scan)",    "cm": "123" },
 	{ "i": 66, "t": "H", "n": "HUB75 (Quarter Scan)", "cm": "123" }

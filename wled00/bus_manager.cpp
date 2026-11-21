@@ -1185,7 +1185,7 @@ BusNetwork::BusNetwork(const BusConfig &bc)
   _client = IPAddress(bc.pins[0],bc.pins[1],bc.pins[2],bc.pins[3]);
   #ifdef ARDUINO_ARCH_ESP32
   _hostname = bc.text;
-  resolveHostname(); // resolve hostname to IP address if needed
+  if (bc.type != TYPE_VIRTUAL_NULL) resolveHostname(); // resolve hostname to IP address if needed
   #endif
   _data = (uint8_t*)d_calloc(_len, _UDPchannels);
   _valid = (_data != nullptr);
@@ -1205,6 +1205,7 @@ void BusNetwork::setPixelColor(unsigned pix, uint32_t c) {
   if (_hasWhite) _data[offset+3] = W(c);
 }
 
+// returns the buffered color without brightness or gamma applied (TYPE_VIRTUAL_NULL consumers rely on this)
 uint32_t BusNetwork::getPixelColor(unsigned pix) const {
   if (!_valid || pix >= _len) return 0;
   unsigned offset = pix * _UDPchannels;
@@ -1212,7 +1213,7 @@ uint32_t BusNetwork::getPixelColor(unsigned pix) const {
 }
 
 void BusNetwork::show() {
-  if (!_valid || !canShow()) return;
+  if (!_valid || !canShow() || _type == TYPE_VIRTUAL_NULL) return;
   _broadcastLock = true;
   realtimeBroadcast(_UDPtype, _client, _len, _data, _bri16 >> 8, hasWhite());
   _broadcastLock = false;
