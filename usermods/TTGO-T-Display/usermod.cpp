@@ -406,13 +406,14 @@ bool readFromConfig(JsonObject& root) override
   // default settings values could be set here (or below using the 3-argument getJsonValue()) instead of in the class definition or constructor
   // setting them inside readFromConfig() is slightly more robust, handling the rare but plausible use case of single value being missing after boot (e.g. if the cfg.json was manually edited and a value was removed)
   JsonObject top = root[FPSTR(_name)];
-  bool configComplete = !top.isNull();
+  if (top.isNull()) return false;  // section not included (e.g. another usermod's settings were saved): keep current values
 
+  bool configComplete = true;
   const int8_t oldMirrorBus = mirrorBus;
   configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
-  configComplete &= getJsonValue(top[FPSTR(_mirrorBus)], mirrorBus, -1);
-  configComplete &= getJsonValue(top[FPSTR(_mirrorWidth)], mirrorWidth, 0);
-  configComplete &= getJsonValue(top[FPSTR(_mirrorSerpentine)], mirrorSerpentine, false);
+  configComplete &= getJsonValue(top[FPSTR(_mirrorBus)], mirrorBus);
+  configComplete &= getJsonValue(top[FPSTR(_mirrorWidth)], mirrorWidth);
+  configComplete &= getJsonValue(top[FPSTR(_mirrorSerpentine)], mirrorSerpentine);
   if (mirrorBus < -1) mirrorBus = -1;
 
   // force a full redraw: a relayout when mirroring, or the full info screen when mirroring was switched off
