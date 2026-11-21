@@ -115,13 +115,16 @@ var WLED = (function () {
 			// --- mounting --------------------------------------------------------------
 			// This module's own element in a named slot, created on first use.  The module
 			// owns everything inside it; the core owns where it sits.
-			slot: function (name) {
+			// AI: `o.top` (taken on first use) puts the element before the host's own content
+			// rather than after it; top elements keep the order their modules asked in.
+			slot: function (name, o) {
 				var s = SLOTS[name];
 				if (!s) { warn('unknown slot "' + name + '" (module "' + id + '")'); return d.createElement('div'); }
 				var k = name + ' ' + id;
 				if (!slotEls[k]) {
 					var el = d.createElement(s.tag);
 					el.className = 'um um-' + id;
+					el.umTop = !!(o && o.top);
 					slotEls[k] = el;
 					attachSlot(name, el);
 				}
@@ -211,7 +214,12 @@ var WLED = (function () {
 
 	function attachSlot(name, el) {
 		var host = SLOTS[name].host();
-		if (host) host.appendChild(el);
+		if (!host) return;
+		if (!el.umTop) { host.appendChild(el); return; }
+		// AI: after the top elements already there, before the core's first child
+		var a = host.firstChild;
+		while (a && a.umTop && a !== el) a = a.nextSibling;
+		host.insertBefore(el, a);
 	}
 
 	// Re-attach the elements of a volatile slot after the core rebuilt its host.
