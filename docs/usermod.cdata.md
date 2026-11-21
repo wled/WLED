@@ -45,13 +45,12 @@ So the common case — serve one page, compressed and minified — needs only `f
 
 Splices `.css`/`.htm`/`.js` into a WLED page **before** minification, so the assets ship
 in that page's single gzipped payload — no extra endpoint, no JS in C++ literals.
-CSS is inlined into `<head>`; markup and scripts into `<body>` (markup first, then
-scripts). A script registers itself by calling `WLED.module("<id>", function(WLED) { … })`
-in its own source; that call hands it the namespaced UI facade defined in
-`wled00/data/um.js` in the WLED repo (bundled only when something contributes; the
-module author's reference is the runtime API link at the end of this section).
-**Markup is appended exactly as written** — the build adds no wrapper and rewrites
-nothing, so a `<template>`'s id is whatever your file says it is.
+CSS is inlined into `<head>`; templates and scripts into `<body>` (templates first, then
+scripts). The build wraps every file it splices: each `.htm` becomes one `<template>`, and
+each script is wrapped in a `WLED.module()` call that hands it the namespaced UI facade
+defined in `wled00/data/um.js` in the WLED repo (bundled only when something contributes;
+the module author's reference is the runtime API link at the end of this section). So
+contributed files hold only their contents, never the wrapper.
 
 Nothing is sorted: usermods land in the order their manifests reach the build, and a
 usermod's own files in `sources` order. Note that `sources` order is honoured *within
@@ -64,6 +63,7 @@ page, so a manifest listing `.js` before `.htm` still gets its markup first.
 | `sources` | array | *required* | Files to contribute, in load order. Non-empty. |
 | `api` | int | `1` | UI extension API version the code targets. Only `1` is supported. |
 | `srcDir` | string | `data` | Source folder, relative to the manifest. |
+| `module` | string | usermod folder name | Module id: namespaces this contribution's templates and slots. Letters, digits, `_` and `-`, starting with a letter or digit. Two usermods claiming the same id for one `target` fail the build; set `module` explicitly when the folder name is not usable or collides. |
 
 ### `ui[].sources[]`
 
@@ -72,80 +72,91 @@ Either a bare filename string, or an object:
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `file` | string | *required* | Source filename under `srcDir`. |
-| `type` | enum | inferred from extension | How the file is spliced: `css`, `html`, or `script`. Required when the extension isn't `.css`/`.htm`/`.html`/`.js`. |
+| `type` | enum | inferred from extension | How the file is spliced: `css`, `template`, or `script`. Required when the extension isn't `.css`/`.htm`/`.html`/`.js`. |
 
-Extension → type: `.css`→`css`, `.htm`/`.html`→`html`, `.js`→`script`.
+Extension → type: `.css`→`css`, `.htm`/`.html`→`template`, `.js`→`script`.
 
 | Type | Where it goes | What the build adds |
 |---|---|---|
 | `css` | before `</head>` | wrapped in `<style>…</style>` |
-| `html` | before `</body>` | **nothing** — appended verbatim |
-| `script` | before `</body>`, after the markup | wrapped in `<script>…</script>` |
+| `template` | before `</body>` | wrapped in `<template id="um-<module>-<basename>">…</template>` |
+| `script` | before `</body>`, after the templates | wrapped in `<script>WLED.module("<module>", function(WLED) {…});</script>` |
+
+`<basename>` is the file name without its last extension (`panel.htm` → `panel`,
+`panel.tpl.htm` → `panel.tpl`); letters, digits, `.`, `_` and `-` only.
 
 ## Writing a module
 
-The build supplies the `<script>` tag and nothing else. A contributed script is an
-ordinary script that registers itself:
+A contributed script holds only the body of its module — the build supplies the
+`<script>` tag and the `WLED.module()` call around it:
 
 ```js
-// ui/example.js
-WLED.module("example", function(WLED) {
-	// `WLED` here is this module's own view of the API -- slots, templates, events.
-	WLED.slot('info').appendChild(WLED.row('Hello', 'world'));
-});
+// data/example.js
+// `WLED` here is this module's own view of the API -- slots, templates, events.
+WLED.slot('info').appendChild(WLED.row('Hello', 'world'));
 ```
 
-The id you pass is what namespaces this module's slots, and what `WLED.tpl()` prepends
-when looking a template up (`um-example-panel` for `WLED.tpl('panel')`). It lives in
-this one place; the manifest does not know or care about it.
+becomes, in the page:
 
-Nothing checks that a contributed script registers at all. One that never calls
-`WLED.module()` still parses, ships, and runs against the bare global `WLED` — which
-carries only `module` — so it dies on its first `WLED.slot(...)`. The failure is confined
-to that one `<script>`; everything else on the page carries on, so the symptom is one
-usermod quietly missing.
+```html
+<script>WLED.module("example",function(WLED){
+// data/example.js
+...
+});</script>
+```
 
-Two scripts registering under the same id each get their own facade but share that id's
-slots and templates, which is how a module can span several files. Two different usermods
-sharing an id share them the same way — so pick one unlikely to collide, and note this is
-visible in the two source files rather than something the build arbitrates.
+The module id comes from the manifest (`module`, or the usermod folder name). It is what
+namespaces this module's slots, and what `WLED.tpl()` prepends when looking a template up
+(`um-example-panel` for `WLED.tpl('panel')`).
 
-Note that `WLED` inside the factory is a *parameter*, shadowing the global of the same
-name. Omit it from the signature and you get the global instead, which does not carry
-`slot`/`tpl`/`on`.
+**Each file is its own function scope.** Top-level `var`s and functions are local to the
+wrapper: they are not globals, and a module's other `.js` files cannot see them either.
+Anything that must be reachable by name from outside — an inline `onclick="…"` handler in
+a template, or a helper shared between two of your files — has to be assigned to `window`
+explicitly:
+
+```js
+function exRefresh() { WLED.send({v: true}); }
+window.exRefresh = exRefresh; // called from onclick="exRefresh()" in panel.htm
+```
+
+Pick such global names to be unlikely to collide (e.g. prefix them); they share one
+namespace with the core UI and every other usermod. Prefer `addEventListener` on the
+cloned template where you can, which needs no global at all.
+
+Each script is compiled as the function body it becomes, so a syntax error fails the build
+and names the file, rather than shipping a script that never runs. A runtime error is
+confined to that one `<script>`; everything else on the page carries on, so the symptom is
+one usermod quietly missing.
 
 ## Writing markup
 
-An `html` source is copied into the page as-is, so one file can hold as many
-`<template>` elements as you like — and anything else you want in the page:
+Each `.htm` source becomes exactly one `<template>`, so one file holds one template's
+content — split markup that is cloned separately into separate files:
 
 ```html
-<!-- ui/templates.htm -->
-<template id="um-example-panel">
-  <p class="labels hd">Example usermod</p>
-  <button class="btn btn-s ex-refresh">Refresh</button>
-</template>
-
-<template id="um-example-segment">
-  <div class="ex-seg">Example: <span class="ex-len">?</span> LEDs</div>
-</template>
+<!-- data/panel.htm -->
+<p class="labels hd">Example usermod</p>
+<button class="btn btn-s ex-refresh">Refresh</button>
 ```
 
-`WLED.tpl('panel')` in your script looks up the element id `um-<id>-panel`, where `<id>`
-is the one you passed to `WLED.module()` — so the two ends of the wiring are both things
-you can grep for. That prefix is not etiquette —
-it is what `tpl()` searches for, and a template without it cannot be found. It also keeps
-you clear of the core's ids and other usermods', which share one global namespace. The
-element found must be a `<template>`; `tpl()` clones its content, warns to the browser
-console and returns an empty fragment if the name does not resolve.
+```html
+<!-- data/segment.htm -->
+<div class="ex-seg">Example: <span class="ex-len">?</span> LEDs</div>
+```
+
+With `module` `example`, these become `<template id="um-example-panel">` and
+`<template id="um-example-segment">`, and the script clones them with `WLED.tpl('panel')`
+and `WLED.tpl('segment')`. The prefix keeps them clear of the core's ids and other
+usermods', which share one global namespace. `tpl()` clones the template's content, warns to
+the browser console and returns an empty fragment if the name does not resolve.
 
 The runtime side of this — `tpl()`, slots, events, helpers — is documented at
 [kno.wled.ge/advanced/custom-features](https://kno.wled.ge/advanced/custom-features/#extending-the-main-web-ui).
 
-Because nothing is rewritten, nothing is checked here either. Close your tags: an unclosed
-element is not an error, it swallows what follows. The minifier closes it at the end of the
-document, and since the module's `<script>` is appended *after* the markup, an unclosed
-`<template>` captures that script and it silently never runs.
+Close your tags: an unclosed element is not an error, it swallows what follows. Since the
+template is closed by the build, the damage stays inside the template's own content.
 
-A `css` or `script` source *is* wrapped in a tag this build supplies, so those two may not
-contain `</style>` / `</script>`; `html` has no such limit.
+Because every source is wrapped in a tag this build supplies, a `css`, `template` or
+`script` source may not contain `</style>`, `</template>` or `</script>` respectively; the
+build fails rather than let it end the wrapper early.
