@@ -3182,7 +3182,8 @@ function move(e)
 function size()
 {
 	wW = window.innerWidth;
-	var h = gId('top').clientHeight;
+	const t = gId('top');
+	var h = t.offsetTop + t.clientHeight; // bottom edge: the bar sits below the dev banner
 	sCol('--th', h + "px");
 	sCol('--bh', gId('bot').clientHeight + "px");
 	if (isLv) h -= 4;
