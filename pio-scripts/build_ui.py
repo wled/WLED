@@ -165,9 +165,8 @@ def _register_ui_build(xenv, result):
     # By default SCons removes a builder's targets before running its action.
     # Because every header is a target of this one Command, editing any single
     # UI source would delete ALL of them, cdata.js would then see them missing
-    # and rebuild every one (each with a fresh WEB_BUILD_TIME), and everything
-    # that #includes a generated header would needlessly recompile.  Mark the
-    # targets Precious so SCons leaves them in place and cdata.js's own
+    # and rebuild every one, and everything that #includes a generated header
+    # would needlessly recompile.  Mark the targets Precious so SCons leaves them in place and cdata.js's own
     # per-job staleness check does the incremental rebuild.  (Precious only
     # affects pre-build removal, not `pio run -t clean`.)
     env.Precious(ui_cmd)

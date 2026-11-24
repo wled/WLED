@@ -30,7 +30,7 @@ const crypto = require("node:crypto");
 const packageJson = require("../package.json");
 
 // The heavy third-party packages (web-resource-inliner, clean-css,
-// html-minifier-terser) are require()d lazily inside the functions that use
+// html-minifier-terser, @gfx/zopfli) are require()d lazily inside the functions that use
 // them.  This keeps the --emit-deps dependency-graph pass working before
 // `npm ci` has populated node_modules, and keeps node startup cheap.
 
@@ -47,11 +47,6 @@ async function gzipBest(str) {
   return zopfli.gzipAsync(Buffer.from(str, "utf8"), { numiterations: 10 });  // more than 10 iterations have diminishing returns and slow down build time
 }
 
-// Generate build timestamp as UNIX timestamp (seconds since epoch)
-function generateBuildTime() {
-  return Math.floor(Date.now() / 1000);
-}
-
 const singleHeader = `/*
  * Binary array for the Web UI.
  * gzip is used for smaller size and improved speeds.
@@ -59,9 +54,6 @@ const singleHeader = `/*
  * Please see https://kno.wled.ge/advanced/custom-features/#changing-web-ui
  * to find out how to easily modify the web UI source!
  */
-
-// Automatically generated build time for cache busting (UNIX timestamp)
-#define WEB_BUILD_TIME ${generateBuildTime()}
 
 `;
 
