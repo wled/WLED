@@ -7189,7 +7189,7 @@ void mode_vu_meter() {
       color = SEGCOLOR(2);
     } else {
       // otherwise use the color from the palette at the current height
-      const uint8_t topColorIdx = min(255, mapf(vuState->topLED, 0, SEGLEN - 1, 0, 255));
+      const uint8_t topColorIdx = min(255.0f, mapf(vuState->topLED, 0, SEGLEN - 1, 0, 255));
       color = SEGMENT.color_from_palette(topColorIdx, false, PALETTE_SOLID_WRAP, 0);
     }
 
