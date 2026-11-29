@@ -51,7 +51,7 @@ BitBangBus::BBstate* BitBangBus::_bitBangState = nullptr;
     __asm__ __volatile__("rsr %0,ccount" : "=a"(ccount));
     return ccount;
   }
-  static constexpr uint32_t LATENCY_CYCLES = 16;
+  static constexpr uint32_t LATENCY_CYCLES = 17; // best values: 16 for 160MHz, 18 for 80MHz, 17 is the compromise
 #else
 
   static inline __attribute__((always_inline)) uint32_t getCycleCount() {
