@@ -6,7 +6,7 @@
 	<title>LED Settings</title>
 	<style> html { visibility: hidden; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
 	<script>
-		var maxD=1,maxPARHW=0,maxRMT=0,maxBB=0,maxA=1,chipID=0,maxM=4000,maxPB=2048,maxL=1664,maxCO=5,maxBT=4,dmaDef=2048; // limits and constants (updated in bLimits())
+		var maxD=1,maxPARHW=0,maxRMT=0,maxBB=0,maxA=1,chipID=0,maxM=4000,maxPB=2048,maxL=1664,maxCO=5,maxBT=4,dmaDef=2048,maxCustomCh=0; // limits and constants (updated in bLimits())
 		var hasPSRAM=false; // set from /json/info on page load
 		var customStarts=false,startsDirty=[];
 		function off(n)    { let el = gN(n); freePin(parseInt(el.value)); el.value = -1; pinDropdowns(); }
@@ -59,13 +59,14 @@
 			}
 			let nch = map.length;
 			if (d.Sf["CBch"+n]) d.Sf["CBch"+n].value = nch;
-			for (let ci = 0; ci < 6; ci++) {
-				let sel = d.Sf["CBc"+ci+n];
+			for (let ci = 0; ci < maxCustomCh; ci++) {
+				const id = chrID(ci);
+				let sel = d.Sf["CBc"+id+n];
 				if (sel) sel.value = ci < map.length ? map[ci] : 0;
+				if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].checked = false;
 			}
 			if (d.Sf["CBb"+n]) d.Sf["CBb"+n].checked = is16b(t);
 			if (d.Sf["CBio"+n]) d.Sf["CBio"+n].checked = !!type.io;
-			for (let ci = 0; ci < 6; ci++) if (d.Sf["CBi"+ci+n]) d.Sf["CBi"+ci+n].checked = false;
 			// apply native timing defaults from firmware metadata
 			if (type) {
 				if (d.Sf["CBt0h"+n]) d.Sf["CBt0h"+n].value = type.t0h || 300;
@@ -78,8 +79,8 @@
 		// check if custom bus has white channel  TODO: should remove hasW() or better make this into hasW()
 		function busHasWhite(n, t) {
 			if (!isCst(n)) return hasW(t);
-			const count = Number(d.Sf["CBch"+n].value);
-			for (let i=0; i<count; i++) if (Number(d.Sf["CBc"+i+n].value) >= 4) return true;
+			const count = Math.min(Number(d.Sf["CBch"+n]?.value) || 0, maxCustomCh);
+			for (let i=0; i<count; i++) if (Number(d.Sf["CBc"+chrID(i)+n]?.value) >= 4) return true;
 			return false;
 		}
 		// iterate every configured LED bus: fn(n, t, sel, idx)
@@ -123,7 +124,7 @@
 			});	// If we set async false, file is loaded and executed, then next statement is processed
 			if (loc) d.Sf.action = getURL('/settings/leds');
 		}
-		function bLimits(c,p,m,l,o,di,r,i,bb,a,n,dm) {
+		function bLimits(c,p,m,l,o,di,r,i,bb,a,n,dm,cc) {
 			chipID = c;		// chip/platformID - 0 = ESP8266, 1 = ESP32, 2 = C3, 3 = S2, 4 = S3, 5 = C5, 6 = C6, 7 = C61, 8 = P4
 			maxPB = p;		// maxPB - max LEDs per bus
 			maxM  = m;		// maxM - max LED memory
@@ -136,6 +137,7 @@
 			maxA  = a;		// maxA - max analog channels (LEDC), per-platform values are WLED_MAX_ANALOG_CHANNELS in const.h
 			maxBT = n;		// maxBT - max buttons
 			dmaDef = dm;	// DMA buffer size
+			maxCustomCh = cc;	// maxCustomCh - max channels per custom bus, WLEDpixelBus::MAX_CUSTOM_CHANNELS in WLEDpixelBus.h
 		}
 		function is8266() { return chipID == 0; } // NOTE: see const.h: WLED_PLATFORM_ID (TODO: use info json lookup instead)
 		// Returns true if bus n on ESP8266 uses parallel BitBang output (pin is not GPIO1/2/3 which use UART/DMA)
@@ -441,12 +443,15 @@
 				gId("custtoggle"+n).style.display = (cstElig && d.Sf.AS.checked) ? "inline":"none";
 				if (!cstElig && d.Sf["CBen"+n]) d.Sf["CBen"+n].checked = false; // type no longer eligible: disable customization
 				gId("custbus"+n).style.display = isCst(n) ? "inline":"none";
-				if (isCst(n)) {
-					const nch = parseInt(d.Sf["CBch"+n]?.value)||3;
-					for (let ci=0; ci<6; ci++) {
-						let row = gId("CBrow"+n+"_"+ci);
-						if (row) row.style.display = (ci < nch) ? "" : "none"; // show/hide custom-bus channel rows
-					}
+				const cst = isCst(n);
+				const nch = parseInt(d.Sf["CBch"+n]?.value)||3;
+				for (let ci=0; ci<maxCustomCh; ci++) {
+					const show = cst && (ci < nch);
+					let row = gId("CBrow"+n+"_"+ci);
+					if (row) row.style.display = show ? "" : "none"; // show/hide custom-bus channel rows
+					const id = chrID(ci);
+					if (d.Sf["CBc"+id+n]) d.Sf["CBc"+id+n].disabled = !show;
+					if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].disabled = !show;
 				}
 				gId("dig"+n+"c").style.display = (isAna(t) || isHub75(t)) ? "none":"inline";              // hide count for analog
 				gId("dig"+n+"r").style.display = (isVir(t)) ? "none":"inline";              // hide reversed for virtual
@@ -642,6 +647,14 @@
 			var s = chrID(i);
 
 			if (n==1) {
+				let cbChOpts = "";
+				for (let ci = 1; ci <= maxCustomCh; ci++) cbChOpts += `<option value="${ci}"${ci===3?" selected":""}>${ci}</option>`;
+				let cbRows = "";
+				const chOpts = '<option value="0">Unused</option><option value="1">R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option>';
+				for (let ci = 0; ci < maxCustomCh; ci++) {
+					const id = chrID(ci);
+					cbRows += `<tr id="CBrow${s}_${ci}"${ci>=3?' style="display:none"':''}><td>Ch${ci+1}</td><td><select name="CBc${id}${s}">${chOpts}</select></td><td><input type="checkbox" name="CBi${id}${s}"></td></tr>`;
+				}
 // npm run build has trouble minimizing spaces inside string
 				var cn = `<div class="iST" style="background: #111; border-radius: 20px;padding: 12px;margin: 12px">
 ${i+1}:
@@ -703,9 +716,7 @@ LED Timing: <select name="SF${s}">
 <div id="dig${s}a" style="display:inline"><br>Auto-calculate W channel from RGB:<br><select name="AW${s}"><option value=0>None</option><option value=1>Brighter</option><option value=2>Accurate</option><option value=3>Dual</option><option value=4>Max</option></select>&nbsp;</div>
 <div id="custtoggle${s}" style="display:none"><br>Customize bus: <input type="checkbox" name="CBen${s}" onchange="if(this.checked) presetCustomDefaults('${s}', parseInt(d.Sf['LT${s}'].value)); UI();"></div>
 <div id="custbus${s}" style="display:none">
-<br>Custom Bus: channels: <select name="CBch${s}" onchange="UI()">
-<option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option>
-</select>
+<br>Custom Bus: channels: <select name="CBch${s}" onchange="UI()">${cbChOpts}</select>
 <br>16-bit: <input type="checkbox" name="CBb${s}" onchange="UI()">
 <div id="CBio${s}"><br>Invert Out: <input type="checkbox" name="CBio${s}"></div>
 <br>Timing (ns/µs):
@@ -721,12 +732,7 @@ LED Timing: <select name="SF${s}">
 </table>
 <table style="font-size:0.85em;margin:0 auto">
 <tr><th></th><th>Color</th><th>Invert</th></tr>
-<tr id="CBrow${s}_0"><td>Ch1</td><td><select name="CBc0${s}"><option value="0">Unused</option><option value="1">R</option><option value="2" selected>G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi0${s}"></td></tr>
-<tr id="CBrow${s}_1"><td>Ch2</td><td><select name="CBc1${s}"><option value="0">Unused</option><option value="1" selected>R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi1${s}"></td></tr>
-<tr id="CBrow${s}_2"><td>Ch3</td><td><select name="CBc2${s}"><option value="0">Unused</option><option value="1">R</option><option value="2">G</option><option value="3" selected>B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi2${s}"></td></tr>
-<tr id="CBrow${s}_3" style="display:none"><td>Ch4</td><td><select name="CBc3${s}"><option value="0" selected>Unused</option><option value="1">R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi3${s}"></td></tr>
-<tr id="CBrow${s}_4" style="display:none"><td>Ch5</td><td><select name="CBc4${s}"><option value="0" selected>Unused</option><option value="1">R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi4${s}"></td></tr>
-<tr id="CBrow${s}_5" style="display:none"><td>Ch6</td><td><select name="CBc5${s}"><option value="0" selected>Unused</option><option value="1">R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi5${s}"></td></tr>
+${cbRows}
 </table>
 </div>
 </div>`;
@@ -745,7 +751,8 @@ LED Timing: <select name="SF${s}">
 						}
 					}
 				});
-				for (let ci = 0; ci < 6; ci++) d.Sf["CBc"+ci+s].onchange = UI;
+				d.Sf["CBc0"+s].value = 2; d.Sf["CBc1"+s].value = 1; d.Sf["CBc2"+s].value = 3;
+				for (let ci = 0; ci < maxCustomCh; ci++) d.Sf["CBc"+chrID(ci)+s].onchange = UI;
 				enLA(d.Sf["LAsel"+s],s); // update LED mA
 				// temporarily set to virtual (network) type to avoid "same type" exception during dropdown update
 				let sel = d.getElementsByName("LT"+s)[0];
@@ -943,9 +950,10 @@ Swap: <select id="xw${s}" name="XW${s}">
 								d.getElementsByName("CBb"+n)[0].checked = v.c16;
 								d.getElementsByName("CBio"+n)[0].checked = v.cio;
 								["t0h","t0l","t1h","t1l","rst"].forEach(k => d.getElementsByName("CB"+k+n)[0].value = v["c"+k]);
-								for (let j=0; j<6; j++) {
-									d.getElementsByName("CBc"+j+n)[0].value = v.cmap[j] ?? 0;
-									d.getElementsByName("CBi"+j+n)[0].checked = ((v.cinv || 0) >> j) & 1;
+								for (let j=0; j<maxCustomCh; j++) {
+									const id = chrID(j);
+									d.getElementsByName("CBc"+id+n)[0].value = v.cmap[j] ?? 0;
+									d.getElementsByName("CBi"+id+n)[0].checked = ((v.cinv || 0) >>> j) & 1;
 								}
 							}
 						});
