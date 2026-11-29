@@ -106,6 +106,7 @@ static_assert(DEFAULT_DMA_BUFFER_SIZE <= 4092, "DEFAULT_DMA_BUFFER_SIZE exceeds 
 
 // packed into ColorEncoder::_pixelFormat: upper nibble = flags
 static constexpr uint8_t NCHF_16BIT  = 0x10; // 16-bit per color (UCS8903/8904/7604, SM16825)
+static constexpr uint8_t NCHF_INVERT = 0x20; // output inversion
 static constexpr uint8_t NCHF_CUSTOM = 0x40; // custom channel map: _channelMap[] drives encoding
 // 0x80 reserved
 

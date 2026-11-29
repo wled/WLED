@@ -241,6 +241,7 @@ bool Esp8266DmaBus::allocateEncodeBuffer(uint16_t numPixels, uint8_t bytesPerPix
   if (!_encodeBuffer) { _encodeBufferSize = 0; return false; }
   _encodeBufferSize = needed;
   _pixelData = _encodeBuffer + prefixBytes;
+  clearEncodeBuffer(); // pixel storage starts as black; only framing is written below
   updatePrefix(_framingData, _prefixLen);
   if (_suffixLen > 0) {
     uint32_t* dst = (uint32_t*)(_pixelData + pixelBytes);
