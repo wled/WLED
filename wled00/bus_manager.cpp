@@ -131,11 +131,11 @@ uint32_t Bus::autoWhiteCalc(uint32_t c, CctPixel &cctResult, int16_t cctValue) c
   return c;
 }
 
-// Default implementation for Bus::getChannelLayout() — returns a static default.
-// BusDigital and BusPlaceholder return their stored layout instead.
-const BusChannelLayout& Bus::getChannelLayout() const {
-  static const BusChannelLayout _defaultLayout;
-  return _defaultLayout;
+// Default implementation for Bus::getBusProperties() — returns static defaults.
+// BusDigital and BusPlaceholder return their stored properties instead.
+const WLEDpixelBus::BusProperties& Bus::getBusProperties() const {
+  static const WLEDpixelBus::BusProperties _defaultProperties;
+  return _defaultProperties;
 }
 
 BusDigital::BusDigital(const BusConfig &bc)
@@ -148,7 +148,7 @@ BusDigital::BusDigital(const BusConfig &bc)
 , _milliAmpsLimit(0)
 , _driverType(bc.driverType) // Store driver preference (0=RMT, 1=I2S)
 , _busPtr(nullptr)
-, _channels(bc.channels) // configured layout as passed (user-entered values when custom)
+, _properties(bc.properties)
 {
   DEBUGBUS_PRINTLN(F("Bus: Creating digital bus."));
   _busSpeedFactor = bc.busSpeedFactor;
@@ -192,22 +192,26 @@ BusDigital::BusDigital(const BusConfig &bc)
   bool colorOrderMapApplies = true;
   if (!is2Pin(bc.type)) {
     _protocolType = bc.type; // parallel drivers share the first bus's timing, not its complete wire protocol
-    BusChannelLayout wireLayout = bc.channels;
-    if (!wireLayout.custom && wireLayout.numChannels == 0)
-      resolveChannelLayout(wireLayout, _protocolType, bc.colorOrder);
-    _busProperties = makeBusProperties(wireLayout, _protocolType); // single assembly point for the wire descriptor
-    if (_busProperties.numChannels == 0 || _busProperties.numChannels > WLEDpixelBus::MAX_CUSTOM_CHANNELS) {
+    if (!_properties.custom && _properties.numChannels == 0)
+      resolveChannelLayout(_properties, _protocolType, bc.colorOrder);
+    WLEDpixelBus::BusProperties wireProperties = makeWireProperties(_properties, _protocolType);
+    if (wireProperties.numChannels == 0 || wireProperties.numChannels > WLEDpixelBus::MAX_CUSTOM_CHANNELS) {
       cleanup();
       return;
     }
-    _busPtr = PixelBusAllocator::create(_protocolType, _pins, lenToCreate + _skip, bc.colorOrder, _driverType, bc.busSpeedFactor, _frequencykHz, &_busProperties);
-    applyChannelCapabilities(_busProperties.channelMap, _busProperties.numChannels);
+    _properties.prefixLen = wireProperties.prefixLen;
+    memcpy(_properties.prefixData, wireProperties.prefixData, sizeof(_properties.prefixData));
+    _properties.prefixCustom = wireProperties.prefixCustom;
+    _properties.suffixLen = wireProperties.suffixLen;
+    memcpy(_properties.suffixData, wireProperties.suffixData, sizeof(_properties.suffixData));
+    _busPtr = PixelBusAllocator::create(_protocolType, _pins, lenToCreate + _skip, bc.colorOrder, _driverType, bc.busSpeedFactor, _frequencykHz, &wireProperties);
+    applyChannelCapabilities(wireProperties.channelMap, wireProperties.numChannels);
     if (_hasWhite) _autoWhiteMode = bc.autoWhite;
     // A custom map can still use ColorOrderMap when it is the saved color-order permutation. Anything else cannot.
-    colorOrderMapApplies = !bc.channels.custom ? !legacyHasFixedChannelMap(_protocolType) : legacyChannelMapMatchesColorOrder(_busProperties, _colorOrder, _protocolType);
+    colorOrderMapApplies = !_properties.custom ? !legacyHasFixedChannelMap(_protocolType) : legacyChannelMapMatchesColorOrder(wireProperties, _colorOrder, _protocolType);
   } else {
     _busPtr = PixelBusAllocator::create(bc.type, _pins, lenToCreate + _skip, bc.colorOrder, _driverType, bc.busSpeedFactor, _frequencykHz);
-    // note: bc.channels.custom ignored for 2-pin buses as it is not supported, only permutations of RGB/W are used
+    // note: bc.properties.custom ignored for 2-pin buses as it is not supported, only permutations of RGB/W are used
   }
   _valid = (_busPtr != nullptr) && bc.count > 0;
 
@@ -481,8 +485,8 @@ void BusDigital::begin() {
   if (!_valid) return;
   if (!_busPtr->begin()) { cleanup(); return; }
   // TM1914: write the static mode-setting prefix once after the encode buffer is allocated.
-  if (_busProperties.prefixLen > 0)
-    _busPtr->updatePrefix(_busProperties.prefixData, _busProperties.prefixLen);
+  if (_properties.prefixLen > 0)
+    _busPtr->updatePrefix(_properties.prefixData, _properties.prefixLen);
 }
 
 void BusDigital::cleanup() {
@@ -1464,7 +1468,7 @@ BusPlaceholder::BusPlaceholder(const BusConfig &bc)
 , _milliAmpsPerLed(bc.milliAmpsPerLed)
 , _milliAmpsMax(bc.milliAmpsMax)
 , _text(bc.text)
-, _channels(bc.channels) // configured layout as passed (user-entered values when custom)
+, _properties(bc.properties) // preserve the configured properties if hardware initialization fails
 {
   _busSpeedFactor = bc.busSpeedFactor; // preserve so config is restored faithfully on reboot
   memcpy(_pins, bc.pins, sizeof(_pins));
@@ -1570,7 +1574,7 @@ static String LEDTypesToJson(const std::vector<LEDType>& types) {
               (unsigned)timing.reset_us);
     json += str;
     if (Bus::isDigital(type.id) && !Bus::is2Pin(type.id)) {
-      BusChannelLayout layout;
+      WLEDpixelBus::BusProperties layout;
       resolveChannelLayout(layout, type.id, COL_ORDER_GRB);
       json += F(",cm:\"");
       for (uint8_t i = 0; i < layout.numChannels; i++) json += char('0' + layout.channelMap[i]);

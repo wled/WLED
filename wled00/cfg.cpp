@@ -272,22 +272,24 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       bc.text = host;
       bc.busSpeedFactor = bsf;
       // Explicit channel-map/timing override. Absent or cch==0 means the type defaults build the bus.
-      bc.channels.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
-      bc.channels.custom = bc.channels.numChannels != 0;
-      if (bc.channels.custom) {
+      bc.properties.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
+      bc.properties.custom = bc.properties.numChannels != 0;
+      if (bc.properties.custom) {
         JsonArrayConst cmap = elm["cmap"];
         if (!cmap.isNull()) {
           for (uint8_t ci = 0; ci < WLEDpixelBus::MAX_CUSTOM_CHANNELS && ci < cmap.size(); ci++)
-            bc.channels.channelMap[ci] = (uint8_t)constrain((int)cmap[ci], 0, 6);
+            bc.properties.channelMap[ci] = (uint8_t)constrain((int)cmap[ci], 0, 6); // 0-6 = valid channels (R,G,B,W,WW,CW)
         }
-        bc.channels.invertMask   = elm["cinv"] | 0;
-        bc.channels.is16bit      = elm["c16"] | false;
-        bc.channels.invertOutput = elm["cio"] | false;
-        bc.channels.t0h  = elm["ct0h"] | 300;
-        bc.channels.t0l  = elm["ct0l"] | 900;
-        bc.channels.t1h  = elm["ct1h"] | 700;
-        bc.channels.t1l  = elm["ct1l"] | 500;
-        bc.channels.trst = elm["crst"] | 300;
+        bc.properties.invertMask   = elm["cinv"] | (uint32_t)0U;
+        bc.properties.is16bit      = elm["c16"] | false;
+        bc.properties.invertOutput = elm["cio"] | false;
+        bc.properties.timing = WLEDpixelBus::LedTiming(
+          (uint16_t)(elm["ct0h"] | 300),
+          (uint16_t)(elm["ct0l"] | 900),
+          (uint16_t)(elm["ct1h"] | 700),
+          (uint16_t)(elm["ct1l"] | 500),
+          (uint16_t)(elm["crst"] | 300)
+        );
       }
       resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       doInitBusses = true;  // finalization done in beginStrip()
@@ -1065,19 +1067,19 @@ void serializeConfig(JsonObject root) {
     setConfigValue(ins, F("drv"), bus->getDriverType());
     setConfigValue(ins, F("text"), bus->getCustomText());
     setConfigValue(ins, F("bsf"), bus->getBusSpeedFactor());
-    if (bus->getChannelLayout().custom) {
-      const BusChannelLayout& cb = bus->getChannelLayout();
+    if (bus->getBusProperties().custom) {
+      const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
       setConfigValue(ins, "cch", cb.numChannels);
       JsonArray cmap = ins.createNestedArray("cmap");
       for (uint8_t i = 0; i < cb.numChannels; i++) cmap.add(cb.channelMap[i]); // emit only active channels; deserializer guards with cmap.size()
       setConfigValue(ins, "cinv", cb.invertMask);
       setConfigValue(ins, "c16", cb.is16bit);
       setConfigValue(ins, "cio", cb.invertOutput);
-      setConfigValue(ins, "ct0h", cb.t0h);
-      setConfigValue(ins, "ct0l", cb.t0l);
-      setConfigValue(ins, "ct1h", cb.t1h);
-      setConfigValue(ins, "ct1l", cb.t1l);
-      setConfigValue(ins, "crst", cb.trst);
+      setConfigValue(ins, "ct0h", cb.timing.t0h_ns);
+      setConfigValue(ins, "ct0l", cb.timing.t0l_ns);
+      setConfigValue(ins, "ct1h", cb.timing.t1h_ns);
+      setConfigValue(ins, "ct1l", cb.timing.t1l_ns);
+      setConfigValue(ins, "crst", cb.timing.reset_us);
     }
   }
 

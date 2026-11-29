@@ -164,7 +164,7 @@ class Bus {
     inline  bool     isOffRefreshRequired() const               { return _needsRefresh; }
     inline  bool     containsPixel(uint16_t pix) const          { return pix >= _start && pix < _start + _len; }
     inline  uint8_t  getBusSpeedFactor() const                  { return _busSpeedFactor; }
-    virtual const BusChannelLayout& getChannelLayout() const; // returns default layout for non-digital buses (placeholder stores it too)
+    virtual const WLEDpixelBus::BusProperties& getBusProperties() const; // returns defaults for non-digital buses
 
     static inline std::vector<LEDType> getLEDTypes()            { return {{TYPE_NONE, "", PSTR("None")}}; } // not used. just for reference for derived classes
     // Type traits delegate to the free functions in bus_config.h (single source of truth).
@@ -261,7 +261,7 @@ class BusDigital : public Bus {
     void begin() override;
     void cleanup();
     uint32_t restoreColorLossy(uint32_t c, uint8_t restoreBri) const;
-    const BusChannelLayout& getChannelLayout() const override { return _channels; }
+    const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
 
     static std::vector<LEDType> getLEDTypes();
 
@@ -277,9 +277,8 @@ class BusDigital : public Bus {
     uint16_t _milliAmpsLimit;
     uint16_t _frequencykHz;
     uint32_t _colorSum = 0;           // sum of brightness-scaled channel bytes; updated in setPixelColor() when ABL active
-    WLEDpixelBus::BusProperties _busProperties; // assembled wire descriptor (from BusConfig), also used by begin() for the prefix upload
     WLEDpixelBus::PixelBus* _busPtr = nullptr;
-    BusChannelLayout _channels; // configured channel layout as passed in BusConfig (user-entered when custom)
+    WLEDpixelBus::BusProperties _properties; // configured properties retained for UI/config readback
 
     static uint16_t _milliAmpsTotal; // is overwitten/recalculated on each show()
 };
@@ -387,7 +386,7 @@ class BusPlaceholder : public Bus {
     uint8_t  getDriverType() const override  { return _driverType; }
     const String getCustomText() const override { return _text; }
     bool     isPlaceholder() const override  { return true; }
-    const BusChannelLayout& getChannelLayout() const override { return _channels; }
+    const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
 
     size_t   getBusSize() const override   { return sizeof(BusPlaceholder); }
 
@@ -400,7 +399,7 @@ class BusPlaceholder : public Bus {
     uint8_t _milliAmpsPerLed;
     uint16_t _milliAmpsMax;
     String _text;
-    BusChannelLayout _channels; // configured channel layout as passed in BusConfig (user-entered when custom)
+    WLEDpixelBus::BusProperties _properties; // configured properties retained when hardware initialization fails
 };
 
 #ifdef WLED_ENABLE_HUB75MATRIX

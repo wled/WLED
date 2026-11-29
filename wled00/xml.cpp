@@ -340,7 +340,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     settingsScript.printf_P(PSTR("d.ledTypes=%s;"), BusManager::getLEDTypesJSONString().c_str());
 
     // set limits
-    settingsScript.printf_P(PSTR("bLimits(%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d);"),
+    settingsScript.printf_P(PSTR("bLimits(%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d);"),
       WLED_PLATFORM_ID, // TODO: replace with a info json lookup
       MAX_LEDS_PER_BUS,
       MAX_LED_MEMORY,
@@ -352,7 +352,8 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       WLED_MAX_BB_CHANNELS,
       WLED_MAX_ANALOG_CHANNELS,
       WLED_MAX_BUTTONS,
-      WLEDpixelBus::DEFAULT_DMA_BUFFER_SIZE
+      WLEDpixelBus::DEFAULT_DMA_BUFFER_SIZE,
+      WLEDpixelBus::MAX_CUSTOM_CHANNELS
     );
 
     printSetFormCheckbox(settingsScript,PSTR("MS"),strip.autoSegments);
@@ -427,8 +428,8 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       printSetFormValue(settingsScript,ma,bus->getMaxCurrent());
       printSetFormValue(settingsScript,hs,bus->getCustomText().c_str());
       // Custom bus: send per-channel config fields (active for any digital type when customized)
-      if (bus->getChannelLayout().custom) {
-        const BusChannelLayout& cb = bus->getChannelLayout();
+      if (bus->getBusProperties().custom) {
+        const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
         char cben[7]  = "CBen";  cben[4]  = offset+s; cben[5]  = 0; // customize enabled
         char cbch[7] = "CBch"; cbch[4] = offset+s; cbch[5] = 0; // channel count
         char cbio[7] = "CBio"; cbio[4] = offset+s; cbio[5] = 0; // invert output
@@ -442,16 +443,18 @@ void getSettingsJS(byte subPage, Print& settingsScript)
         printSetFormValue(settingsScript, cbch, cb.numChannels);
         printSetFormCheckbox(settingsScript, cbio, cb.invertOutput);
         printSetFormCheckbox(settingsScript, cbb,  cb.is16bit);
-        printSetFormValue(settingsScript, cbt0h, cb.t0h);
-        printSetFormValue(settingsScript, cbt0l, cb.t0l);
-        printSetFormValue(settingsScript, cbt1h, cb.t1h);
-        printSetFormValue(settingsScript, cbt1l, cb.t1l);
-        printSetFormValue(settingsScript, cbrst,  cb.trst);
-        for (uint8_t ci = 0; ci < 6; ci++) {
-          char cbc[7] = "CBc"; cbc[3] = '0'+ci; cbc[4] = offset+s; cbc[5] = 0; // channel color
-          char cbi[7] = "CBi"; cbi[3] = '0'+ci; cbi[4] = offset+s; cbi[5] = 0; // invert bit
+        printSetFormValue(settingsScript, cbt0h, cb.timing.t0h_ns);
+        printSetFormValue(settingsScript, cbt0l, cb.timing.t0l_ns);
+        printSetFormValue(settingsScript, cbt1h, cb.timing.t1h_ns);
+        printSetFormValue(settingsScript, cbt1l, cb.timing.t1l_ns);
+        printSetFormValue(settingsScript, cbrst,  cb.timing.reset_us);
+
+        for (uint8_t ci = 0; ci < cb.numChannels && ci < WLEDpixelBus::MAX_CUSTOM_CHANNELS; ci++) {
+          const char chChar = (ci < 10 ? '0' : 'A' - 10) + ci;
+          char cbc[7] = "CBc"; cbc[3] = chChar; cbc[4] = offset+s; cbc[5] = 0; // channel color
+          char cbi[7] = "CBi"; cbi[3] = chChar; cbi[4] = offset+s; cbi[5] = 0; // invert bit
           printSetFormValue(settingsScript, cbc, cb.channelMap[ci]);
-          printSetFormCheckbox(settingsScript, cbi, (cb.invertMask >> ci) & 1);
+          printSetFormCheckbox(settingsScript, cbi, (cb.invertMask >> ci) & 1U);
         }
       }
       sumMa += bus->getMaxCurrent();
