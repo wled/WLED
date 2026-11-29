@@ -177,6 +177,7 @@ void sendImprovIPRPCResult(ImprovRPCType type);
 void initIR();
 void deInitIR();
 void handleIR();
+void addIRInfo(JsonObject root);
 
 //json.cpp
 #include "ESPAsyncWebServer.h"
