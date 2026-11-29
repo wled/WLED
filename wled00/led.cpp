@@ -200,7 +200,7 @@ void stateUpdated(byte callMode) {
 void updateInterfaces(uint8_t callMode) {
   if (!interfaceUpdateCallMode || millis() - lastInterfaceUpdate < INTERFACE_UPDATE_COOLDOWN) return;
 
-  if (!sendDataWs()) return; // send failed (buffer busy), keep the update pending for retry
+  sendDataWs();
   lastInterfaceUpdate = millis();
   interfaceUpdateCallMode = CALL_MODE_INIT; //disable further updates
 
