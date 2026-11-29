@@ -91,10 +91,10 @@ inline void mapBrightnessToCurrentStep(uint16_t brightness, uint8_t numSteps, ui
 
 // DMA Buffer Configuration
 //==========================
-constexpr size_t MIN_DMA_BUFFER_SIZE = 256;
+constexpr size_t MIN_DMA_BUFFER_SIZE = 128;
 constexpr size_t MAX_DMA_BUFFER_SIZE = 4092; // 12bit in DMA descriptor
 #ifdef WLEDPB_PARALLELSPI_SUPPORT // C3 only
-  constexpr size_t DEFAULT_DMA_BUFFER_SIZE = (1024*2); // must be a multiple of 16 (16 DMA bytes per source byte), clocked out at ~2.6MHz, 4 bits per clock (2k per buffer means about 1ms interrupt intervals with 4 step cadence)
+  constexpr size_t DEFAULT_DMA_BUFFER_SIZE = 256; // must be a multiple of 16 (16 DMA bytes per source byte), clocked out at ~2.6MHz, 4 bits per clock (2k per buffer means about 1ms interrupt intervals with 4 step cadence)
 #else
   #if SOC_RMT_TX_CANDIDATES_PER_GROUP > 4 // supports 8 RMT
   constexpr size_t DEFAULT_DMA_BUFFER_SIZE = MAX_DMA_BUFFER_SIZE; // note: 3k is enough except if using 8RMT (ESP32 classic), also requires triple buffering
