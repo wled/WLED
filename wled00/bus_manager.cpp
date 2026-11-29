@@ -1736,13 +1736,18 @@ void BusManager::applyABL() {
     const uint16_t milliAmpsStored = milliAmpsSum; // compare in the stored width, the sum is only capped when global ABL is on
     // keep the zero set by off() while the output stays off, but realtime frames light the strip without changing offMode
     if (!offMode || realtimeMode != REALTIME_MODE_INACTIVE) {
-      static uint16_t lastEstimate = 0;
-      // re-arm only once the estimate stops moving: one push per settled value, not one per second while an effect runs
-      if (milliAmpsStored != _gMilliAmpsUsed && milliAmpsStored == lastEstimate) {
-        _gMilliAmpsUsed = milliAmpsStored;
+      static uint16_t lastEstimate = 0, lastPushed = 0;
+      static uint32_t lastEstimatePush = 0;
+      constexpr uint32_t ESTIMATE_PUSH_INTERVAL = 5000; // ms between estimate broadcasts
+      const bool settled = milliAmpsStored == lastEstimate;
+      lastEstimate = milliAmpsStored;
+      _gMilliAmpsUsed = milliAmpsStored; // live reads stay current, the broadcast is throttled separately
+      // push a settled estimate at most once per interval, so a stepwise effect cannot push once per second
+      if (settled && milliAmpsStored != lastPushed && millis() - lastEstimatePush >= ESTIMATE_PUSH_INTERVAL) {
+        lastPushed = milliAmpsStored;
+        lastEstimatePush = millis();
         if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND;
       }
-      lastEstimate = milliAmpsStored;
     }
     // AI: end
   }
