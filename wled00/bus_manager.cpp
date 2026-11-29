@@ -1738,13 +1738,16 @@ void BusManager::applyABL() {
     if (!offMode || realtimeMode != REALTIME_MODE_INACTIVE) {
       static uint16_t lastEstimate = 0, lastPushed = 0;
       static uint32_t lastEstimatePush = 0;
+      static bool pendingSeen = false;
       constexpr uint32_t ESTIMATE_PUSH_INTERVAL = 5000; // ms between estimate broadcasts
+      // a cleared pending flag means a broadcast went out, so that is the estimate clients now hold
+      if (pendingSeen && !interfaceUpdateCallMode) lastPushed = _gMilliAmpsUsed;
+      pendingSeen = (interfaceUpdateCallMode != 0);
       const bool settled = milliAmpsStored == lastEstimate;
       lastEstimate = milliAmpsStored;
       _gMilliAmpsUsed = milliAmpsStored; // live reads stay current, the broadcast is throttled separately
       // push a settled estimate at most once per interval, so a stepwise effect cannot push once per second
       if (settled && milliAmpsStored != lastPushed && millis() - lastEstimatePush >= ESTIMATE_PUSH_INTERVAL) {
-        lastPushed = milliAmpsStored;
         lastEstimatePush = millis();
         if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND;
       }
