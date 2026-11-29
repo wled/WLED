@@ -1582,6 +1582,8 @@ void BusManager::on() {
 }
 
 void BusManager::off() {
+  _gMilliAmpsUsed = 0; // reset, assume no LED idle current if relay is off
+  if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // send the drop to zero
   #ifdef ESP8266
   // turn off built-in LED if strip is turned off
   // this will break digital bus so will need to be re-initialised on On
@@ -1594,7 +1596,6 @@ void BusManager::off() {
   #ifdef ESP32_DATA_IDLE_HIGH
   esp32RMTInvertIdle();
   #endif
-  _gMilliAmpsUsed = 0; // reset, assume no LED idle current if relay is off
 }
 
 void BusManager::updateGammaUse(bool forceTableUpdate) {
@@ -1731,10 +1732,18 @@ void BusManager::applyABL() {
         }
       }
     }
-    _gMilliAmpsUsed = milliAmpsSum;
+    const uint16_t milliAmpsStored = milliAmpsSum; // compare in the stored width, the sum is unsigned and uncapped
+    // keep the zero set by off() while the output stays off, but realtime frames light the strip without changing offMode
+    if ((!offMode || realtimeMode != REALTIME_MODE_INACTIVE) && milliAmpsStored != _gMilliAmpsUsed) {
+      _gMilliAmpsUsed = milliAmpsStored;
+      // estimate moved, re-arm so the settled value is sent too
+      if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND;
+    }
   }
-  else
+  else if (_gMilliAmpsUsed != 0) {
     _gMilliAmpsUsed = 0; // reset, we have no current estimation without ABL
+    if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // push the cleared estimate
+  }
 }
 
 ColorOrderMap& BusManager::getColorOrderMap() { return _colorOrderMap; }
