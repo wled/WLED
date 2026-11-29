@@ -856,6 +856,7 @@ class AudioReactive : public Usermod {
     int16_t  micIn = 0;           // Current sample starts with negative values and large values, which is why it's 16 bit signed
     double   sampleMax = 0.0;     // Max sample over a few seconds. Needed for AGC controller.
     double   micLev = 0.0;        // Used to convert returned value to have '0' as minimum. A leveller
+    float    monitorPreGate = 0.0f; // level in squelch units
     float    expAdjF = 0.0f;      // Used for exponential filter.
     float    sampleReal = 0.0f;	  // "sampleRaw" as float, to provide bits that are lost otherwise (before amplification by sampleGain or inputLevel). Needed for AGC.
     int16_t  sampleRaw = 0;       // Current sample. Must only be updated ONCE!!! (amplified mic value by sampleGain and inputLevel)
@@ -1114,6 +1115,7 @@ class AudioReactive : public Usermod {
       expAdjF = (weighting * micInNoDC + (1.0f-weighting) * expAdjF);
       expAdjF = fabsf(expAdjF);                         // Now (!) take the absolute value
 
+      monitorPreGate = expAdjF;
       expAdjF = (expAdjF <= soundSquelch) ? 0: expAdjF; // simple noise gate
       if ((soundSquelch == 0) && (expAdjF < 0.25f)) expAdjF = 0; // do something meaningfull when "squelch = 0"
 
@@ -1795,6 +1797,15 @@ class AudioReactive : public Usermod {
     void addToJsonInfo(JsonObject& root) override
     {
 #ifdef ARDUINO_ARCH_ESP32
+      JsonObject mic = root.createNestedObject("mic");
+      mic["active"] = enabled && !updateIsRunning && !disableSoundProcessing && !(audioSyncEnabled & 2) && audioSource && audioSource->isInitialized();
+      mic["pre"] = monitorPreGate;
+      mic["post"] = sampleReal;
+      mic["output"] = volumeSmth;
+      mic["gate"] = sampleReal > 0.0f;
+      mic["squelch"] = soundSquelch;
+      mic["gain"] = sampleGain;
+      mic["agc"] = soundAgc;
       char myStringBuffer[16]; // buffer for snprintf() - not used yet on 8266
 #endif
       JsonObject user = root["u"];
@@ -1973,6 +1984,12 @@ class AudioReactive : public Usermod {
           }
         }
 #ifdef ARDUINO_ARCH_ESP32
+        if (usermod["micTune"].is<JsonObject>()) {
+          JsonObject tune = usermod["micTune"];
+          if (tune["squelch"].is<int>()) soundSquelch = constrain(tune["squelch"].as<int>(), 0, 255);
+          if (tune["gain"].is<int>()) sampleGain = constrain(tune["gain"].as<int>(), 0, 255);
+          if (tune["agc"].is<int>()) soundAgc = constrain(tune["agc"].as<int>(), 0, 3);
+        }
         if (usermod[FPSTR(_inputLvl)].is<int>()) {
           inputLevel = min(255,max(0,usermod[FPSTR(_inputLvl)].as<int>()));
         }

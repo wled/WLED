@@ -51,6 +51,7 @@
 			}, ()=>{
 				if (d.um_p[0]==-1) d.um_p.shift();	// remove filler
 				d.Sf.SDA.max = d.Sf.SCL.max = d.Sf.MOSI.max = d.Sf.SCLK.max = d.Sf.MISO.max = d.max_gpio;
+				initMicMonitor();
 				fetchPinInfo(pinDD); // load pin occupancy, then convert INPUT to SELECT for pins
 			});	// If we set async false, file is loaded and executed, then next statement is processed
 		})
@@ -383,6 +384,71 @@
 		<div id="um">Loading settings...</div>
 		<hr><button type="button" onclick="B()">Back</button><button type="submit">Save</button>
 	</form>
+<script>
+function initMicMonitor() {
+  const field = key => Array.from(document.getElementsByName('AudioReactive:config:'+key)).find(e=>e.type!=='hidden');
+  const sq=field('squelch'), gain=field('gain'), agc=field('AGC');
+  if (!sq || !gain || !agc || document.getElementById('micMonitor')) return;
+  const panel=document.createElement('div'); panel.id='micMonitor';
+  panel.innerHTML=`<hr><h3>Microphone Monitor</h3>
+  <div id="mmStatus">Stopped</div>
+  <div>Before gate: <b id="mmPre">--</b></div><progress id="mmBar" max="32" value="0"></progress>
+  <div>After gate: <b id="mmPost">--</b> | Effect level: <b id="mmOut">--</b></div>
+  <canvas id="mmCanvas" width="640" height="220" style="width:100%;max-width:640px;background:#161616"></canvas>
+  <div style="font-size:12px"><span style="color:#26c6da">Before gate</span> / <span style="color:#81c784">After gate</span> / <span style="color:#ffa726">Squelch</span></div>
+  <div id="mmStats">P95: --</div>
+  <button type="button" id="mmStart">Start</button> <button type="button" id="mmReset">Reset</button>
+  <button type="button" id="mmApply">Apply live</button>
+  <div style="font-size:12px">Edit Squelch, Gain and AGC above, then Apply live. Use normal Save to persist.</div>
+  <details lang="en" style="margin:12px auto 0;text-align:left;max-width:640px">
+    <summary>Tune Squelch, AGC and Gain</summary>
+    <ol>
+      <li>Start with <strong>AGC Off (0)</strong> and <strong>Gain 60</strong>. Click <strong>Apply live</strong>.</li>
+      <li>In a quiet room, click <strong>Start</strong>, then <strong>Reset</strong>, and watch <strong>Before gate</strong> for 30&ndash;60 seconds. Set Squelch just above the usual noise level (try 6&ndash;8 if P95 is about 4). Check that <strong>After gate</strong> stays at zero in silence and responds to the quietest sound you want to detect.</li>
+      <li>Set the effect sensitivity after tuning Squelch. With AGC off, lower Gain if <strong>Effect level</strong> often hits 255, or raise it if the response is weak. Try <strong>AGC Normal (1)</strong> if sound levels vary widely.</li>
+    </ol>
+    <div>Click <strong>Apply live</strong> after each change and <strong>Save</strong> to keep the settings.</div>
+  </details>`;
+  sq.closest('.sec').appendChild(panel);
+  const $=id=>document.getElementById(id), cv=$('mmCanvas'), ctx=cv.getContext('2d');
+  let history=[], running=false, busy=false, threshold=0, peak=0, timer;
+  const status=s=>$('mmStatus').textContent=s;
+  function draw() {
+    const now=performance.now(), left=48, top=12, w=580, h=180;
+    const scale=Math.max(8, 2**Math.ceil(Math.log2(Math.max(1,threshold,...history.map(p=>p.pre))*1.1)));
+    const y=v=>top+h-h*v/scale;
+    ctx.clearRect(0,0,640,220); ctx.font='14px sans-serif';
+    for(let i=0;i<=4;i++){const v=scale*i/4;ctx.strokeStyle='#444';ctx.beginPath();ctx.moveTo(left,y(v));ctx.lineTo(left+w,y(v));ctx.stroke();ctx.fillStyle='#aaa';ctx.fillText(v.toFixed(0),4,y(v)+4);}
+    ctx.fillText('-10s',left,214);ctx.fillText('Now',left+w-32,214);
+    ctx.save();ctx.beginPath();ctx.rect(left,top,w,h);ctx.clip();
+    ctx.strokeStyle='#ffa726';ctx.setLineDash([7,4]);ctx.beginPath();ctx.moveTo(left,y(threshold));ctx.lineTo(left+w,y(threshold));ctx.stroke();ctx.setLineDash([]);
+    for(const [key,color] of [['pre','#26c6da'],['post','#81c784']]){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();history.forEach((p,i)=>{const x=left+w*(1-(now-p.t)/10000);if(i)ctx.lineTo(x,y(p[key]));else ctx.moveTo(x,y(p[key]));});ctx.stroke();}ctx.restore();
+    return scale;
+  }
+  async function request(path,options={}) {
+    const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),2500);
+    try {const r=await fetch(getURL(path),{...options,cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}finally{clearTimeout(timeout);}
+  }
+  async function poll(){
+    if(!running)return;
+    if(!busy&&!document.hidden){busy=true;try{
+      const m=(await request('/json/info')).mic;
+      if(!running)return;
+      if(!m || !m.active){history=[];draw();status('Local microphone inactive');for(const id of ['mmPre','mmPost','mmOut'])$(id).textContent='--';$('mmBar').value=0;$('mmStats').textContent='P95: --';}
+      else {threshold=m.squelch;const t=performance.now();history.push({t,pre:m.pre,post:m.post});history=history.filter(p=>t-p.t<=10000);peak=Math.max(peak,m.pre);
+        $('mmPre').textContent=m.pre.toFixed(2);$('mmPost').textContent=m.post.toFixed(2);$('mmOut').textContent=m.output.toFixed(2);$('mmBar').max=draw();$('mmBar').value=m.pre;
+        const vals=history.map(p=>p.pre).sort((a,b)=>a-b);$('mmStats').textContent='P95: '+vals[Math.floor((vals.length-1)*.95)].toFixed(2)+' | Peak: '+peak.toFixed(2)+' | Squelch: '+threshold;
+        status((m.gate?'Gate open':'Gate closed')+' | Gain: '+m.gain+' | AGC: '+m.agc);
+      }
+    }catch(e){status('Monitor: '+e.message);}finally{busy=false;}}
+    if(running)timer=setTimeout(poll,200);
+  }
+  $('mmStart').onclick=()=>{running=!running;$('mmStart').textContent=running?'Stop':'Start';clearTimeout(timer);if(running)poll();else status('Stopped');};
+  $('mmReset').onclick=()=>{history=[];peak=0;$('mmStats').textContent='P95: --';draw();};
+  $('mmApply').onclick=async()=>{if(busy)return;const values=[sq,gain,agc].map(e=>e.value.trim()===''?NaN:Number(e.value));if(values.some((v,i)=>!Number.isInteger(v)||v<0||v>(i===2?3:255))){status('Invalid settings');return;}busy=true;try{await request('/json/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({AudioReactive:{micTune:{squelch:values[0],gain:values[1],agc:values[2]}}})});status('Applied in RAM; use Save to persist');}catch(e){status('Apply: '+e.message);}finally{busy=false;}};
+  draw();
+}
+</script>
 </body>
 
 </html>
