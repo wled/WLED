@@ -412,6 +412,11 @@ function initMicMonitor() {
   sq.closest('.sec').appendChild(panel);
   const $=id=>document.getElementById(id), cv=$('mmCanvas'), ctx=cv.getContext('2d');
   let history=[], running=false, busy=false, threshold=0, peak=0, timer;
+  const applyButton = $('mmApply');
+  function setBusy(value) {
+    busy = value;
+    applyButton.disabled = value;
+  }
   const status=s=>$('mmStatus').textContent=s;
   function draw() {
     const now=performance.now(), left=48, top=12, w=580, h=180;
@@ -431,7 +436,7 @@ function initMicMonitor() {
   }
   async function poll(){
     if(!running)return;
-    if(!busy&&!document.hidden){busy=true;try{
+    if(!busy&&!document.hidden){setBusy(true);try{
       const m=(await request('/json/info')).mic;
       if(!running)return;
       if(!m || !m.active){history=[];draw();status('Local microphone inactive');for(const id of ['mmPre','mmPost','mmOut'])$(id).textContent='--';$('mmBar').value=0;$('mmStats').textContent='P95: --';}
@@ -440,12 +445,13 @@ function initMicMonitor() {
         const vals=history.map(p=>p.pre).sort((a,b)=>a-b);$('mmStats').textContent='P95: '+vals[Math.floor((vals.length-1)*.95)].toFixed(2)+' | Peak: '+peak.toFixed(2)+' | Squelch: '+threshold;
         status((m.gate?'Gate open':'Gate closed')+' | Gain: '+m.gain+' | AGC: '+m.agc);
       }
-    }catch(e){status('Monitor: '+e.message);}finally{busy=false;}}
+    }catch(e){status('Monitor: '+e.message);}finally{setBusy(false);}}
+    clearTimeout(timer);
     if(running)timer=setTimeout(poll,200);
   }
   $('mmStart').onclick=()=>{running=!running;$('mmStart').textContent=running?'Stop':'Start';clearTimeout(timer);if(running)poll();else status('Stopped');};
   $('mmReset').onclick=()=>{history=[];peak=0;$('mmStats').textContent='P95: --';draw();};
-  $('mmApply').onclick=async()=>{if(busy)return;const values=[sq,gain,agc].map(e=>e.value.trim()===''?NaN:Number(e.value));if(values.some((v,i)=>!Number.isInteger(v)||v<0||v>(i===2?3:255))){status('Invalid settings');return;}busy=true;try{await request('/json/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({AudioReactive:{micTune:{squelch:values[0],gain:values[1],agc:values[2]}}})});status('Applied in RAM; use Save to persist');}catch(e){status('Apply: '+e.message);}finally{busy=false;}};
+  applyButton.onclick=async()=>{if(busy)return;const values=[sq,gain,agc].map(e=>e.value.trim()===''?NaN:Number(e.value));if(values.some((v,i)=>!Number.isInteger(v)||v<0||v>(i===2?3:255))){status('Invalid settings');return;}setBusy(true);try{await request('/json/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({AudioReactive:{micTune:{squelch:values[0],gain:values[1],agc:values[2]}}})});status('Applied in RAM; use Save to persist');}catch(e){status('Apply: '+e.message);}finally{setBusy(false);}};
   draw();
 }
 </script>
