@@ -213,9 +213,9 @@ static bool sendLiveLedsWs(uint32_t wsClient)
   size_t bufSize = pos + (used/n)*3;
 
   AsyncWebSocketBuffer wsBuf(bufSize);
-  if (!wsBuf) return false; //out of memory
+  if (!wsBuf) { wsLiveFullRes = false; return false; } //out of memory, retry with downsampling
   uint8_t* buffer = reinterpret_cast<uint8_t*>(wsBuf.data());
-  if (!buffer) return false; //out of memory
+  if (!buffer) { wsLiveFullRes = false; return false; } //out of memory, retry with downsampling
   buffer[0] = 'L';
   buffer[1] = 1; //version
 
