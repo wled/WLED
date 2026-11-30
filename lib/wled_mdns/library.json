@@ -1,0 +1,12 @@
+{
+  "name": "wled_mdns",
+  "description": "Patched ESP-IDF 4.4 mDNS responder, link-time replacement for the framework's precompiled libmdns.a",
+  "license": "Apache-2.0",
+  "build": {
+    "libArchive": false,
+    "includeDir": "include",
+    "srcDir": "src"
+  },
+  "platforms": ["espressif32"],
+  "frameworks": ["arduino"]
+}
