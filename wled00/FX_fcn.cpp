@@ -1260,50 +1260,42 @@ void Segment::fadeToBlackBy(uint8_t fadeBy) const {
   for (unsigned i = 0; i < rlength; i++) setPixelColorRaw(i, fast_color_scale(getPixelColorRaw(i), 255-fadeBy));
 }
 
-// Speed optimized Gaussian-like 1D blur: binomial [1,2,1]/4 + symmetric Neumann Fwd/Bwd IIR.
+// Speed optimized Gaussian-like 1D blur: weighted binomial ([1,2,1]/4 max) + symmetric Neumann Fwd/Bwd IIR.
 // Blurring is done in linear space to preserve light output and dim sparse effects less.
-void blurGaussian(uint32_t *px, unsigned len, unsigned stride, uint8_t alpha, uint8_t bwdInit, bool preBinom, bool gammaIn, bool gammaOut) {
-  // Read pixel, converting to linear space if needed.
+// Note: using WLED_O2_ATTR is slightly faster (about 1% gain in FPS) but uses 300bytes of flash and is not worth it
+void blurGaussian(uint32_t *px, unsigned len, unsigned stride, uint8_t alpha, uint8_t bwdInit, uint8_t binomAmt,
+                  bool gammaIn, bool gammaOut) {
   auto readLin = [&](const uint32_t *p) -> uint32_t {
     uint32_t c = *p;
     return gammaIn ? gamma32(c) : c;
   };
+  // [t/4, 1-t/2, t/4] == blend(cur, avg(prev,next), t/2): one avg + one blend, no special case for 255
+  const uint8_t half = (binomAmt + 1) >> 1;   // 255 -> 128
+  auto binom = [&](uint32_t prev, uint32_t cur, uint32_t next) -> uint32_t {
+    return color_blend(cur, avg2Floor(prev, next), half);
+  };
 
   uint32_t *lastPx = px + (len - 1) * stride;
   uint32_t last = readLin(lastPx);
-  uint32_t s;
-  if (preBinom) {
-    uint32_t *p = px;
-    uint32_t prev = readLin(p);
-    uint32_t cur = prev;
-    s = cur;
-    // forward pass
-    while (p != lastPx) {
-      uint32_t next = readLin(p + stride);
-      uint32_t b = avg2Ceil(avg2Floor(prev, next), cur);
-      s = color_blend(s, b, alpha);
-      *p = s;
-      prev = cur;
-      cur = next;
-      p += stride;
-    }
-    uint32_t b = avg2Ceil(avg2Floor(prev, cur), cur);
-    s = color_blend(s, b, alpha);
+
+  // forward pass
+  uint32_t *p = px;
+  uint32_t prev = readLin(p);
+  uint32_t cur = prev;
+  uint32_t s = cur;
+  while (p != lastPx) {
+    uint32_t next = readLin(p + stride);
+    s = color_blend(s, binom(prev, cur, next), alpha);
     *p = s;
-  } else {
-    s = readLin(px);
-    uint32_t *p = px;
-    // forward pass
-    while (true) {
-      s = color_blend(s, readLin(p), alpha);
-      *p = s;
-      if (p == lastPx) break;
-      p += stride;
-    }
+    prev = cur;
+    cur = next;
+    p += stride;
   }
-  s = color_blend(last, *lastPx, bwdInit);
-  uint32_t *p = lastPx;
-  // backward pass
+  s = color_blend(s, binom(prev, cur, cur), alpha);  // last pixel, Neumann edge
+  *p = s;
+
+  // backward pass: s still holds the forward result of the last pixel, no need to reload it
+  s = color_blend(last, s, bwdInit);
   while (true) {
     s = color_blend(s, *p, alpha);
     *p = gammaOut ? gamma32inv(s) : s;
@@ -2349,21 +2341,22 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
       // blur and temporal smoothing: based on original idea by @DanielWeigl PR #5988
       case MOD_BLUR_X: {
         if (m.p[0] == 0 || (w <= 1 && h <= 1)) break;
-        const uint8_t alpha = 248 - (((uint16_t)m.p[0] * 180U) >> 8);
-        const uint8_t bwdInit = ((255U - alpha) * 255U) / (510U - alpha);
-        const bool preBinom = m.p[0] > 48;
+        const unsigned p = m.p[0];
+        const uint8_t binomAmt = (p >= 64) ? 255 : (uint8_t)((p * 255U + 32U) >> 6); // binomial full strength at p = 64 (linear ramp)
+        const uint8_t alpha = 255 - ((155U * p) >> 8); // alpha: 255 at p = 0 down to 100 at p = 255 (controls size of blur)
+        const uint8_t bwdInit = ((255U - alpha) * 255U) / (510U - alpha); // jump-free backward-pass at edges
         if (seg2D) {
           const bool runH = (w > 1), runV = (h > 1);
           if (runH) {
             for (unsigned y = 0; y < h; y++)
-              blurGaussian(buf + base + (size_t)y * stride, w, 1, alpha, bwdInit, preBinom, true, !runV);
+              blurGaussian(buf + base + (size_t)y * stride, w, 1, alpha, bwdInit, binomAmt, true, !runV);
           }
           if (runV) {
             for (unsigned x = 0; x < w; x++)
-              blurGaussian(buf + base + x, h, stride, alpha, bwdInit, preBinom, !runH, true);
+              blurGaussian(buf + base + x, h, stride, alpha, bwdInit, binomAmt, !runH, true);
           }
         } else {
-          blurGaussian(buf + base, w, 1, alpha, bwdInit, preBinom, true, true);
+          blurGaussian(buf + base, w, 1, alpha, bwdInit, binomAmt, true, true);
         }
         break;
       }
