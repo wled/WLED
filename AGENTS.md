@@ -79,6 +79,14 @@ target environments. Always build after code changes: `pio run -e esp32dev`.
 
 `esp32dev`, `nodemcuv2`, `esp8266_2m`, `esp32c3dev`, `esp32s3dev_8MB_opi`, `lolin_s2_mini`
 
+### Use a debug build to diagnose problems
+
+When diagnosing a problem, prefer a debug build over indirectly diagnosing with JSON API responses. The JSON API is not the main WLED interface, and it may produce responses that mislead you. 
+To create a debug build, you need a custom PIO build environment with the flag `-D WLED_DEBUG` added to `build_flags`. 
+See [`env:esp32dev_debug`](https://github.com/wled/WLED/blob/c2293be253219b01c8197c13f343de8eb7167d0e/platformio.ini#L784) as an example.
+
+A debug build sends diagnostic information to the UART interface connected to USB.
+
 ### Recovery / Troubleshooting
 
 ```bash
