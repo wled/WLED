@@ -23,8 +23,9 @@ Each bus can have individual configuration of color channels but all must share 
 namespace WLEDpixelBus {
 
 #define WLEDPB_PARALLELSPI_MAX_CHANNELS 4    // SPI quad mode = 4 data lines
-#define WLEDPB_PARALLELSPI_DMA_BUFFER_COUNT 2  // number of DMA buffers, increase to 3 if there are flickering issues
 #define WLEDPB_PARALLELSPI_DMABYTES 16       // 16 DMA bytes per source byte in quad-SPI 4-step encoding
+#define WLEDPB_PARALLELSPI_DMA_BUFFER_COUNT 5 // number of DMA buffers (6x256 is good for RMT coexistance, 4x512 already causes RMT flicker, maybe need to go down to 8x128)
+// note: DEFAULT_DMA_BUFFER_SIZE is defined in WLEDpixelBus.h
 
  // Parallel-SPI bus context - manages SPI2 quad mode for parallel LED output
  // Uses GDMA with circular linked-list and ISR-driven buffer refill
@@ -61,7 +62,6 @@ private:
   intr_handle_t _spiIsrHandle;
   portMUX_TYPE _isrMux;
   spi_dev_t* _hw; // SPI device
-  volatile size_t _framePos;   // current source byte position
   volatile size_t _numBytes;   // total source bytes to send
   volatile int32_t _bitsLeft;  // bits still to send in chained segments (0 = last segment)
   uint32_t _resetBits;         // reset pulse length in transfer bits, derived from LED timing
