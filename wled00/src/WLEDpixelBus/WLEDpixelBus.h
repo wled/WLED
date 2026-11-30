@@ -91,10 +91,10 @@ inline void mapBrightnessToCurrentStep(uint16_t brightness, uint8_t numSteps, ui
 
 // DMA Buffer Configuration
 //==========================
-constexpr size_t MIN_DMA_BUFFER_SIZE = 256;
+constexpr size_t MIN_DMA_BUFFER_SIZE = 128;
 constexpr size_t MAX_DMA_BUFFER_SIZE = 4092; // 12bit in DMA descriptor
 #ifdef WLEDPB_PARALLELSPI_SUPPORT // C3 only
-  constexpr size_t DEFAULT_DMA_BUFFER_SIZE = (1024*2); // must be a multiple of 16 (16 DMA bytes per source byte), clocked out at ~2.6MHz, 4 bits per clock (2k per buffer means about 1ms interrupt intervals with 4 step cadence)
+  constexpr size_t DEFAULT_DMA_BUFFER_SIZE = 256; // must be a multiple of 16 (16 DMA bytes per source byte), clocked out at ~2.6MHz, 4 bits per clock (2k per buffer means about 1ms interrupt intervals with 4 step cadence)
 #else
   #if SOC_RMT_TX_CANDIDATES_PER_GROUP > 4 // supports 8 RMT
   constexpr size_t DEFAULT_DMA_BUFFER_SIZE = MAX_DMA_BUFFER_SIZE; // note: 3k is enough except if using 8RMT (ESP32 classic), also requires triple buffering
@@ -106,8 +106,9 @@ static_assert(DEFAULT_DMA_BUFFER_SIZE <= 4092, "DEFAULT_DMA_BUFFER_SIZE exceeds 
 
 // packed into ColorEncoder::_pixelFormat: upper nibble = flags
 static constexpr uint8_t NCHF_16BIT  = 0x10; // 16-bit per color (UCS8903/8904/7604, SM16825)
+static constexpr uint8_t NCHF_INVERT = 0x20; // output inversion
 static constexpr uint8_t NCHF_CUSTOM = 0x40; // custom channel map: _channelMap[] drives encoding
-// 0x20 and 0x80 reserved
+// 0x80 reserved
 
 // Maximum number of color channels in custom channel map (ColorEncoder::_channelMap[]).
 static constexpr uint8_t MAX_CUSTOM_CHANNELS = 6; // note: changing this wont propagate, currently ICs with more than 6 channels are not supported
@@ -272,7 +273,7 @@ public:
 
   void scalePixel(uint8_t* pixel, uint8_t scale) const {
     if (scale == 255) return;
-    scale++; // add 1 for rounding using bitshift
+    if (scale != 0) scale++; // add 1 for rounding using bitshift; keep 0 exact so 16-bit inverted channels zero cleanly
     if (is16Bit()) scalePixel16Bit(pixel, scale); // TODO: we do not really need the functions inlined here but we do in scaleEncodeBuffer(), may need some refinement, also check ESP8266 DMA driver
     else scalePixel8Bit(pixel, scale);
   }
@@ -460,6 +461,10 @@ public:
   // Note: buses with non-linear encoding (e.g. Esp8266DmaBus 4-step) must override this.
   virtual void scaleEncodeBuffer(uint8_t scale) {
     if (scale == 255 || !_pixelData) return;
+    //if (scale == 0) { //  note: function is currently never called using 0 scale
+    //  clearEncodeBuffer();
+    //  return;
+    //}
     scale++; // add 1 for rounding using bitshift
     const size_t bytesPerPixel = _encoder.getBytesPerPixel();
     if (!_encoder.is16Bit()) {
