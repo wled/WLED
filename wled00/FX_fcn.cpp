@@ -2382,7 +2382,6 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
             memcpy(bufRow, dstRow, w * sizeof(uint32_t));
           } else {
             for (unsigned x = 0; x < w; x++) {
-            //  const uint32_t c = smoothPx(bufRow[x], dstRow[x], aT);
               const uint32_t c = color_blend_smooth(bufRow[x], dstRow[x], aT);
               bufRow[x] = c;
               dstRow[x] = c;
