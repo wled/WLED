@@ -39,6 +39,7 @@
 		var lW = 0, rs = 0; // width of last frame, space reserved below display
 		function tD(cb) { // unchecked: request every LED, uses more memory and bandwidth on the device
 			ws.send(JSON.stringify({lv:true, lvf:!cb.checked}));
+			setTimeout(()=>{lW = 0;}, 1000); // re-check: device falls back to downsampling if it runs out of memory
 		}
 		// AI: end
 		function setCanvas() {
