@@ -1748,6 +1748,7 @@ void BusManager::applyABL() {
       if (settled && milliAmpsStored != lastPushed && millis() - lastEstimatePush >= ESTIMATE_PUSH_INTERVAL && !interfaceUpdateCallMode) {
         lastEstimatePush = millis();
         interfaceUpdateCallMode = CALL_MODE_WS_SEND;
+        pendingSeen = true; // next call records the delivered estimate once the flag clears
       }
     }
     // AI: end
