@@ -1736,7 +1736,7 @@ void BusManager::applyABL() {
     const uint16_t milliAmpsStored = milliAmpsSum; // compare in the stored width, the sum is only capped when global ABL is on
     // keep the zero set by off() while the output stays off, but realtime frames light the strip without changing offMode
     // an override renders the segments instead of the realtime input, so it does not keep the strip lit
-    if (!offMode || (realtimeMode != REALTIME_MODE_INACTIVE && realtimeOverride <= REALTIME_OVERRIDE_NONE)) {
+    if (!offMode || (realtimeMode != REALTIME_MODE_INACTIVE && !realtimeOverride)) {
       static uint16_t lastEstimate = 0, lastPushed = 0;
       static uint32_t lastEstimatePush = 0;
       static bool pendingSeen = false;
@@ -1748,9 +1748,9 @@ void BusManager::applyABL() {
       lastEstimate = milliAmpsStored;
       _gMilliAmpsUsed = milliAmpsStored; // live reads stay current, the broadcast is throttled separately
       // push a settled estimate at most once per interval, so a stepwise effect cannot push once per second
-      if (settled && milliAmpsStored != lastPushed && millis() - lastEstimatePush >= ESTIMATE_PUSH_INTERVAL) {
-        lastEstimatePush = millis();
-        if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND;
+      if (settled && milliAmpsStored != lastPushed && millis() - lastEstimatePush >= ESTIMATE_PUSH_INTERVAL && !interfaceUpdateCallMode) {
+        lastEstimatePush = millis(); // only stamps when the push is actually queued
+        interfaceUpdateCallMode = CALL_MODE_WS_SEND;
       }
     }
     // AI: end
