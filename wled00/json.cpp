@@ -894,9 +894,6 @@ void serializeInfo(JsonObject root)
   root[F("time")] = time;
 
   UsermodManager::addToJsonInfo(root);
-  #ifndef WLED_DISABLE_INFRARED
-  addIRInfo(root);
-  #endif
 
   uint16_t os = 0;
   #ifdef WLED_DEBUG
