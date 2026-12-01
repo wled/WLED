@@ -20,6 +20,7 @@ static unsigned long wsLastLiveTime = 0;
 //static uint8_t* wsFrameBuffer = nullptr;
 
 #define WS_LIVE_INTERVAL 40
+#define WS_LIVE_INTERVAL_FULL 80 // full resolution frames are larger, send them less often
 
 void wsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventType type, void * arg, uint8_t *data, size_t len)
 {
@@ -202,6 +203,12 @@ static bool sendLiveLedsWs(uint32_t wsClient)
   if (strip.isMatrix) {
     // ignore anything behid matrix (i.e. extra strip)
     used = Segment::maxWidth*Segment::maxHeight; // always the size of matrix (more or less than strip.getLengthTotal())
+    #ifdef ESP8266
+    wsLiveFullRes = false; // not enough memory
+    #else
+    // full resolution: up to 8K LEDs, width and height are sent as one byte each
+    if (used > MAX_LIVE_LEDS_WS*8 || Segment::maxWidth > 255 || Segment::maxHeight > 255) wsLiveFullRes = false;
+    #endif
     n = 1;
     if (!wsLiveFullRes) {
       if (used > MAX_LIVE_LEDS_WS) n = 2;
@@ -248,7 +255,7 @@ static bool sendLiveLedsWs(uint32_t wsClient)
 
 void handleWs()
 {
-  if (millis() - wsLastLiveTime > WS_LIVE_INTERVAL)
+  if (millis() - wsLastLiveTime > (wsLiveFullRes ? WS_LIVE_INTERVAL_FULL : WS_LIVE_INTERVAL))
   {
     #ifdef ESP8266
     ws.cleanupClients(3);
