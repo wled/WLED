@@ -60,12 +60,12 @@ void UsermodTemperature::readTemperature() {
   DEBUG_PRINTLN(temperature);
 }
 
-bool UsermodTemperature::findSensor() {
+bool UsermodTemperature::findSensor(bool settle) {  // AI: settle parameter added by an AI
   DEBUG_PRINTLN(F("Searching for sensor..."));
   uint8_t deviceAddress[8] = {0,0,0,0,0,0,0,0};
   // find out if we have DS18xxx sensor attached
   oneWire->reset_search();
-  delay(10);
+  if (settle) delay(10);  // AI: no delay() when called from loop()
   while (oneWire->search(deviceAddress)) {
     DEBUG_PRINTLN(F("Found something..."));
     if (oneWire->crc8(deviceAddress, 7) == deviceAddress[7]) {
@@ -158,7 +158,7 @@ void UsermodTemperature::loop() {
   if (!sensorFound) {
     if (initDone && temperaturePin >= 0 && oneWire && millis() - lastSensorSearch >= 30000) {
       lastSensorSearch = millis();
-      if (oneWire->reset() && findSensor()) {
+      if (oneWire->reset() && findSensor(false)) {
         errorCount = 0;
         if (!effectAdded) {
           strip.addEffect(255, &mode_temperature, _data_fx);
