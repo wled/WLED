@@ -70,31 +70,32 @@ uint32_t WLED_O2_ATTR color_add(uint32_t c1, uint32_t c2, bool preserveCR)
  * fades color toward black
  * if using "video" method the resulting color will not become black unless it is already black or distorts the hue
  */
+
 uint32_t IRAM_ATTR color_fade(uint32_t c1, uint8_t amount, bool video) {
-  if (c1 == BLACK || amount == 0) return 0; // black or full fade
-  if (amount == 255) return c1;             // no change
+  if (c1 == BLACK) return 0;           // fast path early exit
+  if (amount == 255) return c1;        // no change
+  else if (amount == 0) return BLACK;  // full fade (rarely used)
   const uint32_t TWO_CHANNEL_MASK = 0x00FF00FF;
   uint32_t rb = c1 & TWO_CHANNEL_MASK; // extract R and B channels
   uint32_t wg = (c1 >> 8) & TWO_CHANNEL_MASK; // extract W and G channels (shifted for multiplication)
-  uint32_t rb_scaled;
-  uint32_t wg_scaled;
 
-  // video scaling: make sure colors do not dim to zero if they started non-zero unless they distort the hue
+  // video scaling: colors do not dim to zero if they started non-zero unless they distort the hue
   if (video) {
-    rb_scaled = ((rb * amount + 0x007F007F) >> 8) & TWO_CHANNEL_MASK; // scale red and blue, add 0.5 for rounding
-    wg_scaled = (wg * amount + 0x007F007F) & ~TWO_CHANNEL_MASK; // scale white and green, add 0.5 for rounding
     uint8_t r = byte(rb>>16), g = byte(wg), b = byte(rb), w = byte(wg>>16); // extract r, g, b, w channels from original color (wg is shifted)
-    uint8_t maxc = (r > g) ? ((r > b) ? r : b) : ((g > b) ? g : b); // determine dominant channel for hue preservation
-    maxc = (maxc>>2) + 1; // divide by 4 to get ~25% threshold for hue preservation, add 1 to prevent "washout" of very dark colors (prevents them becoming gray)
-    rb_scaled |= r > maxc ? 0x00010000 : 0;
-    wg_scaled |= g > maxc ? 0x00000100 : 0;
-    rb_scaled |= b > maxc ? 0x00000001 : 0;
-    wg_scaled |= w ? 0x01000000 : 0; // preserve white if it is present
-  } else {
-    rb_scaled = ((rb * (amount + 1)) >> 8) & TWO_CHANNEL_MASK; // scale red and blue
-    wg_scaled = ((wg * (amount + 1)) & ~TWO_CHANNEL_MASK); // scale white and green
+    uint8_t maxc = (r > g) ? r : g;           // determine dominant channel for hue preservation
+    maxc = (maxc > b) ? maxc : b;
+    uint32_t thr = (uint32_t)((maxc>>1) + 1); // 50%, +1 to avoid wash-out of dark colors
+    thr |= (thr<<16); // threshold for both color lanes
+    // check threshold: set the MSB of each channel and if the subtraction is "negative" (channel < threshold) the MSB gets cleared
+    uint32_t domRB = (((rb | 0x80008000) - thr) & 0x80008000) >> 15; // after shifting, the LSB of each 16bit lane is set if the channel is dominant
+    uint32_t domWG = (((wg | 0x80008000) - thr) & 0x80008000) >> 7;  // wg use the upper bytes so dont shift all the way down
+    // scale and add dominant channel bit for color-biasing and rounding
+    uint32_t rb_scaled = (((rb * amount) >> 8) & TWO_CHANNEL_MASK) + domRB;
+    uint32_t wg_scaled = ((wg * amount) & ~TWO_CHANNEL_MASK) + domWG;
+    return (rb_scaled | wg_scaled);
   }
-
+  uint32_t rb_scaled = ((rb * (amount + 1)) >> 8) & TWO_CHANNEL_MASK; // scale red and blue
+  uint32_t wg_scaled = ((wg * (amount + 1)) & ~TWO_CHANNEL_MASK);     // scale white and green
   return (rb_scaled | wg_scaled);
 }
 
@@ -648,32 +649,64 @@ uint16_t approximateKelvinFromRGB(uint32_t rgb) {
   }
 }
 
-// gamma lookup tables used for color correction (filled on 1st use (cfg.cpp & set.cpp))
-uint8_t NeoGammaWLEDMethod::gammaT[256];
-uint8_t NeoGammaWLEDMethod::gammaT_inv[256];
+namespace {
+struct GammaCurve {
+  // generate gamma curves with a "linear toe" for better low end colors
+  static constexpr float SRGB_BLACK = 0.0009f; // lower black level means shorter toe (0 is what WLED 16.0 used, 0.003 = sRGB but it does not look good)
+
+  float g = 1.0f, ginv = 1.0f;
+  float b = 0.0f, c = 0.0f;
+  float c1 = 1.0f;
+  float k = 1.0f, kinv = 1.0f;
+
+  explicit GammaCurve(float gamma) {
+    setup(gamma);
+  }
+
+  // setup constants so the exp. curve & toe generate a continuous function with a continuouse derivative
+  void setup(float gamma) {
+    // note: gamma must be > 0, this is ensured in set.cpp and cfg.cpp
+    g = gamma;
+    ginv = 1.0f / gamma;
+    const float t = powf(SRGB_BLACK, ginv);
+    b = t / (g - t * (g - 1.0f)); // horizontal coordinate of transition point
+    c = b * (g - 1.0f);           // horizontal offset for exponential part
+    c1 = 1.0f + c;                // factor for exponential normalisation (so curve ends at 1.0)
+    k = SRGB_BLACK / b;           // slope for linear toe
+    kinv = b / SRGB_BLACK;        // inverse slope for linear toe
+  }
+
+  float decode(float x) const {
+    return (x <= b) ? x * k : powf((x + c) / c1, g); // decode sRGB to linear RGB
+  }
+
+  float encode(float y) const {
+    return (y <= SRGB_BLACK) ? y * kinv : c1 * powf(y, ginv) - c; // encode sRGB from linear RGB
+  }
+
+  void fillTables(uint8_t *dec, uint8_t *enc) const {
+    for (int i = 0; i < 256; i++) {
+      const float x = (float)i * (1.0f / 255.0f);
+      dec[i] = (uint8_t)(decode(x) * 255.0f + 0.5f);
+      if (enc) enc[i] = (uint8_t)(encode(x) * 255.0f + 0.5f);
+    }
+  }
+};
+}
+
+// gamma lookup tables used for color correction (filled on 1st use (cfg.cpp & set.cpp), updated in BusManager::updateGammaUse())
+uint8_t WLEDGamma::gammaT[256];
+uint8_t WLEDGamma::gammaT_inv[256];
 
 // re-calculates & fills gamma tables
-void NeoGammaWLEDMethod::calcGammaTable(float gamma)
+void WLEDGamma::calcGammaTable(float gamma)
 {
-  float gamma_inv = 1.0f / gamma; // inverse gamma
-  for (size_t i = 1; i < 256; i++) {
-    gammaT[i] = (int)(powf((float)i / 255.0f, gamma) * 255.0f + 0.5f);
-    gammaT_inv[i] = (int)(powf(((float)i - 0.5f) / 255.0f, gamma_inv) * 255.0f + 0.5f);
-    //DEBUG_PRINTF_P(PSTR("gammaT[%d] = %d gammaT_inv[%d] = %d\n"), i, gammaT[i], i, gammaT_inv[i]);
-  }
-  gammaT[0] = 0;
-  gammaT_inv[0] = 0;
+  const GammaCurve curve(gamma);
+  curve.fillTables(gammaT, gammaT_inv);
 }
 
-uint8_t NeoGammaWLEDMethod::Correct(uint8_t value)
+uint32_t WLEDGamma::inverseGamma32(uint32_t color)
 {
-  if (!gammaCorrectCol) return value;
-  return gammaT[value];
-}
-
-uint32_t NeoGammaWLEDMethod::inverseGamma32(uint32_t color)
-{
-  if (!gammaCorrectCol) return color;
   uint8_t w = W(color);
   uint8_t r = R(color);
   uint8_t g = G(color);
