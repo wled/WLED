@@ -2041,7 +2041,7 @@ static bool allocateModHistory(SegMod &m, size_t pxCount, bool &fresh) {
   if (pxCount == 0) return false;
   if (m.history && m.historyLen == pxCount) return true;
   p_free(m.history);
-  m.history = static_cast<uint32_t*>(allocate_buffer(pxCount * sizeof(uint32_t), BFRALLOC_ENFORCE_PSRAM | BFRALLOC_NOBYTEACCESS));
+  m.history = static_cast<uint32_t*>(allocate_buffer(pxCount * sizeof(uint32_t), BFRALLOC_PREFER_PSRAM | BFRALLOC_NOBYTEACCESS));
   if (!m.history) {
     m.historyLen = 0;
     return false;
@@ -2362,29 +2362,34 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
       }
 
       case MOD_SMOOTH_T: {
+        // temporal smoothing, use linear space to preserve total brightness
         if (m.p[0] == 0) {
           if (m.history) { p_free(m.history); m.history = nullptr; m.historyLen = 0; }
           break;
         }
         bool fresh = false;
         if (!allocateModHistory(m, (size_t)w * (size_t)h, fresh)) break; // graceful OOM bypass
+        // Keep history in linear space for speed
         if (fresh) {
-          for (unsigned y = 0; y < h; y++)
-            memcpy(m.history + (size_t)y * w, buf + base + (size_t)y * stride, w * sizeof(uint32_t));
+          for (unsigned y = 0; y < h; y++) {
+            uint32_t *dstRow = buf + base + (size_t)y * stride;
+            uint32_t *bufRow = m.history + (size_t)y * w;
+            for (unsigned x = 0; x < w; x++) bufRow[x] = gamma32(dstRow[x]);
+          }
           break;
         }
-        const uint32_t tau = (uint32_t)m.p[0] * 4U; // time constant in ms
+        const uint32_t tau = (uint32_t)m.p[0] * 8U; // time constant in ms (255*8=2040 max)
         const uint8_t aT = dt ? (uint8_t)constrain((dt * 255U) / (tau + dt), 1U, 255U) : 1;
         for (unsigned y = 0; y < h; y++) {
           uint32_t *dstRow = buf + base + (size_t)y * stride;
           uint32_t *bufRow = m.history + (size_t)y * w;
           if (aT == 255) {
-            memcpy(bufRow, dstRow, w * sizeof(uint32_t));
+            for (unsigned x = 0; x < w; x++) bufRow[x] = gamma32(dstRow[x]);
           } else {
             for (unsigned x = 0; x < w; x++) {
-              const uint32_t c = color_blend_smooth(bufRow[x], dstRow[x], aT);
+              const uint32_t c = color_blend_smooth(bufRow[x], gamma32(dstRow[x]), aT);
               bufRow[x] = c;
-              dstRow[x] = c;
+              dstRow[x] = gamma32inv(c);
             }
           }
         }

@@ -753,7 +753,7 @@ const MOD_DEF = [
 	{t:2, n:"Rotate",          d:[0,0],       p:[{i:"&#xe325;",t:"Speed"},{l:"Angle"}], d2:1},
 	{t:3, n:"Zoom",            d:[0,128,128], p:[{i:"&#xe325;",t:"Speed"},{l:"Start"},{l:"End"}], d2:1},
 	{t:4, n:"Spatial Blur",    d:[16],        p:[{l:"Blur"}]},
-	{t:5, n:"Temporal Smooth", d:[2],         p:[{l:"Smoothing"}]}
+	{t:5, n:"Temporal Smooth", d:[2],         p:[{l:"Smooth"}]}
 ];
 var segMods = {};
 
@@ -770,7 +770,7 @@ function renderMods(s, isM2)
 	ms.forEach((m, mi) => {
 		let d = MOD_DEF[m.t];
 		if (!d) return;
-		let stackControl = `<label class="modc" title="Full stack"><i class="icons">&#xe34b;</i><input type="checkbox" ${(m.f&2)?'checked':''} onchange="setModF(${s},${mi},2,this.checked)"></label>`;
+		let stackControl = `<label class="modc" title="Per Segment"><i class="icons">&#xe34b;</i><input type="checkbox" ${!(m.f&2)?'checked':''} onchange="setModF(${s},${mi},2,!this.checked)"></label>`;
 		h += `<div class="modb"><div class="modh"><span class="modtitle"><b>${d.n}</b><input type="checkbox" title="Enable" ${(m.f&1)?'checked':''} onchange="tglModEn(${s},${mi})"></span><span class="modhc">`+
 			stackControl+
 			`<button class="btn btn-xs" title="Remove" onclick="delMod(${s},${mi})">&#215;</button></span></div>`;
