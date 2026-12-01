@@ -227,25 +227,28 @@ Esp8266DmaBus::~Esp8266DmaBus() {
 }
 
 bool Esp8266DmaBus::allocateEncodeBuffer(uint16_t numPixels, uint8_t bytesPerPixel) {
+  if ((_prefixLen || _suffixLen) && !_framingData) return false;
   // 4-step I2S encoding: each source byte → 4 encoded bytes
   const size_t sourcePixelBytes = (size_t)numPixels * bytesPerPixel;
   const size_t prefixBytes = (size_t)_prefixLen * 4;
   const size_t pixelBytes = sourcePixelBytes * 4;
-  const size_t needed = prefixBytes + pixelBytes + (size_t)_suffixLen * 4;
+  const size_t suffixBytes = (size_t)_suffixLen * 4;
+  const size_t needed = prefixBytes + pixelBytes + suffixBytes;
   if (_encodeBuffer && _encodeBufferSize >= needed) return true;
   releaseEncodeBuffer();
   if (needed == 0) return true;
   _encodeBuffer = (uint8_t*)malloc(needed);
   if (!_encodeBuffer) { _encodeBufferSize = 0; return false; }
-  memset(_encodeBuffer, 0, needed);
   _encodeBufferSize = needed;
   _pixelData = _encodeBuffer + prefixBytes;
-  updatePrefix(_prefixData, _prefixLen);
+  clearEncodeBuffer(); // pixel storage starts as black; only framing is written below
+  updatePrefix(_framingData, _prefixLen);
   if (_suffixLen > 0) {
     uint32_t* dst = (uint32_t*)(_pixelData + pixelBytes);
-    for (uint8_t i = 0; i < _suffixLen; i++) {
+    const uint8_t* suffixData = _framingData + _prefixLen;
+    for (size_t i = 0; i < _suffixLen; i++) {
       uint32_t word = 0;
-      uint8_t v = _suffixData[i];
+      uint8_t v = suffixData[i];
       for (int bit = 7; bit >= 0; bit--) {
         word <<= 4;
         if (_inverted) word |= (v & (1 << bit)) ? 0x1u : 0x7u;
@@ -544,18 +547,35 @@ void Esp8266DmaBus::scaleEncodeBuffer(uint8_t scale) {
     uint32_t* encoded = (uint32_t*)(_pixelData + (size_t)pixel * pixelBytes * 4);
     uint8_t decoded[12];
     decodeBytes(encoded, decoded);
-    _encoder.scalePixel(decoded, scale);
+    _encoder.scalePixel(decoded, scale); // note: not the fastest way to scale
     encodeBytes(decoded, encoded);
   }
 }
 
 void Esp8266DmaBus::clearEncodeBuffer() {
-  scaleEncodeBuffer(0); // TODO: this needs optimisation, it is slow
+  if (!_pixelData || _numPixels == 0) return;
+  const uint8_t bytesPerPixel = _encoder.getBytesPerPixel();
+  if (!_encoder.hasInvertedChannels()) {
+    uint32_t* p = (uint32_t*)_pixelData;
+    const uint32_t zeroWord = _inverted ? 0x77777777u : 0x88888888u;
+    size_t words = (size_t)_numPixels * bytesPerPixel;
+    while (words--) *p++ = zeroWord;
+    return;
+  }
+  uint8_t blackPixel[MAX_CUSTOM_CHANNELS * 2] = {};
+  _encoder.scalePixel(blackPixel, 0);
+  uint32_t blackWords[MAX_CUSTOM_CHANNELS * 2];
+  encodeBytes(blackPixel, blackWords);
+  uint32_t* dst = (uint32_t*)_pixelData;
+  for (uint16_t i = 0; i < _numPixels; ++i) {
+    for (uint8_t b = 0; b < bytesPerPixel; ++b) *dst++ = blackWords[b];
+  }
 }
 
 void Esp8266DmaBus::updatePrefix(const uint8_t* data, uint8_t len) {
-  if (!_encodeBuffer || !data || _prefixLen == 0 || len == 0) return;
+  if (!_pixelData || !data || _prefixLen == 0 || len == 0) return;
   if (len > _prefixLen) len = _prefixLen;
+  savePrefixData(data, len);
   uint32_t* dst = (uint32_t*)_encodeBuffer;
   for (uint8_t i = 0; i < len; i++) {
     uint32_t word = 0;
@@ -572,6 +592,7 @@ void Esp8266DmaBus::updatePrefix(const uint8_t* data, uint8_t len) {
 void Esp8266DmaBus::updateSuffix(const uint8_t* data, uint8_t len) {
   if (!_pixelData || !data || _suffixLen == 0 || len == 0) return;
   if (len > _suffixLen) len = _suffixLen;
+  saveSuffixData(data, len);
   const size_t pixelBytes = (size_t)_numPixels * _encoder.getBytesPerPixel();
   uint32_t* dst = (uint32_t*)(_pixelData + pixelBytes * 4);
   for (uint8_t i = 0; i < len; i++) {
