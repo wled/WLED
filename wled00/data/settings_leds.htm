@@ -441,7 +441,6 @@
 				gId("custtoggle"+n).style.display = (cstElig && d.Sf.AS.checked) ? "inline":"none";
 				if (!cstElig && d.Sf["CBen"+n]) d.Sf["CBen"+n].checked = false; // type no longer eligible: disable customization
 				gId("custbus"+n).style.display = isCst(n) ? "inline":"none";
-				gId("CBio"+n).style.display = is8266BB(n) ? "none" : "inline"; // inverted output is not supported on ESP8266 bit bang outputs
 				if (isCst(n)) {
 					const nch = parseInt(d.Sf["CBch"+n]?.value)||3;
 					for (let ci=0; ci<6; ci++) {
@@ -1351,6 +1350,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 		</select><span style="cursor: pointer;" onclick="off('IR')">&nbsp;&#x2715;</span><br>
 		Apply IR change to main segment only: <input type="checkbox" name="MSO"><br>
 		<div id="json" style="display:none;">JSON file: <input type="file" name="data" accept=".json"><button type="button" class="sml" onclick="uploadFile(d.Sf.data,'/ir.json')">Upload</button><br></div>
+		Last code received: <span class="irlc">None</span><br>
 		<a href="https://kno.wled.ge/interfaces/infrared/" target="_blank">IR info</a><br><br>
 	</div>
 	<div class="sec">
