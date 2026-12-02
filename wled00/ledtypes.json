@@ -1,8 +1,14 @@
-// LED type definitions, loaded and parsed by the settings UI.
-// Additional user-defined single-wire digital types can be provided by uploading customledtypes.json to the filesystem.
-// Note: comments are stripped from this file when minifying it in cdata.js
+/* LED type definitions, loaded and parsed by the settings UI.
+	 Note: comments are stripped from this file when minifying it in cdata.js
+   Additional user-defined single-wire digital types can be provided by uploading customledtypes.json to the filesystem
 
-/*
+Example for customledtypes.json
+[
+  {
+    "t": "D", "n": "WS2812 RGB_FAST", "cm": "213", "t0h": 200, "t0l": 800, "t1h": 600, "t1l": 400, "trst": 60 
+	}
+]
+
  Parameters:
  "i" = firmware type ID. Required for legacy types and "dynamic" types needing firmware-specific handling
        (like per frame prefix, etc.); it must match a TYPE_* ID in const.h
