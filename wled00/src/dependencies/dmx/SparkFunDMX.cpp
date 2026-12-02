@@ -160,7 +160,7 @@ void SparkFunDMX::update() {
   { 
 	if (_startCodeDetected == true)
 	{
-		while (currentChannel < dmxMaxChannel && DMXSerial.available()) // don't read more data than what we can buffer
+		while (currentChannel <= dmxMaxChannel && DMXSerial.available()) // don't read more data than what we can buffer
 		{
 			dmxData[currentChannel++] = DMXSerial.read();
 		}
