@@ -41,7 +41,7 @@ void trimString(char* inOut) {
     sLen--;
   }
   // delete leading spaces
-  while (((sLen > 0) && inOut[0] == '\0')) {
+  while (((sLen > 0) && inOut[0] == ' ')) {
     (void)memmove(inOut, inOut + 1, sLen); // shifts string left by one
     sLen--;
   }
