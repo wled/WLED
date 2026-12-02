@@ -359,8 +359,6 @@ void fillMAC2Str(char *str, const uint8_t *mac) {
 void fillStr2MAC(uint8_t *mac, const char *str) {
   for (int i = 0; i < 6; i++) *mac++ = 0;     // clear
   if (!str) return;                           // null string
-  while (*str == ' ') str++;                  // skip leading spaces
-  if (str[0] == '\0') return;                 // nothing remaining in string
   uint64_t MAC = strtoull(str, nullptr, 16);
   for (int i = 0; i < 6; i++) { *--mac = MAC & 0xFF; MAC >>= 8; }
 }
