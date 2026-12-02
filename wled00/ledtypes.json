@@ -1,5 +1,5 @@
 // LED type definitions, loaded and parsed by the settings UI.
-// Additional user-defined single-wire digital types can be provided via /customledtypes.json in the filesystem (LittleFS).
+// Additional user-defined single-wire digital types can be provided by uploading customledtypes.json to the filesystem.
 // Note: comments are stripped from this file when minifying it in cdata.js
 
 /*
