@@ -350,17 +350,15 @@ int getSignalQuality(int rssi)
 
 
 void fillMAC2Str(char *str, const uint8_t *mac) {
-  sprintf_P(str, PSTR("%02x%02x%02x%02x%02x%02x"), MAC2STR(mac));
+  formatHexBytes(mac, 6, str);
   byte nul = 0;
   for (int i = 0; i < 6; i++) nul |= *mac++;  // do we have 0
   if (!nul) str[0] = '\0';                    // empty string
 }
 
 void fillStr2MAC(uint8_t *mac, const char *str) {
-  for (int i = 0; i < 6; i++) *mac++ = 0;     // clear
-  if (!str) return;                           // null string
-  uint64_t MAC = strtoull(str, nullptr, 16);
-  for (int i = 0; i < 6; i++) { *--mac = MAC & 0xFF; MAC >>= 8; }
+  memset(mac, 0, 6);
+  parseHexBytes(str, mac, 6);
 }
 
 

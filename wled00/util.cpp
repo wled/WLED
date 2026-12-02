@@ -1351,10 +1351,7 @@ String computeSHA1(const String& input) {
 
     // Convert to hexadecimal string
     char hexString[41];
-    for (int i = 0; i < 20; i++) {
-      sprintf(&hexString[i*2], "%02x", shaResult[i]);
-    }
-    hexString[40] = '\0';
+    formatHexBytes(shaResult, 20, hexString);
 
     return String(hexString);
   #endif
