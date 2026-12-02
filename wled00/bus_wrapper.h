@@ -212,9 +212,9 @@ inline void rejectUnsupportedCustomPrefix(WLEDpixelBus::BusProperties& props, ui
 }
 
 // Resolve bc.properties from type + colorOrder (no-op when bc.properties.custom).
-// 2-pin (clocked) buses have a fixed wire format, so custom channel maps are cleared for them.
+// Only single-wire digital buses can be customized: 2-pin (clocked) buses have a fixed wire format, non-digital buses have no wire layout.
 inline void resolveBusConfigLayout(BusConfig& bc) {
-  if (busTypeIs2Pin(bc.type)) bc.properties.custom = false;
+  if (!busTypeIsDigital(bc.type) || busTypeIs2Pin(bc.type)) bc.properties.custom = false;
   rejectUnsupportedCustomPrefix(bc.properties, bc.type);
   resolveChannelLayout(bc.properties, bc.type, bc.colorOrder);
 }

@@ -292,6 +292,10 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
           (uint16_t)(elm["ct1l"] | 500),
           (uint16_t)(elm["crst"] | 300)
         );
+        bc.properties.prefixLen = parseHexBytes(elm["pre"], bc.properties.prefixData, WLEDpixelBus::MAX_PREFIX_BYTES);
+        bc.properties.prefixCustom = bc.properties.prefixLen > 0;
+        bc.properties.suffixLen = parseHexBytes(elm["suf"], bc.properties.suffixData, WLEDpixelBus::MAX_SUFFIX_BYTES);
+        bc.properties.suffixCustom = bc.properties.suffixLen > 0;
       }
       resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       doInitBusses = true;  // finalization done in beginStrip()
@@ -1069,19 +1073,29 @@ void serializeConfig(JsonObject root) {
     setConfigValue(ins, F("drv"), bus->getDriverType());
     setConfigValue(ins, F("text"), bus->getCustomText());
     setConfigValue(ins, F("bsf"), bus->getBusSpeedFactor());
-    if (bus->getBusProperties().custom) {
+    if (bus->getBusProperties().custom) { // only customized buses store their wire layout, other buses are rebuilt from type + color order
       const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
       setConfigValue(ins, "cch", cb.numChannels);
       JsonArray cmap = ins.createNestedArray("cmap");
       for (uint8_t i = 0; i < cb.numChannels; i++) cmap.add(cb.channelMap[i]); // emit only active channels; deserializer guards with cmap.size()
-      setConfigValue(ins, "cinv", cb.invertMask);
-      setConfigValue(ins, "c16", cb.is16bit);
-      setConfigValue(ins, "cio", cb.invertOutput);
+      if (cb.invertMask) setConfigValue(ins, "cinv", cb.invertMask);
+      if (cb.is16bit) setConfigValue(ins, "c16", true);
+      if (cb.invertOutput) setConfigValue(ins, "cio", true);
       setConfigValue(ins, "ct0h", cb.timing.t0h_ns);
       setConfigValue(ins, "ct0l", cb.timing.t0l_ns);
       setConfigValue(ins, "ct1h", cb.timing.t1h_ns);
       setConfigValue(ins, "ct1l", cb.timing.t1l_ns);
       setConfigValue(ins, "crst", cb.timing.reset_us);
+      if (cb.prefixCustom) {
+        char hex[WLEDpixelBus::MAX_PREFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.prefixData, cb.prefixLen, hex);
+        setConfigValue(ins, "pre", hex);
+      }
+      if (cb.suffixCustom) {
+        char hex[WLEDpixelBus::MAX_SUFFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.suffixData, cb.suffixLen, hex);
+        setConfigValue(ins, "suf", hex);
+      }
     }
   }
 
