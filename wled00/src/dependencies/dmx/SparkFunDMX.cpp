@@ -131,7 +131,7 @@ uint8_t SparkFunDMX::read(int Channel) {
 void SparkFunDMX::write(int Channel, uint8_t value) {
   //if (Channel < 0) Channel = 0;
   //if (Channel > chanSize) chanSize = Channel;    // original code => buggy swapped assignment
-  if (Channel < 1 || Channel >= chanSize) return;  // prevent out-of-bounds writing to element 513
+  if (Channel < 0 || Channel >= chanSize) return;  // prevent out-of-bounds writing to element 513
   dmxData[0] = 0;
   dmxData[Channel] = value; //add one to account for start byte
 }
