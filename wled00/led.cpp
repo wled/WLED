@@ -136,6 +136,7 @@ void handleBriChange() {
         strip.setTransitionMode(true); // force all segments to a spatial on/off transition, segments handle transition inversion (on during off or off during on)
       }
 
+      briTransitionDur = strip.getTransition(); // the (re)started or inverted power transition runs with this request's transition
       strip.clearPowerFlag(TRANSITION_POWER_TRIGGER);
     } else {
       if (((uint16_t)bri << 8) == briOld16) return; // no change found
@@ -146,11 +147,11 @@ void handleBriChange() {
         // Any existing transition re-starts from where we are
         briOld16 = briT16;
         transitionStartTime = now;
+        briTransitionDur = strip.getTransition();
       }
     }
 
-    // In all cases that arrive here, there is an active transition now, running with this request's transition
-    briTransitionDur = strip.getTransition();
+    // In all cases that arrive here, there is an active transition now
     transitionActive = true;
   }
 }

@@ -211,6 +211,7 @@ void handlePresets()
   releaseJSONBufferLock();
   if (changePreset) notify(tmpMode); // force UDP notification
   stateUpdated(tmpMode);  // was colorUpdated() if anything breaks
+  if (jsonTransitionOnce) { jsonTransitionOnce = false; strip.setTransition(transitionDelay); } // a one-shot transition ("tt", playlist) applies to this preset only
   updateInterfaces(tmpMode);
 }
 
