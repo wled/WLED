@@ -78,10 +78,6 @@ void applyFinalBri() {
   strip.trigger(); // force one last update
 }
 
-// duration of the running global brightness transition. Captured when it (re)starts, as the strip transition
-// may change before it ends (a one-shot "tt" is restored once its request has been applied)
-static uint16_t briTransitionDur = 0;
-
 // local function to handle global brightness transition, called from stateUpdated(). Note: power flags are set in toggleOnOff()
 void handleBriChange() {
   //DEBUG_PRINTF_P(PSTR("state update: briT16: %d bri: %d briOld16: %d, isPoweron: %d , isPoweroff %d, trigger: %d\n"), (int)briT16, (int)bri, (int)briOld16, (int)strip.isPoweringOn(), (int)strip.isPoweringOff(), (int)strip.isPowerTrigger());
@@ -136,7 +132,6 @@ void handleBriChange() {
         strip.setTransitionMode(true); // force all segments to a spatial on/off transition, segments handle transition inversion (on during off or off during on)
       }
 
-      briTransitionDur = strip.getTransition(); // the (re)started or inverted power transition runs with this request's transition
       strip.clearPowerFlag(TRANSITION_POWER_TRIGGER);
     } else {
       if (((uint16_t)bri << 8) == briOld16) return; // no change found
@@ -147,7 +142,6 @@ void handleBriChange() {
         // Any existing transition re-starts from where we are
         briOld16 = briT16;
         transitionStartTime = now;
-        briTransitionDur = strip.getTransition();
       }
     }
 
@@ -228,13 +222,16 @@ void handleTransitions() {
   updateInterfaces(interfaceUpdateCallMode);
 
   // note: the !stateChanged is a workaround: bri is updated async, this code can run before stateUpdated() is called, causing a jump in the fade
-  if (transitionActive && briTransitionDur > 0 && !stateChanged) {
+  if (transitionActive && strip.getTransition() > 0 && !stateChanged) {
     int progress = millis() - transitionStartTime;
-    int duration = briTransitionDur;
+    int duration = strip.getTransition();
     // finalize once the transition time has elapsed
     if (progress >= duration) {
       strip.clearPowerFlag(0xFF); // if transition ends, reset all global flags
+      // restore (global) transition time if not called from UDP notifier or single/temporary transition from JSON (also playlist)
+      if (jsonTransitionOnce) strip.setTransition(transitionDelay);
       transitionActive = false;
+      jsonTransitionOnce = false;
       applyFinalBri();
       return;
     }
