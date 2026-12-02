@@ -404,6 +404,7 @@ namespace UsermodManager {
   void handleOverlayDraw();
   bool handleButton(uint8_t b);
   bool getUMData(um_data_t **um_data, uint8_t mod_id = USERMOD_ID_RESERVED); // USERMOD_ID_RESERVED will poll all usermods
+  bool getAudioData(um_data_t **um_data); // audio analysis data for audio reactive effects, from the highest priority audio usermod that provides it
   void setup();
   void connected();
   void appendConfigData(Print&);

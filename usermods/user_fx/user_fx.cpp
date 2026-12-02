@@ -1475,7 +1475,7 @@ static void mode_2D_jackolantern(void) {
 
   // audio: use real AudioReactive data only, do not use simulated sound
   um_data_t *um_data;
-  bool haveAudio = UsermodManager::getUMData(&um_data, USERMOD_ID_AUDIOREACTIVE);
+  bool haveAudio = UsermodManager::getAudioData(&um_data);
   uint8_t volume = 0;
   bool peak = false;
   if (haveAudio) {
