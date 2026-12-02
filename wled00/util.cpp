@@ -31,6 +31,21 @@
 #endif
 #endif
 
+// helper to remove leading and trailing spaces (in-place - do not use with PROGMEM or F() strings)
+void trimString(char* inOut) {
+  if ((nullptr == inOut) || (inOut[0] == '\0')) return; // empty string, nothing to do
+  size_t sLen = strlen(inOut);
+  // delete trailing spaces
+  while ((sLen > 0) && inOut[sLen - 1] == ' ') {
+    inOut[sLen - 1] = '\0'; // deletes last char
+    sLen--;
+  }
+  // delete leading spaces
+  while (((sLen > 0) && inOut[0] == ' ')) {
+    (void)memmove(inOut, inOut + 1, sLen); // shifts string left by one
+    sLen--;
+  }
+}
 
 //helper to get int value at a position in string
 int getNumVal(const String &req, uint16_t pos)
@@ -927,8 +942,8 @@ void *allocate_buffer(size_t size, uint32_t type) {
   buffer = d_malloc(size);
   #else
   if (type & BFRALLOC_PREFER_DRAM) {
-    if (getContiguousFreeHeap() < 3*(MIN_HEAP_SIZE/2) + size && size > PSRAM_THRESHOLD)
-      buffer = p_malloc(size); // prefer PSRAM for large allocations & when DRAM is low
+    if ((getContiguousFreeHeap() < 3*(MIN_HEAP_SIZE/2) + size && size > PSRAM_THRESHOLD) || size > 2*PSRAM_THRESHOLD)
+      buffer = p_malloc(size); // prefer PSRAM for large allocations & when DRAM is low or when buffer is huge
     else
       buffer = d_malloc(size); // allocate in DRAM if enough free heap is available, PSRAM as fallback
   }
