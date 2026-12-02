@@ -55,8 +55,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   long vid = doc[F("vid")] | VERSION; // 2605010 note: "vid" can be used to detect an update from older versions but only on first call, it is written to the new VID after buses are initialized
 
   JsonObject id = doc["id"];
-  getStringFromJson(cmDNS, id[F("mdns")], 33, true);
-  getStringFromJson(serverDescription, id[F("name")], 33);  // remove leading/trailing spaces (fixes #5999)
+  getStringFromJson(cmDNS, id[F("mdns")], 33, true); // remove leading/trailing spaces (fixes #5999)
+  getStringFromJson(serverDescription, id[F("name")], 33);
 #ifndef WLED_DISABLE_ALEXA
   getStringFromJson(alexaInvocationName, id[F("inv")], 33, true);
 #endif
