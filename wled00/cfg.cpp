@@ -42,7 +42,8 @@ static constexpr bool validatePinsAndTypes(const unsigned* types, unsigned numTy
 #define CJSON(a,b) a = b | a
 
 static inline void getStringFromJson(char* dest, const char* src, size_t len, bool trim = false) {
-  if (src != nullptr) strlcpy(dest, src, len);
+  if (src == nullptr) return;
+  strlcpy(dest, src, len);
   if (trim) trimString(dest); // optinal: remove leading and trailing spaces
 }
 
