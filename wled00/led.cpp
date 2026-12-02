@@ -79,16 +79,8 @@ void applyFinalBri() {
 }
 
 // duration of the running global brightness transition. Captured when it (re)starts, as the strip transition
-// may change before it ends (a one-shot "tt" is restored once its request has been applied, see restoreTransition())
+// may change before it ends (a one-shot "tt" is restored once its request has been applied)
 static uint16_t briTransitionDur = 0;
-
-// restores the configured transition after a request with a one-shot transition ("tt", "live", "seg":{"i"}, playlist,
-// sync notification) has been applied: the one-shot applies to that request only, not to the next one without "tt"
-void restoreTransition() {
-  if (!jsonTransitionOnce) return;
-  jsonTransitionOnce = false;
-  strip.setTransition(transitionDelay);
-}
 
 // local function to handle global brightness transition, called from stateUpdated(). Note: power flags are set in toggleOnOff()
 void handleBriChange() {

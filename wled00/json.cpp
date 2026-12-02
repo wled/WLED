@@ -570,7 +570,7 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
 
   if (stateChanged) stateUpdated(callMode);
   if (presetToRestore) currentPreset = presetToRestore;
-  restoreTransition(); // a one-shot transition applied to this request only
+  if (jsonTransitionOnce) { jsonTransitionOnce = false; strip.setTransition(transitionDelay); } // a one-shot transition ("tt", "live", "seg":{"i"}, playlist) applies to this request only
 
   return stateResponse;
 }
