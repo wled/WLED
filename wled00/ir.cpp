@@ -726,6 +726,9 @@ void handleIR()
       if (results.value != 0 && serialCanTX) { // only print results if anything is received ( != 0 )
         Serial.printf_P(PSTR("IR recv: 0x%lX\n"), (unsigned long)results.value);
       }
+      if (results.value != 0 && results.value != 0xFFFFFFFF) { // 0xFFFFFFFF = key held down (repeat)
+        lastIRCode = results.value;
+      }
       decodeIR(results.value);
       irrecv->resume();
     }

@@ -41,8 +41,10 @@ static constexpr bool validatePinsAndTypes(const unsigned* types, unsigned numTy
 //simple macro for ArduinoJSON's or syntax
 #define CJSON(a,b) a = b | a
 
-static inline void getStringFromJson(char* dest, const char* src, size_t len) {
-  if (src != nullptr) strlcpy(dest, src, len);
+static inline void getStringFromJson(char* dest, const char* src, size_t len, bool trim = false) {
+  if (src == nullptr) return;
+  strlcpy(dest, src, len);
+  if (trim) trimString(dest); // optinal: remove leading and trailing spaces
 }
 
 bool deserializeConfig(JsonObject doc, bool fromFS) {
@@ -53,10 +55,10 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   long vid = doc[F("vid")] | VERSION; // 2605010 note: "vid" can be used to detect an update from older versions but only on first call, it is written to the new VID after buses are initialized
 
   JsonObject id = doc["id"];
-  getStringFromJson(cmDNS, id[F("mdns")], 33);
+  getStringFromJson(cmDNS, id[F("mdns")], 33, true); // remove leading/trailing spaces (fixes #5999)
   getStringFromJson(serverDescription, id[F("name")], 33);
 #ifndef WLED_DISABLE_ALEXA
-  getStringFromJson(alexaInvocationName, id[F("inv")], 33);
+  getStringFromJson(alexaInvocationName, id[F("inv")], 33, true);
 #endif
   CJSON(simplifiedUI, id[F("sui")]);
 
