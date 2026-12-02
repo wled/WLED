@@ -121,7 +121,7 @@ void SparkFunDMX::initWrite (int chanQuant) {
 #if !defined(DMX_SEND_ONLY)
 // Function to read DMX data
 uint8_t SparkFunDMX::read(int Channel) {
-  // if (Channel > chanSize) Channel = chanSize;   // original code => buggy swapped assignment
+  // if (Channel > chanSize) Channel = chanSize;   // original code => can read out of bounds
   if (Channel < 1 || Channel > chanSize || Channel > dmxMaxChannel) return 0; // prevent out-of-bounds reading
   return(dmxData[Channel - 1]); //subtract one to account for start byte
 }
