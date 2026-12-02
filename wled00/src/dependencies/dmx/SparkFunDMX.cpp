@@ -121,15 +121,17 @@ void SparkFunDMX::initWrite (int chanQuant) {
 #if !defined(DMX_SEND_ONLY)
 // Function to read DMX data
 uint8_t SparkFunDMX::read(int Channel) {
-  if (Channel > chanSize) Channel = chanSize;
+  // if (Channel > chanSize) Channel = chanSize;   // original code => can read out of bounds
+  if (Channel < 1 || Channel > chanSize || Channel > dmxMaxChannel) return 0; // prevent out-of-bounds reading
   return(dmxData[Channel - 1]); //subtract one to account for start byte
 }
 #endif
 
 // Function to send DMX data
 void SparkFunDMX::write(int Channel, uint8_t value) {
-  if (Channel < 0) Channel = 0;
-  if (Channel > chanSize) chanSize = Channel;
+  //if (Channel < 0) Channel = 0;
+  //if (Channel > chanSize) chanSize = Channel;    // original code => buggy swapped assignment
+  if (Channel < 0 || Channel >= chanSize) return;  // prevent out-of-bounds writing to element 513
   dmxData[0] = 0;
   dmxData[Channel] = value; //add one to account for start byte
 }
@@ -158,7 +160,7 @@ void SparkFunDMX::update() {
   { 
 	if (_startCodeDetected == true)
 	{
-		while (DMXSerial.available())
+		while (currentChannel <= dmxMaxChannel && DMXSerial.available()) // don't read more data than what we can buffer
 		{
 			dmxData[currentChannel++] = DMXSerial.read();
 		}
