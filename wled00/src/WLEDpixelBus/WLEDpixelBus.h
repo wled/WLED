@@ -114,15 +114,10 @@ static constexpr uint8_t MAX_CUSTOM_CHANNELS = 16; // channels per custom bus; e
 
 static constexpr uint8_t MAX_PREFIX_BYTES = 16;
 static constexpr uint8_t MAX_SUFFIX_BYTES = 16;
-// Chip-specific prefix/suffix bytes, note: 256bytes max in PixelBus framing
+// Chip-specific prefix/suffix bytes
 static constexpr uint8_t TM1814_PREFIX_LEN  = 8; // C1+C2 current-config prefix
 static constexpr uint8_t TM1914_PREFIX_LEN  = 6; // mode-setting prefix
-static constexpr uint8_t UCS7604_PREFIX_LEN = 15;
 static constexpr uint8_t SM16825_SUFFIX_LEN = 4; // per-frame configuration suffix
-// UCS7604 prefix contains the mode (800kHz, 16bit) and the 5 current scale settings (set to max), see datasheet and fastled issue #2088 for details
-static constexpr uint8_t UCS7604_PREFIX[UCS7604_PREFIX_LEN] = {
-  0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x03, 0x8B, 0x0F, 0x0F, 0x0F, 0x0F, 0x00, 0x00
-};
 // TM1914 mode-setting prefix: 6 bytes (3 data + 3 inverted)
 //static constexpr uint8_t TM1914_PREFIX[6] = { 0xFF, 0xFF, 0xFA, 0x00, 0x00, 0x05 }; // DIN only
 //static constexpr uint8_t TM1914_PREFIX[6] = { 0xFF, 0xFF, 0xF5, 0x00, 0x00, 0x0A }; // FDIN only

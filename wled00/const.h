@@ -386,7 +386,6 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define TYPE_TM1914              33            //RGB
 #define TYPE_SM16825             34            //RGB + WW + CW
 #define TYPE_TM1815              35            //RGBW (half speed TM1814)
-#define TYPE_UCS7604             36            //RGBW (16-bit)
 #define TYPE_CUSTOM              39            //custom digital type defined via JSON / BusProperties
 #define TYPE_DIGITAL_MAX         39            // last usable digital type
 //"Analog" types (40-47)
