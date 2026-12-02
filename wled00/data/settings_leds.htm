@@ -59,11 +59,12 @@
 			}
 			let nch = map.length;
 			if (d.Sf["CBch"+n]) d.Sf["CBch"+n].value = nch;
+			const cinv = Array.isArray(type.cinv) ? type.cinv : [...String(type.cinv || "")].map(Number);
 			for (let ci = 0; ci < maxCustomCh; ci++) {
 				const id = chrID(ci);
 				let sel = d.Sf["CBc"+id+n];
 				if (sel) sel.value = ci < map.length ? map[ci] : 0;
-				if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].checked = !!((type.cinv >>> ci) & 1);
+				if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].checked = cinv.includes(ci + 1);
 			}
 			if (d.Sf["CBb"+n]) d.Sf["CBb"+n].checked = is16b(t);
 			if (d.Sf["CBinv"+n]) d.Sf["CBinv"+n].checked = !!type.inv;

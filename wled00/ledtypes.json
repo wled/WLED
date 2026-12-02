@@ -4,15 +4,15 @@
 
 /*
  Parameters:
- "i" = firmware type ID. Required for legacy types and types needing firmware-specific
-       handling (like per frame prefix, etc.); it must match a TYPE_* ID in const.h.
- "dyn" = dynamic type with a firmware ID: define the ID in const.h, used to dynamically adjust prefix/suffix ect. per frame
+ "i" = firmware type ID. Required for legacy types and "dynamic" types needing firmware-specific handling
+       (like per frame prefix, etc.); it must match a TYPE_* ID in const.h
+ "dyn" = dynamic type with a firmware ID (see above)
  "t" = type: D=digital, 2P=clock+data, A...=analog/PWM, N=network, H=HUB75, empty=on/off
  "n" = display name
  "cm" = channel map: 1=R, 2=G, 3=B, 4=W, 5=WW, 6=CW; order matters for digital types
+ "cinv" = list of inverted channels, { "cm": "213", "cinv": 23 } inverts red and blue, use an array for channels >= 10 "cinv": [1, 4, 12]
  "16bit" = 16-bit per color channel
  "inv" = invert output signal
- "cinv" = per-channel data inversion bitmask
  "refr" = off-refresh required (send updates even if off to prevent LEDs going to "demo mode")
  "t0h", "t0l", "t1h", "t1l" = 0/1 bit high/low timings in ns
  "trst" = reset time in us
