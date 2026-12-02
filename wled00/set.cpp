@@ -307,7 +307,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       bc.properties.custom = request->hasArg(cben) || type == TYPE_CUSTOM;
       if (bc.properties.custom) {
         char cbch[7]  = "CBch";  cbch[4]  = offset+s; cbch[5]  = 0;
-        char cbio[7]  = "CBio";  cbio[4]  = offset+s; cbio[5]  = 0;
+        char cbinv[7] = "CBinv"; cbinv[5] = offset+s; cbinv[6] = 0;
         char cbb[6]   = "CBb";   cbb[3]   = offset+s; cbb[4]   = 0;
         char cbt0h[7] = "CBt0h"; cbt0h[5] = offset+s; cbt0h[6] = 0;
         char cbt0l[7] = "CBt0l"; cbt0l[5] = offset+s; cbt0l[6] = 0;
@@ -317,7 +317,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         char cbpre[7] = "CBpre"; cbpre[5] = offset+s; cbpre[6] = 0;
         char cbsuf[7] = "CBsuf"; cbsuf[5] = offset+s; cbsuf[6] = 0;
         bc.properties.numChannels  = (uint8_t)constrain(request->arg(cbch).toInt(), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
-        bc.properties.invertOutput = request->hasArg(cbio);
+        bc.properties.invertOutput = request->hasArg(cbinv);
         bc.properties.is16bit      = request->hasArg(cbb);
         bc.properties.timing = WLEDpixelBus::LedTiming(
           (uint16_t)request->arg(cbt0h).toInt(),

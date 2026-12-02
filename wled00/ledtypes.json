@@ -1,18 +1,24 @@
 // LED type definitions, loaded and parsed by the settings UI.
+// Additional user-defined single-wire digital types can be provided via /customledtypes.json in the filesystem (LittleFS).
+// Note: comments are stripped from this file when minifying it in csdata.js
+
 /*
  Parameters:
  "i" = firmware type ID. Required for legacy types and types needing firmware-specific
        handling (like per frame prefix, etc.); it must match a TYPE_* ID in const.h.
+ "dyn" = dynamic type with a firmware ID: define the ID in const.h, used to dynamically adjust prefix/suffix ect. per frame
  "t" = type: D=digital, 2P=clock+data, A...=analog/PWM, N=network, H=HUB75, empty=on/off
  "n" = display name
  "cm" = channel map: 1=R, 2=G, 3=B, 4=W, 5=WW, 6=CW; order matters for digital types
  "16bit" = 16-bit per color channel
  "inv" = invert output signal
+ "cinv" = per-channel data inversion bitmask
  "refr" = off-refresh required (send updates even if off to prevent LEDs going to "demo mode")
  "t0h", "t0l", "t1h", "t1l" = 0/1 bit high/low timings in ns
  "trst" = reset time in us
  "pre", "suf" = prefix/suffix bytes in hex sent for each frame
 */
+
 [
 	{ "i": 22, "t": "D", "n": "WS281x RGB",           "cm": "213",    "t0h": 300, "t0l": 900,  "t1h": 700,  "t1l": 500,  "trst": 300 },
 	{ "i": 24, "t": "D", "n": "400kHz RGB",           "cm": "213",    "t0h": 800, "t0l": 1700, "t1h": 1600, "t1l": 900,  "trst": 300 },
@@ -23,7 +29,7 @@
 	{ "i": 30, "t": "D", "n": "SK6812/WS2814 RGBW",   "cm": "2134",   "t0h": 300, "t0l": 900,  "t1h": 700,  "t1l": 500,  "trst": 200 },
 	{ "i": 29, "t": "D", "n": "UCS8904 RGBW",         "cm": "1234",   "t0h": 400, "t0l": 850,  "t1h": 800,  "t1l": 450,  "trst": 300, "16bit": 1 },
 	{ "i": 31, "t": "D", "n": "TM1814 RGBW",          "cm": "4123",   "t0h": 360, "t0l": 890,  "t1h": 720,  "t1l": 530,  "trst": 250, "inv": 1, "refr": 1 },
-	{          "t": "D", "n": "TM1815 RGBW",          "cm": "4123",   "t0h": 740, "t0l": 1780, "t1h": 1440, "t1l": 1060, "trst": 200, "inv": 1, "refr": 1 },
+	{ "i": 35, "t": "D", "n": "TM1815 RGBW",          "cm": "4123",   "t0h": 740, "t0l": 1780, "t1h": 1440, "t1l": 1060, "trst": 200, "inv": 1, "refr": 1, "dyn": 1 },
 	{ "i": 28, "t": "D", "n": "FW1906/WS2811 RGBCCT", "cm": "213650", "t0h": 400, "t0l": 850,  "t1h": 800,  "t1l": 450,  "trst": 300 },
 	{ "i": 32, "t": "D", "n": "WS2805 RGBCCT",        "cm": "21356",  "t0h": 300, "t0l": 790,  "t1h": 790,  "t1l": 300,  "trst": 300 },
 	{ "i": 34, "t": "D", "n": "SM16825 RGBCCT",       "cm": "12365",  "t0h": 300, "t0l": 900,  "t1h": 900,  "t1l": 300,  "trst": 250, "16bit": 1, "suf": "ffffff9f" },

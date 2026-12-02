@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #ifndef BusWrapper_h
 #define BusWrapper_h
 
@@ -56,8 +56,7 @@ inline const LegacyLayout& getLegacyChannelLayout(uint8_t busType) {
     case TYPE_UCS8903:                return rgb;
     case TYPE_UCS8904:
     case TYPE_UCS7604:                return rgbw;
-    case TYPE_TM1814: // fallthrough
-    case TYPE_TM1815:                 return wrgb;
+    case TYPE_TM1814:                 return wrgb;
     case TYPE_FW1906:                 return grbcwx;
     case TYPE_WS2805:                 return grbwwcw;
     case TYPE_SM16825:                return rgbcww;
@@ -182,10 +181,10 @@ inline void translateLegacyColorOrder(uint32_t &c, CctPixel& cct, uint8_t source
   }
 }
 
-// Resolve the wire channel layout for a bus type + color order. No-op for custom (user-entered) layouts.
+// Resolve the wire channel layout for a bus type + color order. No-op when channel layout is already populated (from config or custom UI).
 // Handles the fixed-map types WS2812_1CH_X3 / WS2812_WWA for config backwards compatibilty (they could now be handled as custom bus layouts)
 inline void resolveChannelLayout(WLEDpixelBus::BusProperties& properties, uint8_t busType, uint8_t colorOrder) {
-  if (properties.custom) return;
+  if (properties.numChannels > 0) return;
   if (busType == TYPE_WS2812_1CH_X3) {
     properties.numChannels = 3;
     properties.channelMap[0] = properties.channelMap[1] = properties.channelMap[2] = WLEDpixelBus::CH_W;
@@ -199,7 +198,7 @@ inline void resolveChannelLayout(WLEDpixelBus::BusProperties& properties, uint8_
   }
   properties.invertMask = 0;
   properties.is16bit = busTypeIs16bit(busType);
-  properties.invertOutput = busType == TYPE_TM1814 || busType == TYPE_TM1815 || busType == TYPE_TM1914 || busType == TYPE_TM1829;
+  properties.invertOutput = busType == TYPE_TM1814 || busType == TYPE_TM1914 || busType == TYPE_TM1829;
   const WLEDpixelBus::LedTiming timing = WLEDpixelBus::getLedTiming(busType);
   properties.timing = timing;
 }
@@ -214,7 +213,10 @@ inline void rejectUnsupportedCustomPrefix(WLEDpixelBus::BusProperties& props, ui
 // Resolve bc.properties from type + colorOrder (no-op when bc.properties.custom).
 // Only single-wire digital buses can be customized: 2-pin (clocked) buses have a fixed wire format, non-digital buses have no wire layout.
 inline void resolveBusConfigLayout(BusConfig& bc) {
-  if (!busTypeIsDigital(bc.type) || busTypeIs2Pin(bc.type)) bc.properties.custom = false;
+  if (!busTypeIsDigital(bc.type) || busTypeIs2Pin(bc.type)) {
+    bc.properties.custom = false;
+    bc.properties.numChannels = 0;
+  }
   rejectUnsupportedCustomPrefix(bc.properties, bc.type);
   resolveChannelLayout(bc.properties, bc.type, bc.colorOrder);
 }

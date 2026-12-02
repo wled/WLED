@@ -273,10 +273,10 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       bc.driverType = driverType;
       bc.text = host;
       bc.busSpeedFactor = bsf;
-      // Explicit channel-map/timing override. Absent or cch==0 means the type defaults build the bus.
+      // Wire channel-map/timing properties. Absent or cch==0 means legacy type defaults build the bus.
       bc.properties.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
-      bc.properties.custom = bc.properties.numChannels != 0;
-      if (bc.properties.custom) {
+      if (bc.properties.numChannels > 0) {
+        bc.properties.custom = (elm["cst"] | false) || ledType == TYPE_CUSTOM;
         JsonArrayConst cmap = elm["cmap"];
         if (!cmap.isNull()) {
           for (uint8_t ci = 0; ci < WLEDpixelBus::MAX_CUSTOM_CHANNELS && ci < cmap.size(); ci++)
@@ -1073,8 +1073,9 @@ void serializeConfig(JsonObject root) {
     setConfigValue(ins, F("drv"), bus->getDriverType());
     setConfigValue(ins, F("text"), bus->getCustomText());
     setConfigValue(ins, F("bsf"), bus->getBusSpeedFactor());
-    if (bus->getBusProperties().custom) { // only customized buses store their wire layout, other buses are rebuilt from type + color order
+    if (bus->isDigital() && !bus->is2Pin()) { // always store full wire layout & timings for single-wire digital buses
       const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+      if (cb.custom) setConfigValue(ins, "cst", true);
       setConfigValue(ins, "cch", cb.numChannels);
       JsonArray cmap = ins.createNestedArray("cmap");
       for (uint8_t i = 0; i < cb.numChannels; i++) cmap.add(cb.channelMap[i]); // emit only active channels; deserializer guards with cmap.size()
@@ -1086,12 +1087,12 @@ void serializeConfig(JsonObject root) {
       setConfigValue(ins, "ct1h", cb.timing.t1h_ns);
       setConfigValue(ins, "ct1l", cb.timing.t1l_ns);
       setConfigValue(ins, "crst", cb.timing.reset_us);
-      if (cb.prefixCustom) {
+      if (cb.prefixLen > 0 && bus->getType() != TYPE_TM1814 && bus->getType() != TYPE_TM1815) {
         char hex[WLEDpixelBus::MAX_PREFIX_BYTES * 2 + 1];
         formatHexBytes(cb.prefixData, cb.prefixLen, hex);
         setConfigValue(ins, "pre", hex);
       }
-      if (cb.suffixCustom) {
+      if (cb.suffixLen > 0) {
         char hex[WLEDpixelBus::MAX_SUFFIX_BYTES * 2 + 1];
         formatHexBytes(cb.suffixData, cb.suffixLen, hex);
         setConfigValue(ins, "suf", hex);

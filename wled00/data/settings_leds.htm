@@ -63,10 +63,10 @@
 				const id = chrID(ci);
 				let sel = d.Sf["CBc"+id+n];
 				if (sel) sel.value = ci < map.length ? map[ci] : 0;
-				if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].checked = !!((type.inv >>> ci) & 1);
+				if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].checked = !!((type.cinv >>> ci) & 1);
 			}
 			if (d.Sf["CBb"+n]) d.Sf["CBb"+n].checked = is16b(t);
-			if (d.Sf["CBio"+n]) d.Sf["CBio"+n].checked = !!type.inv;
+			if (d.Sf["CBinv"+n]) d.Sf["CBinv"+n].checked = !!type.inv;
 			if (d.Sf["CBpre"+n]) d.Sf["CBpre"+n].value = type.pre || "";
 			if (d.Sf["CBsuf"+n]) d.Sf["CBsuf"+n].value = type.suf || "";
 			// apply timing from ledtypes.json
@@ -260,7 +260,8 @@
 					forEachBus((n, t, s) => {
 						if (isDig(t) && !isD2P(t)) {
 							if (!isCst(n)) presetCustomDefaults(n, t);
-							if (t >= 1000 || t == 39) { s.value = 39; d.Sf["CBen"+n].checked = true; } // non legacy types (>= 1000) are saved as TYPE_CUSTOM (39) with their layout
+							if (t >= 1000) s.value = 39; // non-legacy types without firmware ID are saved as TYPE_CUSTOM (39)
+							if (t >= 1000 || t == 39 || gT(t).dyn) d.Sf["CBen"+n].checked = true; // dynamic types always submit their JSON layout/timings
 							const nch = parseInt(d.Sf["CBch"+n]?.value) || 0;
 							for (let ci = 0; ci < nch && ci < maxCustomCh; ci++) {
 								const id = chrID(ci);
@@ -457,7 +458,7 @@
 				setPinConfig(n,t);
 				gId("abl"+n).style.display = (!abl || !isDig(t)) ? "none" : "inline"; // show/hide individual ABL settings
 				if (change) { // did we change LED type?
-					gId("rf"+n).checked = (gId("rf"+n).checked || t == 31 || t == 35); // LEDs require data in off state (mandatory for TM1814/TM1815)
+					gId("rf"+n).checked = (gId("rf"+n).checked || mustR(t)); // LEDs require data in off state (mandatory for TM1814/TM1815 etc.)
 					if (isAna(t)) d.Sf["LC"+n].value = 1;                   // for sanity change analog count just to 1 LED
 					d.Sf["LA"+n].min = (!isDig(t) || !abl) ? 0 : 1;         // set minimum value for LED mA
 					d.Sf["MA"+n].min = (!isDig(t)) ? 0 : 250;               // set minimum value for PSU mA
@@ -748,7 +749,7 @@ LED Timing: <select name="SF${s}">
 <div id="custbus${s}" style="display:none">
 <br>Custom Bus: channels: <select name="CBch${s}" onchange="UI()">${cbChOpts}</select>
 <br>16-bit: <input type="checkbox" name="CBb${s}" onchange="UI()">
-<div id="CBio${s}"><br>Invert Out: <input type="checkbox" name="CBio${s}"></div>
+<div id="CBinv${s}"><br>Invert Out: <input type="checkbox" name="CBinv${s}"></div>
 <br>Timing (ns/µs):
 <table style="font-size:0.85em;margin:0 auto">
 <tr><th>T0H</th><th>T0L</th><th>T1H</th><th>T1L</th><th>Reset(µs)</th></tr>
@@ -777,6 +778,7 @@ ${cbRows}
 							let opt = cE("option");
 							opt.value = type.i;
 							opt.text = type.n;
+							if (type.i == 39) opt.hidden = true; // hide TYPE_CUSTOM from dropdown; kept for saving/reloading dynamic types
 							if (type.t != undefined && type.t != "") {
 								opt.setAttribute('data-type', type.t);
 							}
@@ -977,11 +979,11 @@ Swap: <select id="xw${s}" name="XW${s}">
 							d.getElementsByName("SF"+n)[0].value   = v.bsf || 100;
 							d.getElementsByName("LA"+n)[0].value   = v.ledma;
 							d.getElementsByName("MA"+n)[0].value   = v.maxpwr;
-							if (v.cch !== undefined && Array.isArray(v.cmap)) {
+							if ((v.cst || v.type == 39) && v.cch !== undefined && Array.isArray(v.cmap)) {
 								d.getElementsByName("CBen"+n)[0].checked = true;
 								d.getElementsByName("CBch"+n)[0].value = v.cch;
 								d.getElementsByName("CBb"+n)[0].checked = v.c16;
-								d.getElementsByName("CBio"+n)[0].checked = v.cio;
+								d.getElementsByName("CBinv"+n)[0].checked = v.cio;
 								["t0h","t0l","t1h","t1l","rst"].forEach(k => d.getElementsByName("CB"+k+n)[0].value = v["c"+k]);
 								d.getElementsByName("CBpre"+n)[0].value = v.pre || "";
 								d.getElementsByName("CBsuf"+n)[0].value = v.suf || "";

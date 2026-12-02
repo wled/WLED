@@ -434,9 +434,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       if (bus->getBusProperties().custom) {
         const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
         char cben[7]  = "CBen";  cben[4]  = offset+s; cben[5]  = 0; // customize enabled
-        char cbch[7] = "CBch"; cbch[4] = offset+s; cbch[5] = 0; // channel count
-        char cbio[7] = "CBio"; cbio[4] = offset+s; cbio[5] = 0; // invert output
-        char cbb[6]  = "CBb";  cbb[3]  = offset+s; cbb[4]  = 0; // is16bit
+        char cbch[7]  = "CBch";  cbch[4]  = offset+s; cbch[5]  = 0; // channel count
+        char cbinv[7] = "CBinv"; cbinv[5] = offset+s; cbinv[6] = 0; // invert output
+        char cbb[6]   = "CBb";   cbb[3]   = offset+s; cbb[4]   = 0; // is16bit
         char cbt0h[7] = "CBt0h"; cbt0h[5] = offset+s; cbt0h[6] = 0;
         char cbt0l[7] = "CBt0l"; cbt0l[5] = offset+s; cbt0l[6] = 0;
         char cbt1h[7] = "CBt1h"; cbt1h[5] = offset+s; cbt1h[6] = 0;
@@ -444,7 +444,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
         char cbrst[7] = "CBrst"; cbrst[5] = offset+s; cbrst[6] = 0;
         printSetFormCheckbox(settingsScript, cben, true);
         printSetFormValue(settingsScript, cbch, cb.numChannels);
-        printSetFormCheckbox(settingsScript, cbio, cb.invertOutput);
+        printSetFormCheckbox(settingsScript, cbinv, cb.invertOutput);
         printSetFormCheckbox(settingsScript, cbb,  cb.is16bit);
         printSetFormValue(settingsScript, cbt0h, cb.timing.t0h_ns);
         printSetFormValue(settingsScript, cbt0l, cb.timing.t0l_ns);
