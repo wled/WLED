@@ -68,8 +68,8 @@
 			}
 			if (d.Sf["CBb"+n]) d.Sf["CBb"+n].checked = is16b(t);
 			if (d.Sf["CBinv"+n]) d.Sf["CBinv"+n].checked = !!type.inv;
-			if (d.Sf["CBpre"+n]) d.Sf["CBpre"+n].value = type.pre || "";
-			if (d.Sf["CBsuf"+n]) d.Sf["CBsuf"+n].value = type.suf || "";
+			if (d.Sf["CBpre"+n]) d.Sf["CBpre"+n].value = (type.pre && type.pre !== "dyn") ? type.pre : "";
+			if (d.Sf["CBsuf"+n]) d.Sf["CBsuf"+n].value = (type.suf && type.suf !== "dyn") ? type.suf : "";
 			// apply timing from ledtypes.json
 			if (type) {
 				if (d.Sf["CBt0h"+n]) d.Sf["CBt0h"+n].value = type.t0h || 300;
@@ -111,9 +111,11 @@
 				.then(info => { hasPSRAM = Number(info.psrSz ?? 0) > 0 || Number(info.psram ?? 0) > 0; })
 				.catch(() => {});
 			Promise.all([
-				fetch(getURL('/ledtypes.json')).then(r => r.json()),
+				fetch(getURL('/ledtypes.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
 				fetch(getURL('/customledtypes.json')).then(r => r.ok ? r.json() : null).catch(() => null)
-			]).then(([baseTypes, customTypes]) => {
+			]).catch(() => { setTimeout(S, 1000); return null; }).then(res => { // retry if ledtypes.json failed to load (like common.js in loadFiles())
+				if (!res) return;
+				const [baseTypes, customTypes] = res;
 				d.ledTypes = baseTypes;
 				let nextId = 1000; // ids >= 1000 are assigned to non-legacy LED types, submitted as TYPE_CUSTOM (39)
 				d.ledTypes.forEach(tp => { if (tp.i == null) tp.i = nextId++; }); // assign ids to non-legacy types
@@ -139,7 +141,7 @@
 					// initialize UI after populating values
 					UI();
 				});	// If we set async false, file is loaded and executed, then next statement is processed
-			}).catch(() => setTimeout(S, 1000)); // retry if ledtypes.json failed to load (like common.js in loadFiles())
+			});
 			if (loc) d.Sf.action = getURL('/settings/leds');
 		}
 		function bLimits(c,p,m,l,o,di,r,i,bb,a,n,dm,cc,h75) {
@@ -260,14 +262,17 @@
 				if (d.Sf.checkValidity()) {
 					forEachBus((n, t, s) => {
 						if (isDig(t) && !isD2P(t)) {
-							if (!isCst(n)) presetCustomDefaults(n, t);
+							const dyn = t >= 1000 || t == 39 || !!gT(t).dyn;
+							if (!isCst(n) && dyn) presetCustomDefaults(n, t);
 							if (t >= 1000) s.value = 39; // non-legacy types without firmware ID are saved as TYPE_CUSTOM (39)
-							if (t >= 1000 || t == 39 || gT(t).dyn) d.Sf["CBen"+n].checked = true; // dynamic types always submit their JSON layout/timings
-							const nch = parseInt(d.Sf["CBch"+n]?.value) || 0;
-							for (let ci = 0; ci < nch && ci < maxCustomCh; ci++) {
-								const id = chrID(ci);
-								if (d.Sf["CBc"+id+n]) d.Sf["CBc"+id+n].disabled = false;
-								if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].disabled = false;
+							if (dyn) d.Sf["CBen"+n].checked = true; // dynamic types always submit their JSON layout/timings
+							if (isCst(n)) {
+								const nch = parseInt(d.Sf["CBch"+n]?.value) || 0;
+								for (let ci = 0; ci < nch && ci < maxCustomCh; ci++) {
+									const id = chrID(ci);
+									if (d.Sf["CBc"+id+n]) d.Sf["CBc"+id+n].disabled = false;
+									if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].disabled = false;
+								}
 							}
 						}
 					});
@@ -473,8 +478,14 @@
 				// show/hide "Customize" toggle (single-wire digital types, only when Advanced Settings shown) and the custom bus panel + visible channel rows
 				let cstElig = canCst(t);
 				gId("custtoggle"+n).style.display = (cstElig && d.Sf.AS.checked) ? "inline":"none";
-				if (!cstElig && d.Sf["CBen"+n]) d.Sf["CBen"+n].checked = false; // type no longer eligible: disable customization
+				if (d.Sf["CBen"+n]) {
+					if (!cstElig) d.Sf["CBen"+n].checked = false; // type no longer eligible: disable customization
+					else if (t == 39) d.Sf["CBen"+n].checked = true; // TYPE_CUSTOM always uses custom bus properties
+					d.Sf["CBen"+n].disabled = (t == 39);
+				}
 				gId("custbus"+n).style.display = isCst(n) ? "inline":"none";
+				gId("CBpre"+n).style.display = (gT(t).pre === "dyn") ? "none" : "inline";
+				gId("CBsuf"+n).style.display = (gT(t).suf === "dyn") ? "none" : "inline";
 				const cst = isCst(n);
 				const nch = parseInt(d.Sf["CBch"+n]?.value)||3;
 				for (let ci=0; ci<maxCustomCh; ci++) {
@@ -766,8 +777,8 @@ LED Timing: <select name="SF${s}">
 <tr><th></th><th>Color</th><th>Invert</th></tr>
 ${cbRows}
 </table>
-<br>Prefix (hex): <input type="text" name="CBpre${s}" maxlength="32" pattern="([0-9a-fA-F]{2})*" style="width:18em">
-<br>Suffix (hex): <input type="text" name="CBsuf${s}" maxlength="32" pattern="([0-9a-fA-F]{2})*" style="width:18em">
+<div id="CBpre${s}"><br>Prefix (hex): <input type="text" name="CBpre${s}" maxlength="32" pattern="([0-9a-fA-F]{2})*" style="width:18em"></div>
+<div id="CBsuf${s}"><br>Suffix (hex): <input type="text" name="CBsuf${s}" maxlength="32" pattern="([0-9a-fA-F]{2})*" style="width:18em"></div>
 </div>
 </div>`;
 				f.insertAdjacentHTML("beforeend", cn);

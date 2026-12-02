@@ -357,8 +357,10 @@ void fillMAC2Str(char *str, const uint8_t *mac) {
 }
 
 void fillStr2MAC(uint8_t *mac, const char *str) {
-  memset(mac, 0, 6);
-  parseHexBytes(str, mac, 6);
+  for (int i = 0; i < 6; i++) *mac++ = 0;     // clear
+  if (!str) return;                           // null string
+  uint64_t MAC = strtoull(str, nullptr, 16);
+  for (int i = 0; i < 6; i++) { *--mac = MAC & 0xFF; MAC >>= 8; }
 }
 
 
