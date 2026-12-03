@@ -196,6 +196,8 @@ void handleTime() {
 
 void handleNetworkTime()
 {
+  // open the NTP socket in the loop task, never in the AsyncTCP settings handler, so it cannot race initConnection()
+  if (ntpEnabled && !ntpConnected && interfacesInited && WLED_CONNECTED) ntpConnected = ntpUdp.begin(ntpLocalPort);
   static std::shared_ptr<AsyncDNS> ntpDNSlookup;
   
   if (ntpEnabled && ntpConnected && millis() - ntpLastSyncTime > (1000*NTP_SYNC_INTERVAL) && WLED_CONNECTED)
