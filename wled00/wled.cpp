@@ -788,6 +788,7 @@ void WLED::initConnection()
   udp2Connected = false;
   udpRgbConnected = false;
   ntpConnected = false;
+  delay(300); // the cleared flags stop new sends; give a send already running in another task time to finish
   notifierUdp.stop();
   notifier2Udp.stop();
   rgbUdp.stop();
