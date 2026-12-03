@@ -198,20 +198,6 @@ void stateUpdated(byte callMode) {
 
 
 void updateInterfaces(uint8_t callMode) {
-#ifndef WLED_DISABLE_WEBSOCKETS
-  static uint16_t lastEstimate = 0;
-  static unsigned long lastEstimateChange = 0;
-  uint16_t estimate = BusManager::currentMilliamps();
-  if (estimate != lastEstimate) {
-    lastEstimate = estimate;
-    lastEstimateChange = millis();
-  }
-  // MA_FOR_ESP is the off floor: currentMilliamps() never returns 0
-  if (!callMode && !interfaceUpdateCallMode && estimate != BusManager::lastReportedMilliamps() && (estimate == MA_FOR_ESP || millis() - lastEstimateChange >= ESTIMATE_SETTLE_TIME || millis() - BusManager::lastReportedMillis() >= ESTIMATE_MAX_STALENESS)) {
-    callMode = CALL_MODE_WS_SEND;
-    interfaceUpdateCallMode = CALL_MODE_WS_SEND;
-  }
-#endif
   if (!interfaceUpdateCallMode || millis() - lastInterfaceUpdate < INTERFACE_UPDATE_COOLDOWN) return;
 
   sendDataWs();
@@ -233,9 +219,6 @@ void updateInterfaces(uint8_t callMode) {
 
 // handle global transitions, for more details on transitions see Segment::startTransition()
 void handleTransitions() {
-  //handle still pending interface update
-  updateInterfaces(interfaceUpdateCallMode);
-
   // note: the !stateChanged is a workaround: bri is updated async, this code can run before stateUpdated() is called, causing a jump in the fade
   if (transitionActive && strip.getTransition() > 0 && !stateChanged) {
     int progress = millis() - transitionStartTime;
@@ -248,6 +231,7 @@ void handleTransitions() {
       transitionActive = false;
       jsonTransitionOnce = false;
       applyFinalBri();
+      if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // publish the settled estimate after the final frame renders
       return;
     }
     // fade global brightness from briOld16 to bri, skip if powering off using spatial transition (avoid fading in parallel)
