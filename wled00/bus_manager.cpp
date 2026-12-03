@@ -1805,6 +1805,7 @@ void BusManager::initializeABL() {
 
 #ifndef WLED_DISABLE_WEBSOCKETS
 static uint16_t _lastReportedMilliamps = 0; // estimate last serialized in an info response
+static unsigned long _lastReportedMillis = 0; // millis() of last estimate serialization
 #endif
 
 void BusManager::applyABL() {
@@ -1855,8 +1856,13 @@ uint16_t BusManager::lastReportedMilliamps() {
   return _lastReportedMilliamps;
 }
 
+unsigned long BusManager::lastReportedMillis() {
+  return _lastReportedMillis;
+}
+
 void BusManager::noteMilliampsReported(uint16_t milliamps) {
   _lastReportedMilliamps = milliamps;
+  _lastReportedMillis = millis();
 }
 #endif
 

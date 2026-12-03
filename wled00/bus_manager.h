@@ -469,6 +469,7 @@ namespace BusManager {
   uint16_t currentMilliamps();                              // ESP current plus strip draw; excludes the strip while off, unlike _gMilliAmpsUsed
 #ifndef WLED_DISABLE_WEBSOCKETS
   uint16_t lastReportedMilliamps();                         // estimate last serialized to clients
+  unsigned long lastReportedMillis();                       // millis() of last estimate serialization
   void     noteMilliampsReported(uint16_t milliamps);
 #endif
   //inline uint16_t ablMilliampsMax()             { unsigned sum = 0; for (auto &bus : busses) sum += bus->getMaxCurrent(); return sum; }

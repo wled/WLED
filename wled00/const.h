@@ -756,6 +756,7 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 
 #define INTERFACE_UPDATE_COOLDOWN 1000 // time in ms to wait between websockets, alexa, and MQTT updates
 #define ESTIMATE_SETTLE_TIME 5000 // time in ms the estimate must stay unchanged before an estimate-only info broadcast
+#define ESTIMATE_MAX_STALENESS 30000 // time in ms before a changing estimate is reported anyway
 
 #define PIN_RETRY_COOLDOWN   3000 // time in ms after an incorrect attempt PIN and OTA pass will be rejected even if correct
 #define PIN_TIMEOUT        900000 // time in ms after which the PIN will be required again, 15 minutes
