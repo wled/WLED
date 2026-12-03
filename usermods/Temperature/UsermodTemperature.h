@@ -47,7 +47,7 @@ class UsermodTemperature : public Usermod {
     bool effectAdded = false;
     // last time we looked for a missing sensor
     unsigned long lastSensorSearch = 0;
-    // loop() waits for strip.isUpdating() at most 1s, so long strips cannot block the usermod
+    // on ESP32/S2/S3 loop() waits for strip.isUpdating() at most 1s, so long strips cannot block the usermod
     bool waitingForStrip = false;
     unsigned long stripBusySince = 0;
 
