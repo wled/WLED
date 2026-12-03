@@ -1527,6 +1527,12 @@ class AudioReactive : public Usermod {
       }
     }
 
+    void disconnect() override
+    {
+      // clean-up: close old UDP sync connection
+      udpSyncConnected = false;
+      fftUdp.stop();
+    }
 
     /*
      * loop() is called continuously. Here you can check for events, read sensors, etc.

@@ -784,6 +784,7 @@ void WLED::initConnection()
   // Close the core WiFiUDP sockets before the Wi-Fi teardown. A packet still queued in one of them was freed after
   // the teardown, in parsePacket() or in begin() -> stop(), and that crashed in esp_pbuf_free (#5945, #5965).
   // initAP() / initInterfaces() open the sockets again.
+  UsermodManager::disconnect(); // usermods should stop active UDP listeners
   udpConnected = false;
   udp2Connected = false;
   udpRgbConnected = false;
