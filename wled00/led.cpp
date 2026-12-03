@@ -199,8 +199,15 @@ void stateUpdated(byte callMode) {
 
 void updateInterfaces(uint8_t callMode) {
 #ifndef WLED_DISABLE_WEBSOCKETS
-  // broadcast an estimate that clients have not seen yet, throttled separately from state pushes
-  if (!interfaceUpdateCallMode && BusManager::currentMilliamps() != BusManager::lastReportedMilliamps() && millis() - lastInterfaceUpdate >= ESTIMATE_PUSH_INTERVAL) {
+  static uint16_t lastEstimate = 0;
+  static unsigned long lastEstimateChange = 0;
+  uint16_t estimate = BusManager::currentMilliamps();
+  if (estimate != lastEstimate) {
+    lastEstimate = estimate;
+    lastEstimateChange = millis();
+  }
+  // MA_FOR_ESP is the off floor: currentMilliamps() never returns 0
+  if (!interfaceUpdateCallMode && estimate != BusManager::lastReportedMilliamps() && (estimate == MA_FOR_ESP || millis() - lastEstimateChange >= ESTIMATE_SETTLE_TIME)) {
     callMode = CALL_MODE_WS_SEND;
     interfaceUpdateCallMode = CALL_MODE_WS_SEND;
   }
