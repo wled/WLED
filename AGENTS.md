@@ -3,17 +3,23 @@
 WLED is C++ firmware for ESP32/ESP8266 microcontrollers controlling addressable LEDs,
 with a web UI (HTML/JS/CSS). Built with PlatformIO (Arduino framework) and Node.js tooling.
 
-See also: `docs/cpp.instructions.md`, `docs/web.instructions.md`, `docs/cicd.instructions.md`, 
-`docs/hardening.instructions.md`, `docs/securecode.instructions.md`, 
-`.github/agent-build.instructions.md`.
-
-Always reference these instructions - including coding guidelines in `docs/*.instructions.md` - first and fallback to search or bash commands only when you encounter unexpected information that does not match the info here.
+Always reference instructions from this file and applicable coding guidelines in `docs/*.instructions.md` first, and fallback to search or bash commands only when you encounter unexpected information that does not match the info here.
 
 Design documentation and AI agent temporary notes can be placed into `docs/` sub-folders, like `docs/architecture/`, `docs/design/`, `docs/requirements/`, `docs/testing/`, `docs/temp/`. `docs/temp/` is listed in `.gitignore` so its the preferred location for notes that should not become part of a PR.
 
 User-facing documentation should be added in the [WLED-Docs](https://github.com/wled/WLED-Docs) repository via a separate PR.
 
-Important: also read `AGENTS.local.md` if present (gitignored personal learnings file); it supplements this document.
+**Important**: also read `AGENTS.local.md` if present (gitignored personal learnings file); it supplements this document.
+
+## Additional Task-Specific References
+
+Read the applicable instructions before starting work:
+
+- Before writing or reviewing C++ code, read the [C++ guidelines](docs/cpp.instructions.md).
+- Before writing or reviewing Web UI code, read the [Web UI guidelines](docs/web.instructions.md).
+- Before writing or reviewing GitHub Actions workflows, read the [CI/CD guidelines](docs/cicd.instructions.md).
+- Before writing or reviewing code in `wled00/`, `usermods/`, or `.github/workflows/`, read the [security hardening checklist](docs/hardening.instructions.md), and consult [detailed security review guidelines](docs/securecode.instructions.md) for actionable guidance.
+- Before running builds or validating changes, read the [agent build and test instructions](.github/agent-build.instructions.md).
 
 ## Required User Agreement
 
