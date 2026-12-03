@@ -62,8 +62,8 @@ Co-authored-by: MODEL NAME/VERSION (AGENT PLATFORM) <COAUTHOR EMAIL>
 | `npm run build` | Build web UI into `wled00/html_*.h` / `wled00/js_*.h` | 30s |
 | `npm test` | Run test suite (Node.js built-in `node --test`) | 2 min |
 | `npm run dev` | Watch mode — auto-rebuilds web UI on changes | continuous |
-| `pio run -e esp32dev` | Build firmware (ESP32, most common target) | 10 min |
-| `pio run -e nodemcuv2` | Build firmware (ESP8266) | 8 min |
+| `pio run -e esp32dev` | Build firmware (ESP32, most common target) | 15 min |
+| `pio run -e nodemcuv2` | Build firmware (ESP8266) | 15 min |
 
 **Always run `npm ci && npm run build` before `pio run`.** The web UI build generates
 required C headers for firmware compilation.
