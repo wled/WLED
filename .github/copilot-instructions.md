@@ -51,7 +51,7 @@ For detailed build timeouts, development workflows, troubleshooting, and validat
 ```text
 main                # Main development trunk (daily/nightly) 17.0.0-devV5
 16_x                # maintenance for release 16.x.y
-0_15_x              # maintenance (bugfixes only) for current release 0.15.4
+0_15_x              # maintenance (bugfixes only) for previous release 0.15.x
 (tag) v0.14.4       # previous version 0.14.4 (no maintenance)
 (tag) v0.13.3       # old version 0.13.3 (no maintenance)
 (tag) v0. ... . ... # historical versions 0.12.x and before

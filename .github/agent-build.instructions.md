@@ -16,7 +16,7 @@ Use these timeout values when running builds:
 | `npm run build` | ~3 s | 30 s | Web UI → `wled00/html_*.h` `wled00/js_*.h` headers |
 | `npm test` | ~40 s | 2 min | Validates build system |
 | `npm run dev` | continuous | — | Watch mode, auto-rebuilds on changes |
-| `pio run -e <env>` | 15–20 min | 30 min | First build downloads toolchains; subsequent builds are faster |
+| `pio run -e <env>` | ~5-10 min per buildenv | 15 min | First build downloads toolchains; subsequent builds are faster. Hybrid idf/arduino builds can take longer |
 
 **NEVER cancel long-running builds.** PlatformIO downloads and compilation require patience.
 
