@@ -874,7 +874,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 					if (i.value == sel.dataset.val) return; // skip sel's own selected pin
 					let led = pins.includes(i.value);
 					if (!(i.value == oldV || i.value == e.value || led)) return;
-					if (i.value == -1) { i.text = "unused"; return; }
+					if (i.value == -1) return;
 					i.text = i.value;
 					if (i.value == oldV) { i.disabled = false; }
 					if (i.value == e.value || led) {
