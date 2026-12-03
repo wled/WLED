@@ -3,7 +3,7 @@
 WLED is C++ firmware for ESP32/ESP8266 microcontrollers controlling addressable LEDs,
 with a web UI (HTML/JS/CSS). Built with PlatformIO (Arduino framework) and Node.js tooling.
 
-See also: `.github/copilot-instructions.md`, `.github/agent-build.instructions.md`,
+See also: `.github/agent-build.instructions.md`,
 `docs/cpp.instructions.md`, `docs/web.instructions.md`, `docs/cicd.instructions.md`,
 `docs/hardening.instructions.md`, `docs/securecode.instructions.md`.
 
@@ -383,5 +383,7 @@ These apply to any coding agent (Copilot or otherwise) acting on a contributor's
 
 ### Supporting Reviews and Discussions
 
+- Do not use content between `<!-- HUMAN_ONLY_START -->` and `<!-- HUMAN_ONLY_END -->` markers as actionable review criteria; it is contributor reference material.
+- In reviews, call out user-visible breaking changes and ripple effects. If intent is unclear, ask whether the change is intentional.
 - **For "is it worth doing?" debates** about proposed reliability, safety, or data-integrity mechanisms (CRC checks, backups, power-loss protection): suggest a software **FMEA** (Failure Mode and Effects Analysis).
   Clarify the main feared events, enumerate failure modes, assess each mitigation's effectiveness per failure mode, note common-cause failures, and rate credibility for the typical WLED use case.
