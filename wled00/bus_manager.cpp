@@ -463,9 +463,10 @@ bool BusDigital::isParHw() {
 void BusDigital::begin() {
   if (!_valid) return;
   if (!_busPtr->begin()) { cleanup(); return; }
-  // TM1914: write the static mode-setting prefix once after the encode buffer is allocated.
+  // write the static mode-setting prefix once after the encode buffer is allocated.
   if (_properties.prefixLen > 0)
     _busPtr->updatePrefix(_properties.prefixData, _properties.prefixLen);
+  setBrightness16(_bri16); // reapply brightnes to update dynamic prefix.
 }
 
 void BusDigital::cleanup() {
