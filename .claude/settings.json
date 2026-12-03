@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(npm ci)",
+      "Bash(npm run build *)",
+      "Bash(npm test *)",
+      "Bash(node --test *)",
+      "Bash(pio --version)",
+      "Bash(pio project config *)",
+      "Bash(pio run -e *)",
+      "Bash(pio device list *)",
+      "Bash(make -C tools/g35/host-test *)",
+      "Bash(python3 tools/g35/gen_vectors.py *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch *)",
+      "Bash(git add *)"
+    ],
+    "ask": [
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(pio run * -t upload*)",
+      "Bash(pio run * --target upload*)",
+      "Bash(pio run * -t erase*)",
+      "Bash(pio device monitor *)",
+      "Bash(timeout * pio device monitor *)",
+      "Edit(/platformio.ini)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Edit(/wled00/html_*.h)",
+      "Edit(/wled00/js_*.h)"
+    ]
+  }
+}
