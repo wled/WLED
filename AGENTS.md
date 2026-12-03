@@ -3,9 +3,9 @@
 WLED is C++ firmware for ESP32/ESP8266 microcontrollers controlling addressable LEDs,
 with a web UI (HTML/JS/CSS). Built with PlatformIO (Arduino framework) and Node.js tooling.
 
-See also: `.github/agent-build.instructions.md`,
-`docs/cpp.instructions.md`, `docs/web.instructions.md`, `docs/cicd.instructions.md`,
-`docs/hardening.instructions.md`, `docs/securecode.instructions.md`.
+See also: `docs/cpp.instructions.md`, `docs/web.instructions.md`, `docs/cicd.instructions.md`, 
+`docs/hardening.instructions.md`, `docs/securecode.instructions.md`, 
+`.github/agent-build.instructions.md`.
 
 Always reference these instructions - including coding guidelines in `docs/*.instructions.md` - first and fallback to search or bash commands only when you encounter unexpected information that does not match the info here.
 
