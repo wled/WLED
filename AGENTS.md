@@ -184,9 +184,9 @@ See docs/cpp.instructions.md section Error Handling for more information.
 - Use `PSTR()` with `DEBUG_PRINTF_P()` for format strings
 - Avoid `String` in hot paths; acceptable in config/setup code
 - Use `d_malloc()` (DRAM-preferred) / `p_malloc()` (PSRAM-preferred) for allocation
-- `d_realloc_malloc()` / `p_realloc_malloc()` don't guarantee that the previous data (before resizing) is preserved; if the first reallocation attempt fails, they fall back to `d_malloc()` / `p_malloc()` and return a fresh uninitialized heap block.
+- Prefer WLED allocation functions over plain `new`/`delete` for non-trivial and larger C++ objects; see [object lifetime guidance](docs/cpp.instructions.md#memory). Use placement new and explicit destruction when needed.
+- `d_realloc_malloc()` / `p_realloc_malloc()` don't guarantee that the previous data (before resizing) is preserved or copied
 - Use `memmove()` for shifting the contents of a buffer left or right, or when the source and target ranges can overlap
-- Use `memcpy()`/`memcpy_P()` only when the source and target ranges are separate
 - No VLAs — use fixed arrays or heap allocation
 - Call `reserve()` on strings/vectors to pre-allocate and avoid fragmentation
 
