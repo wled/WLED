@@ -295,6 +295,7 @@ void Segment::handleTransition() {
     }
     if (spatialDone && fadeProgress() == 0xFFFFU) {
       stopTransition(); // Transition frees a kept copy
+      if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // publish the settled estimate after the final frame renders
     }
   }
 }
