@@ -1736,7 +1736,7 @@ void BusManager::applyABL() {
     }
     _gMilliAmpsUsed = milliAmpsSum;
   }
-  else if (_gMilliAmpsUsed != 0) {
+  else {
     _gMilliAmpsUsed = 0; // reset, we have no current estimation without ABL
   }
   if (!interfaceUpdateCallMode && currentMilliamps() != _lastReportedMilliamps) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // clients have not seen this estimate yet
