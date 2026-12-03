@@ -207,7 +207,7 @@ void updateInterfaces(uint8_t callMode) {
     lastEstimateChange = millis();
   }
   // MA_FOR_ESP is the off floor: currentMilliamps() never returns 0
-  if (!interfaceUpdateCallMode && estimate != BusManager::lastReportedMilliamps() && (estimate == MA_FOR_ESP || millis() - lastEstimateChange >= ESTIMATE_SETTLE_TIME)) {
+  if (!callMode && !interfaceUpdateCallMode && estimate != BusManager::lastReportedMilliamps() && (estimate == MA_FOR_ESP || millis() - lastEstimateChange >= ESTIMATE_SETTLE_TIME || millis() - BusManager::lastReportedMillis() >= ESTIMATE_MAX_STALENESS)) {
     callMode = CALL_MODE_WS_SEND;
     interfaceUpdateCallMode = CALL_MODE_WS_SEND;
   }

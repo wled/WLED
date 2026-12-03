@@ -133,6 +133,7 @@ void wsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventTyp
 void sendDataWs(AsyncWebSocketClient * client)
 {
   if (!ws.count()) return;
+  if (!client && !ws.availableForWriteAll()) return; // queues full: retry later without building JSON
 
   if (!requestJSONBufferLock(JSON_LOCK_WS_SEND)) {
     const char* error = PSTR("{\"error\":3}");
@@ -177,9 +178,8 @@ void sendDataWs(AsyncWebSocketClient * client)
     client->text(std::move(buffer));
   } else {
     DEBUG_PRINTLN(F("to multiple clients."));
-    bool allWritable = ws.availableForWriteAll();
     ws.textAll(std::move(buffer));
-    if (allWritable) BusManager::noteMilliampsReported(milliamps); // record exactly what this broadcast carried
+    BusManager::noteMilliampsReported(milliamps); // record exactly what this broadcast carried
   }
 
   releaseJSONBufferLock();
