@@ -192,15 +192,16 @@ void notify(byte callMode, bool followUp)
   if (udpConnected) 
 #endif
   {
-    DEBUG_PRINTLN(F("UDP sending packet."));
     IPAddress broadcastIp = ~uint32_t(WLEDNetwork.subnetMask()) | uint32_t(WLEDNetwork.gatewayIP());
-    notifierUdp.beginPacket(broadcastIp, udpPort);
-    notifierUdp.write(udpOut, WLEDPACKETSIZE); // TODO: add actual used buffer size
-    notifierUdp.endPacket();
+    if (notifierUdp.beginPacket(broadcastIp, udpPort)) {
+      DEBUG_PRINTLN(F("UDP sending packet."));
+      notifierUdp.write(udpOut, WLEDPACKETSIZE); // TODO: add actual used buffer size
+      notifierUdp.endPacket();
+      notificationSentCallMode = callMode;
+      notificationSentTime = millis();
+      notificationCount = followUp ? notificationCount + 1 : 0;
+    }
   }
-  notificationSentCallMode = callMode;
-  notificationSentTime = millis();
-  notificationCount = followUp ? notificationCount + 1 : 0;
 }
 
 static void parseNotifyPacket(const uint8_t *udpIn) {
@@ -458,10 +459,11 @@ void exitRealtime() {
 #define TMP2NET_OUT_PORT 65442
 
 static void sendTPM2Ack() {
-  notifierUdp.beginPacket(notifierUdp.remoteIP(), TMP2NET_OUT_PORT);
-  uint8_t response_ack = 0xac;
-  notifierUdp.write(&response_ack, 1);
-  notifierUdp.endPacket();
+  if (notifierUdp.beginPacket(notifierUdp.remoteIP(), TMP2NET_OUT_PORT)) {
+    uint8_t response_ack = 0xac;
+    notifierUdp.write(&response_ack, 1);
+    notifierUdp.endPacket();
+  }
 }
 
 
@@ -731,9 +733,10 @@ void sendSysInfoUDP()
     data[40+i] = (build>>(8*i)) & 0xFF;
 
   IPAddress broadcastIP(255, 255, 255, 255);
-  notifier2Udp.beginPacket(broadcastIP, udpPort2);
-  notifier2Udp.write(data, sizeof(data));
-  notifier2Udp.endPacket();
+  if (notifier2Udp.beginPacket(broadcastIP, udpPort2)) {
+    notifier2Udp.write(data, sizeof(data));
+    notifier2Udp.endPacket();
+  }
 }
 
 

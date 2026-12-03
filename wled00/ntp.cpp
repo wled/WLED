@@ -276,10 +276,11 @@ static void sendNTPPacket()
   pbuf[14]  = 49;
   pbuf[15]  = 52;
 
-  ntpUdp.beginPacket(ntpServerIP, 123); //NTP requests are to port 123
-  ntpUdp.write(pbuf, NTP_PACKET_SIZE);
-  ntpUdp.endPacket();
-  ntpPacketSentTime = millis();
+  if (ntpUdp.beginPacket(ntpServerIP, 123)) { //NTP requests are to port 123
+    ntpUdp.write(pbuf, NTP_PACKET_SIZE);
+    ntpUdp.endPacket();
+    ntpPacketSentTime = millis();
+  }
 }
 
 static bool isValidNtpResponse(const byte* ntpPacket) {
