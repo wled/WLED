@@ -147,7 +147,7 @@ void sendDataWs(AsyncWebSocketClient * client)
   JsonObject state = pDoc->createNestedObject("state");
   serializeState(state);
   JsonObject info  = pDoc->createNestedObject("info");
-  serializeInfo(info);
+  uint16_t milliamps = serializeInfo(info);
 
   size_t len = measureJson(*pDoc);
   DEBUG_PRINTF_P(PSTR("JSON buffer size: %u for WS request (%u).\n"), pDoc->memoryUsage(), len);
@@ -179,7 +179,7 @@ void sendDataWs(AsyncWebSocketClient * client)
     DEBUG_PRINTLN(F("to multiple clients."));
     bool allWritable = ws.availableForWriteAll();
     ws.textAll(std::move(buffer));
-    if (allWritable) BusManager::noteMilliampsReported(); // record only the estimate every client received
+    if (allWritable) BusManager::noteMilliampsReported(milliamps); // record exactly what this broadcast carried
   }
 
   releaseJSONBufferLock();
