@@ -595,8 +595,8 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
   //TIME
   case SUBPAGE_TIME: {
-    ntpEnabled = request->hasArg(F("NT"));
     strlcpy(ntpServerName, request->arg(F("NS")).c_str(), 33);
+    ntpEnabled = request->hasArg(F("NT"));
     useAMPM = !request->hasArg(F("CF"));
     currentTimezone = request->arg(F("TZ")).toInt();
     utcOffsetSecs = request->arg(F("UO")).toInt();
