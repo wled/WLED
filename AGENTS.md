@@ -184,6 +184,8 @@ See docs/cpp.instructions.md section Error Handling for more information.
 - Use `PSTR()` with `DEBUG_PRINTF_P()` for format strings
 - Avoid `String` in hot paths; acceptable in config/setup code
 - Use `d_malloc()` (DRAM-preferred) / `p_malloc()` (PSRAM-preferred) for allocation
+- Use `memmove()` for shifting the contents of a buffer left or right, or when the source and target ranges can overlap
+- Use `memcpy()`/`memcpy_P()` only when the source and target ranges are separate
 - No VLAs — use fixed arrays or heap allocation
 - Call `reserve()` on strings/vectors to pre-allocate and avoid fragmentation
 
