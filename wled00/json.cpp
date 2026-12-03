@@ -704,7 +704,7 @@ void serializeState(JsonObject root, bool forPreset, bool includeBri, bool segme
 }
 
 
-uint16_t serializeInfo(JsonObject root)
+void serializeInfo(JsonObject root)
 {
   root[F("ver")] = versionString;
   root[F("vid")] = VERSION;
@@ -939,7 +939,6 @@ uint16_t serializeInfo(JsonObject root)
     sprintf(s, "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
   }
   root["ip"] = s;
-  return milliamps;
 }
 
 static void setPaletteColors(JsonArray json, CRGBPalette16 palette)

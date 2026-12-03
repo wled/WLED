@@ -247,8 +247,6 @@ void handleAnalog(uint8_t b)
         //seg.setOpacity(aRead);
         //seg.setOption(SEG_OPTION_ON, true); // on (use transition)
       }
-      // this will notify clients of update (websockets,mqtt,etc)
-      updateInterfaces(CALL_MODE_BUTTON);
     }
   } else {
     DEBUG_PRINTLN(F("Analog: No action"));
