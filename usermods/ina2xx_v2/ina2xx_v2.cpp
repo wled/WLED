@@ -718,6 +718,9 @@ bool UsermodINA2xx::onMqttMessage(char* topic, char* payload) {
 void UsermodINA2xx::onMqttConnect(bool sessionPresent) {
 	if (!enabled) return;
 	mqttDataPublished = false; // publish fresh data on the next check after (re)connect
+	// Queued QoS-0 messages are dropped on disconnect, so re-send the discovery
+	// configs (or their removal) after every (re)connect; both are retained.
+	haDiscoverySent = !haDiscovery;
 	if (WLED_MQTT_CONNECTED) {
 		char subuf[64];
 		if (mqttDeviceTopic[0] != 0) {
