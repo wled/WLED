@@ -64,12 +64,12 @@ constexpr size_t  WLED_MAX_USERMOD_PALETTES     = WLED_USERMOD_PALETTE_ID_BASE -
 
 #ifdef ESP8266
   #define WLED_MAX_DIGITAL_CHANNELS 8
-  #define WLED_MAX_RMT_CHANNELS 0           // ESP8266 does not have RMT nor I2S
-  #define WLED_MAX_PARHW_CHANNELS 0
-  #define WLED_MAX_BB_CHANNELS  4           // ESP8266 parallel bit-bang channels (all share same LED type/timing) can be set to 8 if more outputs are needed
-  #define WLED_MAX_ANALOG_CHANNELS 5
-  #define WLED_MAX_TIMERS 16                // reduced limit for ESP8266 due to memory constraints
-  #define WLED_PLATFORM_ID 0                // used in UI to distinguish ESP types, needs a proper fix!
+  #define WLED_MAX_RMT_CHANNELS     0       // ESP8266 does not have RMT nor I2S
+  #define WLED_MAX_PARHW_CHANNELS   0
+  #define WLED_MAX_BB_CHANNELS      4       // ESP8266 parallel bit-bang channels (all share same LED type/timing) can be set to 8 if more outputs are needed
+  #define WLED_MAX_ANALOG_CHANNELS  5
+  #define WLED_MAX_TIMERS          16       // reduced limit for ESP8266 due to memory constraints
+  #define WLED_PLATFORM_ID          0       // used in UI to distinguish ESP types, needs a proper fix!
 #else
   #if !defined(LEDC_CHANNEL_MAX) || !defined(LEDC_SPEED_MODE_MAX)
     #include "driver/ledc.h" // needed for analog/LEDC channel counts
@@ -385,6 +385,7 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define TYPE_TM1914              33            //RGB
 #define TYPE_SM16825             34            //RGB + WW + CW
 #define TYPE_TM1815              35            //RGBW (half speed TM1814)
+#define TYPE_UCS7604             36            //RGBW (16-bit)
 //TODO add support for SM16714, see https://wled.discourse.group/t/sm16714-pixel-ic/9794
 #define TYPE_DIGITAL_MAX         39            // last usable digital type
 //"Analog" types (40-47)
@@ -447,7 +448,7 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define BTN_TYPE_TOUCH_SWITCH     9
 
 //Ethernet board types
-#define WLED_NUM_ETH_TYPES        16
+#define WLED_NUM_ETH_TYPES        18
 
 
 #define WLED_ETH_NONE              0
@@ -466,6 +467,8 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define WLED_ETH_GLEDOPTO         13
 #define WLED_ETH_QUINLED_V4_UNOQUAD  14
 #define WLED_ETH_QUINLED_V4_OCTA     15
+#define WLED_ETH_DOMRAEM_ETHV1       16
+#define WLED_ETH_WESP32_RTL8201      17
 
 
 //Hue error codes

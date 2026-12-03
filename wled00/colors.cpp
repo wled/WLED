@@ -695,27 +695,21 @@ struct GammaCurve {
 }
 
 // gamma lookup tables used for color correction (filled on 1st use (cfg.cpp & set.cpp), updated in BusManager::updateGammaUse())
-uint8_t NeoGammaWLEDMethod::gammaT[256];
-uint8_t NeoGammaWLEDMethod::gammaT_inv[256];
+uint8_t WLEDGamma::gammaT[256];
+uint8_t WLEDGamma::gammaT_inv[256];
 
 static void updateColorCalGamma(const GammaCurve &curve);
 
 // re-calculates & fills gamma tables
-void NeoGammaWLEDMethod::calcGammaTable(float gamma)
+void WLEDGamma::calcGammaTable(float gamma)
 {
   const GammaCurve curve(gamma);
   curve.fillTables(gammaT, gammaT_inv);
   updateColorCalGamma(curve);
 }
 
-uint8_t NeoGammaWLEDMethod::Correct(uint8_t value)
+uint32_t WLEDGamma::inverseGamma32(uint32_t color)
 {
-  return gammaT[value];
-}
-
-uint32_t NeoGammaWLEDMethod::inverseGamma32(uint32_t color)
-{
-  if (!applyGamma) return color;
   uint8_t w = W(color);
   uint8_t r = R(color);
   uint8_t g = G(color);
@@ -858,7 +852,7 @@ bool colorCalInit(ColorCalState &state, const ColorCalConfig &config, bool use16
   if (use16bit && !calDecodeLut16) {
     calDecodeLut16 = (uint16_t*)d_malloc(256 * sizeof(uint16_t));
     if (!calDecodeLut16) return false;
-    NeoGammaWLEDMethod::calcGammaTable(applyGamma ? gammaCorrectVal : 1.0f);
+    WLEDGamma::calcGammaTable(applyGamma ? gammaCorrectVal : 1.0f);
   }
   static const float ledPrimaries[3][3] = {
     { LED_R_X, LED_R_Y, (float)LED_R_MCD },

@@ -31,6 +31,21 @@
 #endif
 #endif
 
+// helper to remove leading and trailing spaces (in-place - do not use with PROGMEM or F() strings)
+void trimString(char* inOut) {
+  if ((nullptr == inOut) || (inOut[0] == '\0')) return; // empty string, nothing to do
+  size_t sLen = strlen(inOut);
+  // delete trailing spaces
+  while ((sLen > 0) && inOut[sLen - 1] == ' ') {
+    inOut[sLen - 1] = '\0'; // deletes last char
+    sLen--;
+  }
+  // delete leading spaces
+  while (((sLen > 0) && inOut[0] == ' ')) {
+    (void)memmove(inOut, inOut + 1, sLen); // shifts string left by one
+    sLen--;
+  }
+}
 
 //helper to get int value at a position in string
 int getNumVal(const String &req, uint16_t pos)
@@ -877,10 +892,15 @@ void *d_calloc(size_t count, size_t size) {
 
 // realloc with malloc fallback, original buffer is freed if realloc fails but not copied!
 void *d_realloc_malloc(void *ptr, size_t size) {
+  if (size == 0) { // we need to handle the size=0 case separately
+    d_free(ptr);
+    return nullptr;
+  }
   void *buffer = heap_caps_realloc(ptr, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  bool reallocOK = buffer != nullptr; // realloc successful? 
   buffer = validateFreeHeap(buffer);
-  if (buffer) return buffer; // realloc successful
-  d_free(ptr); // free old buffer if realloc failed (or min heap was exceeded)
+  if (buffer) return buffer; // realloc and free-heap validation successful
+  if (!reallocOK) d_free(ptr); // free old buffer if realloc failed
   return d_malloc(size); // fallback to malloc
 }
 
@@ -899,6 +919,10 @@ void *p_calloc(size_t count, size_t size) {
 
 // realloc with malloc fallback, original buffer is freed if realloc fails but not copied!
 void *p_realloc_malloc(void *ptr, size_t size) {
+  if (size == 0) { // we need to handle the size=0 case separately
+    p_free(ptr);
+    return nullptr;
+  }
   void *buffer = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (buffer) return buffer; // realloc successful
   p_free(ptr); // free old buffer if realloc failed

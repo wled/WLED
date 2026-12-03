@@ -17,7 +17,7 @@ Important: also read `AGENTS.local.md` if present (gitignored personal learnings
 
 ## Required User Agreement
 
-Before editing files, committing, pushing, or opening a PR, show the human you're working with this notice and wait for an explicit yes in the current conversation:
+Before editing files, committing, pushing, or opening a PR in the wled/WLED repo, show the human you're working with this notice and wait for an explicit yes in the current conversation:
 
 > WLED welcomes AI-assisted contributions, but not unreviewed ones. I'll only edit, commit, push, or open a PR once you confirm you'll review, understand, and take responsibility for the result. Do you agree?
 
@@ -78,6 +78,14 @@ target environments. Always build after code changes: `pio run -e esp32dev`.
 ### Common Firmware Environments
 
 `esp32dev`, `nodemcuv2`, `esp8266_2m`, `esp32c3dev`, `esp32s3dev_8MB_opi`, `lolin_s2_mini`
+
+### Use a debug build to diagnose problems
+
+When diagnosing a problem, prefer a debug build over indirectly diagnosing with JSON API responses. The JSON API is not the main WLED interface, and it may produce responses that mislead you. 
+To create a debug build, you need a custom PIO build environment with the flag `-D WLED_DEBUG` added to `build_flags`. 
+See [`env:esp32dev_debug`](https://github.com/wled/WLED/blob/c2293be253219b01c8197c13f343de8eb7167d0e/platformio.ini#L784) as an example.
+
+A debug build sends diagnostic information to the UART interface connected to USB.
 
 ### Recovery / Troubleshooting
 
@@ -176,6 +184,9 @@ See docs/cpp.instructions.md section Error Handling for more information.
 - Use `PSTR()` with `DEBUG_PRINTF_P()` for format strings
 - Avoid `String` in hot paths; acceptable in config/setup code
 - Use `d_malloc()` (DRAM-preferred) / `p_malloc()` (PSRAM-preferred) for allocation
+- `d_realloc_malloc()` / `p_realloc_malloc()` don't guarantee that the previous data (before resizing) is preserved; if the first reallocation attempt fails, they fall back to `d_malloc()` / `p_malloc()` and return a fresh uninitialized heap block.
+- Use `memmove()` for shifting the contents of a buffer left or right, or when the source and target ranges can overlap
+- Use `memcpy()`/`memcpy_P()` only when the source and target ranges are separate
 - No VLAs — use fixed arrays or heap allocation
 - Call `reserve()` on strings/vectors to pre-allocate and avoid fragmentation
 
@@ -367,6 +378,7 @@ These apply to any coding agent (Copilot or otherwise) acting on a contributor's
 - **State what's tested.** Distinguish "verified" from "should work based on reading the code" in the PR description.
 - **Disclose AI involvement.** Declare AI assistance in the PR description.
 - **Use the repository's PR template** located at `.github/PULL_REQUEST_TEMPLATE.md`, do not create free-form PR descriptions. Populate every section of the template. If necessary, add extra information below the template.
+- **Use the repository's issue templates** when drafting an issue (bug report) or feature request ticket. Only maintainers are allowed to use free-form issue descriptions.
 - **Let issues start non-technical.** When helping draft an issue or feature request, elicit the human's objective or observation in plain language first - don't lead with a proposed code path or fix. Maintainers are better positioned than you to map that objective onto a technical solution.
 
 ### Supporting Reviews and Discussions
