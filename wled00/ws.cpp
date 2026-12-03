@@ -177,8 +177,9 @@ void sendDataWs(AsyncWebSocketClient * client)
     client->text(std::move(buffer));
   } else {
     DEBUG_PRINTLN(F("to multiple clients."));
+    bool allWritable = ws.availableForWriteAll();
     ws.textAll(std::move(buffer));
-    BusManager::noteMilliampsReported(); // record only the estimate every client received
+    if (allWritable) BusManager::noteMilliampsReported(); // record only the estimate every client received
   }
 
   releaseJSONBufferLock();
