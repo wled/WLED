@@ -5,6 +5,8 @@ applyTo: "**"
 
 Detailed build workflow, timeouts, and troubleshooting for making code changes in agent mode. Always reference these instructions first when running builds or validating changes.
 
+For repository-wide coding and review guidance, see [AGENTS.md](../AGENTS.md), the main source of truth for this repository.
+
 ## Build Timing and Timeouts
 
 Use these timeout values when running builds:

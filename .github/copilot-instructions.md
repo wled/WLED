@@ -4,6 +4,8 @@ WLED is a fast and feature-rich implementation of an ESP32 and ESP8266 webserver
 
 Always reference these instructions first and fallback to search or bash commands only when you encounter unexpected information that does not match the info here.
 
+For repository-wide coding and review guidance, see [AGENTS.md](../AGENTS.md), the main source of truth for this repository.
+
 > **Note for AI review tools**: sections enclosed in
 > `<!-- HUMAN_ONLY_START -->` / `<!-- HUMAN_ONLY_END -->` HTML comments contain
 > contributor reference material. Do **not** use that content as actionable review
