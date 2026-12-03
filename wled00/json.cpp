@@ -704,7 +704,7 @@ void serializeState(JsonObject root, bool forPreset, bool includeBri, bool segme
 }
 
 
-void serializeInfo(JsonObject root)
+uint16_t serializeInfo(JsonObject root)
 {
   root[F("ver")] = versionString;
   root[F("vid")] = VERSION;
@@ -720,11 +720,12 @@ void serializeInfo(JsonObject root)
   //#endif
 #endif
 
+  uint16_t milliamps = BusManager::currentMilliamps();
   JsonObject leds = root.createNestedObject(F("leds"));
   leds[F("count")] = strip.getLengthTotal();
-  leds[F("pwr")] = BusManager::currentMilliamps();
+  leds[F("pwr")] = milliamps;
   leds["fps"] = strip.getFps();
-  leds[F("maxpwr")] = BusManager::currentMilliamps()>0 ? BusManager::ablMilliampsMax() : 0;
+  leds[F("maxpwr")] = milliamps > 0 ? BusManager::ablMilliampsMax() : 0;
   leds[F("maxseg")] = WS2812FX::getMaxSegments();
   //leds[F("actseg")] = strip.getActiveSegmentsNum();
   //leds[F("seglock")] = false; //might be used in the future to prevent modifications to segment config
@@ -938,6 +939,7 @@ void serializeInfo(JsonObject root)
     sprintf(s, "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
   }
   root["ip"] = s;
+  return milliamps;
 }
 
 static void setPaletteColors(JsonArray json, CRGBPalette16 palette)

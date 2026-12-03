@@ -186,7 +186,7 @@ void handleIR();
 bool deserializeState(JsonObject root, byte callMode = CALL_MODE_DIRECT_CHANGE, byte presetId = 0);
 void serializeSegment(const JsonObject& root, const Segment& seg, byte id, bool forPreset = false, bool segmentBounds = true);
 void serializeState(JsonObject root, bool forPreset = false, bool includeBri = true, bool segmentBounds = true, bool selectedSegmentsOnly = false);
-void serializeInfo(JsonObject root);
+uint16_t serializeInfo(JsonObject root);
 void serializeModeNames(JsonArray arr);
 void serializePins(JsonObject root);
 void serveJson(AsyncWebServerRequest* request);

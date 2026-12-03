@@ -1752,8 +1752,8 @@ uint16_t BusManager::lastReportedMilliamps() {
   return _lastReportedMilliamps;
 }
 
-void BusManager::noteMilliampsReported() {
-  _lastReportedMilliamps = currentMilliamps();
+void BusManager::noteMilliampsReported(uint16_t milliamps) {
+  _lastReportedMilliamps = milliamps;
 }
 #endif
 
