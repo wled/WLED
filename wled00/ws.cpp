@@ -132,7 +132,7 @@ void wsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventTyp
 
 bool sendDataWs(AsyncWebSocketClient * client)
 {
-  if (!ws.count()) return false;
+  if (!ws.count()) return true; // no recipients: nothing to retry, do not block Alexa/MQTT
   if (!client && !ws.availableForWriteAll()) return false; // queues full: retry later without building JSON
 
   if (!requestJSONBufferLock(JSON_LOCK_WS_SEND)) {
@@ -262,5 +262,5 @@ void handleWs()
 
 #else
 void handleWs() {}
-bool sendDataWs(AsyncWebSocketClient * client) { return false; }
+bool sendDataWs(AsyncWebSocketClient * client) { return true; }
 #endif
