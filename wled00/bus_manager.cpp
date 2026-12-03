@@ -1803,7 +1803,9 @@ void BusManager::initializeABL() {
   }
 }
 
+#ifndef WLED_DISABLE_WEBSOCKETS
 static uint16_t _lastReportedMilliamps = 0; // estimate last serialized in an info response
+#endif
 
 void BusManager::applyABL() {
   if (_useABL) {
@@ -1842,16 +1844,21 @@ void BusManager::applyABL() {
   else {
     _gMilliAmpsUsed = 0; // reset, we have no current estimation without ABL
   }
-  if (!interfaceUpdateCallMode && currentMilliamps() != _lastReportedMilliamps) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // clients have not seen this estimate yet
 }
 
 uint16_t BusManager::currentMilliamps() {
   return (offMode && realtimeMode == REALTIME_MODE_INACTIVE ? 0 : _gMilliAmpsUsed) + MA_FOR_ESP; // a dark strip draws only the ESP current
 }
 
+#ifndef WLED_DISABLE_WEBSOCKETS
+uint16_t BusManager::lastReportedMilliamps() {
+  return _lastReportedMilliamps;
+}
+
 void BusManager::noteMilliampsReported() {
   _lastReportedMilliamps = currentMilliamps();
 }
+#endif
 
 ColorOrderMap& BusManager::getColorOrderMap() { return _colorOrderMap; }
 

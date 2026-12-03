@@ -466,8 +466,11 @@ namespace BusManager {
     return j;
   }
 
-  uint16_t currentMilliamps();                              // ESP current plus what the strip draws, 0 mA for a dark strip
-  void     noteMilliampsReported();                         // remember the estimate just serialized to clients
+  uint16_t currentMilliamps();                              // ESP current plus strip draw; excludes the strip while off, unlike _gMilliAmpsUsed
+#ifndef WLED_DISABLE_WEBSOCKETS
+  uint16_t lastReportedMilliamps();                         // estimate last serialized to clients
+  void     noteMilliampsReported();
+#endif
   //inline uint16_t ablMilliampsMax()             { unsigned sum = 0; for (auto &bus : busses) sum += bus->getMaxCurrent(); return sum; }
   inline uint16_t ablMilliampsMax()             { return _gMilliAmpsMax; }  // used for compatibility reasons (and enabling virtual global ABL)
   inline void     setMilliampsMax(uint16_t max) { _gMilliAmpsMax = max;}
