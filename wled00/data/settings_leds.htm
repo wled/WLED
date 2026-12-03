@@ -100,8 +100,20 @@
 			document.head.appendChild(l);
 		})();
 
+		function ccFields(s) {
+			return `<div id="cc_w${s}" style="display:none;margin-top:4px">` +
+				`Color Correction R/G/B (%): <input type="number" class="s" name="CCgr${s}" min="0" max="100" value="0"> <input type="number" class="s" name="CCgg${s}" min="0" max="100" value="0"> <input type="number" class="s" name="CCgb${s}" min="0" max="100" value="0"><br>` +
+				`Vividness (%): <input type="number" class="s" name="CCvv${s}" min="0" max="100" value="70"><br>` +
+				`Trim R/G/B (%): <input type="number" class="s" name="CCtr${s}" min="0" max="100" value="100"> <input type="number" class="s" name="CCtg${s}" min="0" max="100" value="100"> <input type="number" class="s" name="CCtb${s}" min="0" max="100" value="100">` +
+				`<div id="cc_wh${s}">` +
+				`White K (Cool/Warm): <input type="number" class="l" name="CCkc${s}" min="2500" max="8000" value="6000"> / <input type="number" class="l" name="CCkw${s}" min="2500" max="8000" value="3000"><br>` +
+				`Trim CW/WW (%): <input type="number" class="s" name="CCtc${s}" min="0" max="100" value="100"> <input type="number" class="s" name="CCtw${s}" min="0" max="100" value="100">` +
+				`</div></div>`;
+		}
+
 		function S() {
 			getLoc();
+			gId("cc_g").innerHTML = ccFields("");
 			if(localStorage.getItem('ASc')==='true') d.Sf.AS.checked=true;
 			fetch(getURL('/json/info'))
 				.then(r => r.ok ? r.json() : {})
@@ -464,7 +476,17 @@
 				//gId("psd"+n).innerHTML = isAna(t) ? "Index:":"Start:";                      // change analog start description
 				gId("net"+n+"h").style.display = isNet(t) && !is8266() ? "block" : "none";  // show host field for network types except on ESP8266
 				if (!isNet(t) || is8266()) d.Sf["HS"+n].value = "";                         // cleart host field if not network type or ESP8266
+				let gCC = d.Sf.CC && d.Sf.CC.checked;
+				let ccCap = hasRGB(t) && (isDig(t) || isPWM(t)) && !gCC;
+				if (gId("cctoggle"+n)) {
+					gId("cctoggle"+n).style.display = (d.Sf.AS.checked && ccCap) ? "inline" : "none";
+					let ccEn = ccCap && d.Sf["CC"+n] && d.Sf["CC"+n].checked;
+					if (gId("cc_w"+n)) gId("cc_w"+n).style.display = (d.Sf.AS.checked && ccEn) ? "block" : "none";
+					if (gId("cc_wh"+n)) gId("cc_wh"+n).style.display = busHasWhite(n,t) ? "block" : "none";
+				}
 			});
+			if (gId("cc_w")) gId("cc_w").style.display = (d.Sf.CC && d.Sf.CC.checked) ? "block" : "none";
+			if (gId("cc_wh")) gId("cc_wh").style.display = gRGBW ? "block" : "none";
 			// display global white channel overrides
 			gId("wc").style.display = (gRGBW) ? 'inline':'none';
 			if (!gRGBW) {
@@ -736,6 +758,7 @@ LED Timing: <select name="SF${s}">
 ${cbRows}
 </table>
 </div>
+<div id="cctoggle${s}" style="display:none"><br>Color Correction: <input type="checkbox" name="CC${s}" onchange="UI()">${ccFields(s)}</div>
 </div>`;
 				f.insertAdjacentHTML("beforeend", cn);
 				// fill led types (credit @netmindz)
@@ -1313,6 +1336,8 @@ Swap: <select id="xw${s}" name="XW${s}">
 		Use Gamma correction for color: <input type="checkbox" name="GC"> (strongly recommended)<br>
 		Use Gamma correction for brightness: <input type="checkbox" name="GB"> (not recommended)<br>
 		Use Gamma value: <input name="GV" type="number" class="m" placeholder="2.2" min="0.1" max="3" step="0.1" required><br><br>
+		Enable Color Correction: <input type="checkbox" name="CC" onchange="UI()"><br>
+		<div id="cc_g"></div><br>
 		White Balance correction: <input type="checkbox" name="CCT"><br>
 		<div id="wc">
 			Global override for Auto-calculate white:
