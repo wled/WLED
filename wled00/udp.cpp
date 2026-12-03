@@ -197,8 +197,8 @@ void notify(byte callMode, bool followUp)
       DEBUG_PRINTLN(F("UDP sending packet."));
       notifierUdp.write(udpOut, WLEDPACKETSIZE); // TODO: add actual used buffer size
       notifierUdp.endPacket();
-      notificationCount = followUp ? notificationCount + 1 : 0;
     }
+    notificationCount = followUp ? notificationCount + 1 : 0;
     notificationSentCallMode = callMode;
     notificationSentTime = millis();
   }
