@@ -295,6 +295,7 @@ void Segment::handleTransition() {
     }
     if (spatialDone && fadeProgress() == 0xFFFFU) {
       stopTransition(); // Transition frees a kept copy
+      BusManager::resetEstimateAvg(); // transition boundary: report the settled estimate exactly
       if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // publish the settled estimate after the final frame renders
     }
   }
