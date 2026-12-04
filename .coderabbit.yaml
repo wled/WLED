@@ -2,7 +2,6 @@
 #
 # CodeRabbit configuration — references existing guideline files to avoid
 # duplicating conventions.  See:
-#   .github/copilot-instructions.md   — project overview & general rules
 #   docs/cpp.instructions.md          — C++ coding conventions
 #   docs/web.instructions.md          — Web UI coding conventions
 #   docs/cicd.instructions.md         — GitHub Actions / CI-CD conventions
@@ -49,7 +48,7 @@ reviews:
     - path: "**/*.{cpp,h,hpp,ino}"
       instructions: >
         Follow the C++ coding conventions documented in docs/cpp.instructions.md
-        and the general project guidelines in AGENTS.md and .github/copilot-instructions.md.
+        and the general project guidelines in AGENTS.md.
 
         Key rules: 2-space indentation (no tabs), camelCase functions/variables,
         PascalCase classes, UPPER_CASE macros. No C++ exceptions — use return codes and debug macros.
