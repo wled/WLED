@@ -200,11 +200,11 @@ void stateUpdated(byte callMode) {
 void updateInterfaces(uint8_t callMode) {
   if (!interfaceUpdateCallMode || millis() - lastInterfaceUpdate < INTERFACE_UPDATE_COOLDOWN) return;
 
+  uint8_t pending = interfaceUpdateCallMode;
+  interfaceUpdateCallMode = CALL_MODE_INIT; // consume before the slow send; a newer change may re-arm
   bool sent = sendDataWs();
   lastInterfaceUpdate = millis();
-  if (!sent) return; // keep the pending mode and retry after cooldown
-
-  interfaceUpdateCallMode = CALL_MODE_INIT; //disable further updates
+  if (!sent && !interfaceUpdateCallMode) interfaceUpdateCallMode = pending; // retry unless a newer change armed
 
   if (callMode == CALL_MODE_WS_SEND) return;
 
