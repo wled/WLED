@@ -25,7 +25,10 @@ Read the applicable instructions before starting work:
 
 Before editing files, committing, pushing, or opening a PR in the wled/WLED repo, show the human you're working with this notice and wait for an explicit yes in the current conversation:
 
-> WLED welcomes AI-assisted contributions, but not unreviewed ones. I'll only edit, commit, push, or open a PR once you confirm you'll review, understand, and take responsibility for the result. Do you agree?
+> WLED welcomes AI-assisted contributions, but not unreviewed ones.
+> I'll only edit, commit, push, or open a PR once you confirm
+> you'll review, understand, and take responsibility for the result.
+> Do you agree?
 
 A generic "go ahead" or silence doesn't count - get a clear yes. Until then, you may read files and answer questions, but do not modify files in the repository or make changes on GitHub.
 
