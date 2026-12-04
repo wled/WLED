@@ -892,10 +892,15 @@ void *d_calloc(size_t count, size_t size) {
 
 // realloc with malloc fallback, original buffer is freed if realloc fails but not copied!
 void *d_realloc_malloc(void *ptr, size_t size) {
+  if (size == 0) { // we need to handle the size=0 case separately
+    d_free(ptr);
+    return nullptr;
+  }
   void *buffer = heap_caps_realloc(ptr, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  bool reallocOK = buffer != nullptr; // realloc successful? 
   buffer = validateFreeHeap(buffer);
-  if (buffer) return buffer; // realloc successful
-  d_free(ptr); // free old buffer if realloc failed (or min heap was exceeded)
+  if (buffer) return buffer; // realloc and free-heap validation successful
+  if (!reallocOK) d_free(ptr); // free old buffer if realloc failed
   return d_malloc(size); // fallback to malloc
 }
 
@@ -914,6 +919,10 @@ void *p_calloc(size_t count, size_t size) {
 
 // realloc with malloc fallback, original buffer is freed if realloc fails but not copied!
 void *p_realloc_malloc(void *ptr, size_t size) {
+  if (size == 0) { // we need to handle the size=0 case separately
+    p_free(ptr);
+    return nullptr;
+  }
   void *buffer = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (buffer) return buffer; // realloc successful
   p_free(ptr); // free old buffer if realloc failed
