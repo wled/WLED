@@ -203,6 +203,12 @@ private:
   // Set when the usermod gets enabled at runtime; loop() then subscribes if MQTT is already connected.
   volatile bool mqttSetupPending = false;
 
+  #ifdef ARDUINO_ARCH_ESP32
+  // Guards the hand-over of mqttRestoreData/mqttRestorePending/mqttStateRestored between
+  // the MQTT callback (AsyncTCP task) and loop(). ESP8266 runs both in the same context.
+  portMUX_TYPE restoreMux = portMUX_INITIALIZER_UNLOCKED;
+  #endif
+
   struct MqttRestoreData {
     bool hasDailyEnergy = false;
     bool hasMonthlyEnergy = false;
@@ -236,6 +242,7 @@ private:
   void applyMqttRestoreIfReady();
   bool updateINA2xxSettings();
   String sanitizeMqttClientID(const String &clientID);
+  void rollEnergyWindows();
   void updateEnergy(float power, unsigned long durationMs);
 #ifndef WLED_DISABLE_MQTT
   bool publishMqtt(float shuntVoltage, float busVoltage, float loadVoltage,

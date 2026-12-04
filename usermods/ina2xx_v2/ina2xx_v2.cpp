@@ -5,6 +5,14 @@ const char UsermodINA2xx::_name[] PROGMEM = "INA2xx";
 UsermodINA2xx ina2xx_v2;
 REGISTER_USERMOD(ina2xx_v2);
 
+#ifdef ARDUINO_ARCH_ESP32
+	#define INA2XX_RESTORE_LOCK()   portENTER_CRITICAL(&restoreMux)
+	#define INA2XX_RESTORE_UNLOCK() portEXIT_CRITICAL(&restoreMux)
+#else
+	#define INA2XX_RESTORE_LOCK()   do {} while (0)
+	#define INA2XX_RESTORE_UNLOCK() do {} while (0)
+#endif
+
 // Function to truncate decimals based on the configured decimal factor
 float UsermodINA2xx::roundDecimals(float val) {
 	if (_decimalFactor == 0) {
@@ -60,18 +68,29 @@ bool UsermodINA2xx::isTimeValid() const {
 
 void UsermodINA2xx::applyMqttRestoreIfReady() {
 	// No retained state with energy fields arrived (first boot, or it was deleted): count from the current values.
-	if (!mqttStateRestored && !mqttRestorePending && mqttRestoreWaiting &&
+	if (!mqttStateRestored && mqttRestoreWaiting &&
 			millis() - mqttRestoreWaitStart > INA2XX_RESTORE_TIMEOUT_MS) {
-		mqttStateRestored = true;
-		mqttRestoreWaiting = false;
-		mqttDataPublished = false; // publish (retained, with energy fields) on the next check, also with heartbeat 0
-		_logUsermodInaSensor("No retained energy state received, counting from current values");
-		return;
+		// Decided under the lock: either the callback handed over a state first (applied below),
+		// or it sees mqttStateRestored and drops a late one.
+		INA2XX_RESTORE_LOCK();
+		bool timedOut = !mqttRestorePending;
+		if (timedOut) mqttStateRestored = true;
+		INA2XX_RESTORE_UNLOCK();
+		if (timedOut) {
+			mqttRestoreWaiting = false;
+			mqttDataPublished = false; // publish (retained, with energy fields) on the next check, also with heartbeat 0
+			_logUsermodInaSensor("No retained energy state received, counting from current values");
+			return;
+		}
+		// otherwise a retained state arrived in time: apply it below
 	}
 
-	// Not checking mqttStateRestored here: a retained state captured in the same pass in which
-	// the timeout fired is still applied. Its values are from before this boot, so adding them is correct.
-	if (!mqttRestorePending) {
+	// Read under the lock so the restore data written by the callback is visible here.
+	// While pending, the callback does not touch mqttRestoreData.
+	INA2XX_RESTORE_LOCK();
+	bool pending = mqttRestorePending;
+	INA2XX_RESTORE_UNLOCK();
+	if (!pending) {
 		return;
 	}
 
@@ -84,6 +103,9 @@ void UsermodINA2xx::applyMqttRestoreIfReady() {
 	}
 
 	mqttRestoreDeferredLogged = false;
+	// The local counters hold samples since boot. If the day or month changed since the last
+	// sample, start the new window first, so no sample from the previous day or month is kept.
+	rollEnergyWindows();
 	long currentDay = localTime / 86400;
 	long currentMonth = year(localTime) * 12 + month(localTime) - 1;
 
@@ -194,10 +216,12 @@ void UsermodINA2xx::applyMqttRestoreIfReady() {
 		}
 	}
 
+	INA2XX_RESTORE_LOCK();
 	mqttStateRestored = true;
 	mqttRestorePending = false;
-	mqttRestoreWaiting = false;
 	mqttRestoreData = MqttRestoreData{};
+	INA2XX_RESTORE_UNLOCK();
+	mqttRestoreWaiting = false;
 	mqttDataPublished = false; // publish (retained, with energy fields) on the next check, also with heartbeat 0
 	_logUsermodInaSensor("MQTT energy restore applied");
 }
@@ -365,6 +389,17 @@ void UsermodINA2xx::updateEnergy(float power, unsigned long durationMs) {
 		}
 	}
 
+	rollEnergyWindows();
+	dailyEnergy_kWh += energy_kWh;
+	_logUsermodInaSensor("Daily energy updated to: %.6f kWh", dailyEnergy_kWh);
+	monthlyEnergy_kWh += energy_kWh;
+	_logUsermodInaSensor("Monthly energy updated to: %.6f kWh", monthlyEnergy_kWh);
+}
+
+/**
+** Start a new daily/monthly window when the day or month changed. Needs a valid localTime.
+**/
+void UsermodINA2xx::rollEnergyWindows() {
 	// Calculate day identifier (days since epoch)
 	long currentDay = localTime / 86400;
 	_logUsermodInaSensor("Current day: %ld, Last reset day: %lu", currentDay, dailyResetTime);
@@ -391,8 +426,6 @@ void UsermodINA2xx::updateEnergy(float power, unsigned long durationMs) {
 		// Set timestamp to midnight of the current day
 		dailyResetTimestamp = localTime - (localTime % 86400UL);
 	}
-	dailyEnergy_kWh += energy_kWh;
-	_logUsermodInaSensor("Daily energy updated to: %.6f kWh", dailyEnergy_kWh);
 
 	// Calculate month identifier (year*12 + month)
 	long currentMonth = year(localTime) * 12 + month(localTime) - 1; // month() is 1-12
@@ -422,8 +455,6 @@ void UsermodINA2xx::updateEnergy(float power, unsigned long durationMs) {
 		// Formula: subtract (current_day - 1) days worth of seconds, then subtract time-of-day
 		monthlyResetTimestamp = localTime - ((day(localTime) - 1) * 86400UL) - (localTime % 86400UL);
 	}
-	monthlyEnergy_kWh += energy_kWh;
-	_logUsermodInaSensor("Monthly energy updated to: %.6f kWh", monthlyEnergy_kWh);
 }
 
 #ifndef WLED_DISABLE_MQTT
@@ -649,60 +680,65 @@ bool UsermodINA2xx::onMqttMessage(char* topic, char* payload) {
 		// Messages without total_energy_kWh are our own pre-restore publishes; they must
 		// not end the restore, or the totals restart from zero.
 		if (!mqttStateRestored && !mqttRestorePending && jsonDoc.containsKey("total_energy_kWh")) {
-			mqttRestoreData = MqttRestoreData{};
+			MqttRestoreData data; // filled here, handed over to loop() under the lock below
 
 			if (jsonDoc.containsKey("daily_energy_kWh")) {
 				double restored = jsonDoc["daily_energy_kWh"];
 				if (isPlausibleEnergy(restored)) {
-					mqttRestoreData.hasDailyEnergy = true;
-					mqttRestoreData.dailyEnergy = restored;
+					data.hasDailyEnergy = true;
+					data.dailyEnergy = restored;
 				}
 			}
 			if (jsonDoc.containsKey("monthly_energy_kWh")) {
 				double restored = jsonDoc["monthly_energy_kWh"];
 				if (isPlausibleEnergy(restored)) {
-					mqttRestoreData.hasMonthlyEnergy = true;
-					mqttRestoreData.monthlyEnergy = restored;
+					data.hasMonthlyEnergy = true;
+					data.monthlyEnergy = restored;
 				}
 			}
 			if (jsonDoc.containsKey("total_energy_kWh")) {
 				double restored = jsonDoc["total_energy_kWh"];
 				if (isPlausibleEnergy(restored)) {
-					mqttRestoreData.hasTotalEnergy = true;
-					mqttRestoreData.totalEnergy = restored;
+					data.hasTotalEnergy = true;
+					data.totalEnergy = restored;
 				}
 			}
 			if (jsonDoc.containsKey("dailyResetTime")) {
 				uint32_t restored = jsonDoc["dailyResetTime"].as<uint32_t>();
 				if (restored > 0 && restored < 1000000) { // reasonable day count since epoch
-					mqttRestoreData.hasDailyResetTime = true;
-					mqttRestoreData.dailyResetTime = restored;
+					data.hasDailyResetTime = true;
+					data.dailyResetTime = restored;
 				}
 			}
 			if (jsonDoc.containsKey("monthlyResetTime")) {
 				uint32_t restored = jsonDoc["monthlyResetTime"].as<uint32_t>();
 				if (restored > 0 && restored < 100000) { // reasonable month count
-					mqttRestoreData.hasMonthlyResetTime = true;
-					mqttRestoreData.monthlyResetTime = restored;
+					data.hasMonthlyResetTime = true;
+					data.monthlyResetTime = restored;
 				}
 			}
 			if (jsonDoc.containsKey("dailyResetTimestamp")) {
 				uint32_t restored = jsonDoc["dailyResetTimestamp"].as<uint32_t>();
 				if (restored >= 1577836800UL && restored <= 4102444800UL) {
-					mqttRestoreData.hasDailyResetTimestamp = true;
-					mqttRestoreData.dailyResetTimestamp = restored;
+					data.hasDailyResetTimestamp = true;
+					data.dailyResetTimestamp = restored;
 				}
 			}
 			if (jsonDoc.containsKey("monthlyResetTimestamp")) {
 				uint32_t restored = jsonDoc["monthlyResetTimestamp"].as<uint32_t>();
 				if (restored >= 1577836800UL && restored <= 4102444800UL) {
-					mqttRestoreData.hasMonthlyResetTimestamp = true;
-					mqttRestoreData.monthlyResetTimestamp = restored;
+					data.hasMonthlyResetTimestamp = true;
+					data.monthlyResetTimestamp = restored;
 				}
 			}
 
-			if (mqttRestoreData.hasTotalEnergy) {
-				mqttRestorePending = true; // applied from loop()
+			if (data.hasTotalEnergy) {
+				INA2XX_RESTORE_LOCK();
+				if (!mqttStateRestored && !mqttRestorePending) {
+					mqttRestoreData = data;
+					mqttRestorePending = true; // applied from loop()
+				}
+				INA2XX_RESTORE_UNLOCK();
 			} else {
 				_logUsermodInaSensor("Ignoring retained state with invalid total_energy_kWh");
 			}
