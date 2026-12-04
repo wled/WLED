@@ -38,7 +38,7 @@ Use these timeout values when running builds:
 
 1. Edit files in `wled00/` (but **never** `html_*.h` and `js_*.h` files)
 2. Ensure web UI is built first: `npm run build`
-3. Build firmware: `pio run -e esp32dev` (set timeout ≥ 30 min)
+3. Build firmware: `pio run -e esp32dev`
 4. Flash to device: `pio run -e [target] --target upload`
 
 ### Combined Web + Firmware Changes
@@ -47,14 +47,13 @@ Use these timeout values when running builds:
 2. Test web interface manually
 3. Then build and test firmware
 
-
 ## Before Finishing Work - Testing and Review
 
 **You MUST complete ALL of these before marking work as done:**
 
 1. **Run tests**: `npm test` — must pass
 2. **Build firmware**: `pio run -e esp32dev` — must succeed after source code changes, **never skip this step**.
-   - Set timeout to 30+ minutes, **never cancel**
+   - Set timeout to 15+ minutes, **never cancel**
    - Choose `esp32dev` as a common, representative environment
    - If the build fails, fix the issue before proceeding
 3. **For web UI changes**: manually test the interface (see below)
