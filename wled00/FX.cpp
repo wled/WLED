@@ -2834,7 +2834,7 @@ void mode_halloween_eyes()
       // - wait until the blink time is over, then switch back to eyes-on
 
       if ((int32_t)(strip.now - data.blinkEndTime) >= 0) {
-       data.state = eyeState::on;
+        data.state = eyeState::on;
       }
       break;
     }
@@ -10300,8 +10300,8 @@ void mode_particleHourglass(void) {
   }
 
   if (SEGENV.aux1 == 0) { // countdown passed, run
-  const uint32_t remaining = SEGENV.step - strip.now;  // wrap-safe
-  if (remaining == 0 || remaining > 25500) {           // timer expired or stale; 25500 = max delay (speed: 255 * 100)
+    const uint32_t remaining = SEGENV.step - strip.now;  // wrap-safe
+    if (remaining == 0 || remaining > 25500) {           // timer expired or stale; 25500 = max delay (speed: 255 * 100)
       // set next drop time
       if (SEGMENT.check3 && *direction) // fast reset
         SEGENV.step = strip.now + 100; // drop one particle every 100ms
