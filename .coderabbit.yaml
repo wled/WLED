@@ -2,7 +2,6 @@
 #
 # CodeRabbit configuration — references existing guideline files to avoid
 # duplicating conventions.  See:
-#   .github/copilot-instructions.md   — project overview & general rules
 #   docs/cpp.instructions.md          — C++ coding conventions
 #   docs/web.instructions.md          — Web UI coding conventions
 #   docs/cicd.instructions.md         — GitHub Actions / CI-CD conventions
@@ -14,6 +13,9 @@
 # not see it and these settings will have no effect.
 
 language: en-US
+inheritance: true
+early_access: false
+enable_free_tier: true
 
 reviews:
   # generic review setting, see https://docs.coderabbit.ai/reference/configuration#reference
@@ -46,7 +48,7 @@ reviews:
     - path: "**/*.{cpp,h,hpp,ino}"
       instructions: >
         Follow the C++ coding conventions documented in docs/cpp.instructions.md
-        and the general project guidelines in AGENTS.md and .github/copilot-instructions.md.
+        and the general project guidelines in AGENTS.md.
 
         Key rules: 2-space indentation (no tabs), camelCase functions/variables,
         PascalCase classes, UPPER_CASE macros. No C++ exceptions — use return codes and debug macros.
@@ -126,8 +128,13 @@ reviews:
       instructions: >
         Usermods are community add-ons.
         Each usermod lives in its own directory under usermods/ and is implemented
-        as a .cpp file with a dedicated library.json file to manage dependencies. 
-        Follow the same C++ conventions as the core firmware (docs/cpp.instructions.md).
+        as a .cpp file with a dedicated library.json file to manage dependencies.
+
+        Follow the same C++ conventions as the core firmware (docs/cpp.instructions.md), 
+        and the usermod specific guidelines in AGENTS.md (chapter "Usermods").
+
+        Check for major security risks, including backdoors, potential malware and leaked secrets. 
+        Also check for out-of-scope modifications to the device configuration, and for additional (out-of-scope) functionality not mentioned by the author.
 
     # ── Security hardening — usermods (trust-boundary-aware, narrow scope) ───
     - path: "usermods/**/*.{cpp,h,hpp}"
@@ -182,6 +189,20 @@ reviews:
            AI-facing rules due to edits introduced in this PR.
         3. If new AI-facing rules were added without updating a related HUMAN_ONLY
            reference section, note this as a suggestion (not a required fix).
+
+    # ── writing style and links ────────────────────────────
+    - path: "**/*.{md,txt,me,htm,js}"
+      instructions: >
+        Check user-facing texts for spelling and grammar errors, and for proper markdown or html/css syntax.
+        Make sure that statements are technically correct and clear.
+        Suggest simplifications for long or complex user-facing text.
+        Flag offensive, culturally misunderstood, or potentially inappropriate language (see CODE_OF_CONDUCT.md) and suggest alternative wording.
+        Embedded code snippets should be syntactically valid.
+        Verify outgoing links. Flag broken/unreachable links.
+        Request clarification for outgoing links to commercial software/services, promotional sites,
+        and for links to software without public source and license evidence.
+        If a linked site recommends installing unofficial third-party apps, sideloading or risky modifications to users' home equipment, request clarification.
+        Check for potentially malicious links (security/privacy risks, backdoors, adware/malware, typosquatting, suspicious redirects, drive-by downloads, exploit kits, phishing, etc).
 
     # ── Secrets / sensitive information scanning ────────────────────────────
     - path: "platformio*.ini*"
@@ -259,3 +280,6 @@ reviews:
     unit_tests:
       # default: true - disabled in WLED: we don't have a unit test framework, this option just confuses contributors
       enabled: false
+    autofix:
+      enabled: false
+
