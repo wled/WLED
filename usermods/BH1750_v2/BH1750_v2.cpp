@@ -92,7 +92,9 @@ void Usermod_BH1750::loop()
           mqttInitialized = true;
         }
       mqtt->publish(mqttLuminanceTopic.c_str(), 0, true, String(lux).c_str());
-      DEBUG_PRINTLN(F("Brightness: ") + String(lux) + F("lx"));
+      DEBUG_PRINT(F("Brightness: "));
+      DEBUG_PRINT(lux);
+      DEBUG_PRINTLN(F("lx"));
     }
     else
     {
