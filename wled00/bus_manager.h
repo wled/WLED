@@ -468,8 +468,8 @@ namespace BusManager {
     return j;
   }
 
-  uint16_t currentMilliamps();                              // ESP current plus averaged strip draw; excludes the strip while off, unlike _gMilliAmpsUsed
-  void     resetEstimateAvg();                              // make the next report instantaneous, call at state and transition boundaries
+  uint16_t currentMilliamps();                  // ESP current plus averaged strip draw; excludes the strip while off, unlike _gMilliAmpsUsed
+  void     resetEstimateAvg();                  // make the next report instantaneous, call at state and transition boundaries
   //inline uint16_t ablMilliampsMax()             { unsigned sum = 0; for (auto &bus : busses) sum += bus->getMaxCurrent(); return sum; }
   inline uint16_t ablMilliampsMax()             { return _gMilliAmpsMax; }  // used for compatibility reasons (and enabling virtual global ABL)
   inline void     setMilliampsMax(uint16_t max) { _gMilliAmpsMax = max;}
