@@ -131,11 +131,11 @@ uint32_t Bus::autoWhiteCalc(uint32_t c, CctPixel &cctResult, int16_t cctValue) c
   return c;
 }
 
-// Default implementation for Bus::getChannelLayout() — returns a static default.
-// BusDigital and BusPlaceholder return their stored layout instead.
-const BusChannelLayout& Bus::getChannelLayout() const {
-  static const BusChannelLayout _defaultLayout;
-  return _defaultLayout;
+// Default implementation for Bus::getBusProperties() — returns static defaults.
+// BusDigital and BusPlaceholder return their stored properties instead.
+const WLEDpixelBus::BusProperties& Bus::getBusProperties() const {
+  static const WLEDpixelBus::BusProperties _defaultProperties;
+  return _defaultProperties;
 }
 
 BusDigital::BusDigital(const BusConfig &bc)
@@ -148,7 +148,7 @@ BusDigital::BusDigital(const BusConfig &bc)
 , _milliAmpsLimit(0)
 , _driverType(bc.driverType) // Store driver preference (0=RMT, 1=I2S)
 , _busPtr(nullptr)
-, _channels(bc.channels) // configured layout as passed (user-entered values when custom)
+, _properties(bc.properties)
 {
   DEBUGBUS_PRINTLN(F("Bus: Creating digital bus."));
   _busSpeedFactor = bc.busSpeedFactor;
@@ -192,22 +192,27 @@ BusDigital::BusDigital(const BusConfig &bc)
   bool colorOrderMapApplies = true;
   if (!is2Pin(bc.type)) {
     _protocolType = bc.type; // parallel drivers share the first bus's timing, not its complete wire protocol
-    BusChannelLayout wireLayout = bc.channels;
-    if (!wireLayout.custom && wireLayout.numChannels == 0)
-      resolveChannelLayout(wireLayout, _protocolType, bc.colorOrder);
-    _busProperties = makeBusProperties(wireLayout, _protocolType); // single assembly point for the wire descriptor
-    if (_busProperties.numChannels == 0 || _busProperties.numChannels > WLEDpixelBus::MAX_CUSTOM_CHANNELS) {
+    if (!_properties.custom && _properties.numChannels == 0)
+      resolveChannelLayout(_properties, _protocolType, bc.colorOrder);
+    WLEDpixelBus::BusProperties wireProperties = makeWireProperties(_properties, _protocolType);
+    if (wireProperties.numChannels == 0 || wireProperties.numChannels > WLEDpixelBus::MAX_CUSTOM_CHANNELS) {
       cleanup();
       return;
     }
-    _busPtr = PixelBusAllocator::create(_protocolType, _pins, lenToCreate + _skip, bc.colorOrder, _driverType, bc.busSpeedFactor, _frequencykHz, &_busProperties);
-    applyChannelCapabilities(_busProperties.channelMap, _busProperties.numChannels);
+    _properties.prefixLen = wireProperties.prefixLen;
+    memcpy(_properties.prefixData, wireProperties.prefixData, sizeof(_properties.prefixData));
+    _properties.prefixCustom = wireProperties.prefixCustom;
+    _properties.suffixLen = wireProperties.suffixLen;
+    memcpy(_properties.suffixData, wireProperties.suffixData, sizeof(_properties.suffixData));
+    _properties.suffixCustom = wireProperties.suffixCustom;
+    _busPtr = PixelBusAllocator::create(_protocolType, _pins, lenToCreate + _skip, bc.colorOrder, _driverType, bc.busSpeedFactor, _frequencykHz, &wireProperties);
+    applyChannelCapabilities(wireProperties.channelMap, wireProperties.numChannels);
     if (_hasWhite) _autoWhiteMode = bc.autoWhite;
     // A custom map can still use ColorOrderMap when it is the saved color-order permutation. Anything else cannot.
-    colorOrderMapApplies = !bc.channels.custom ? !legacyHasFixedChannelMap(_protocolType) : legacyChannelMapMatchesColorOrder(_busProperties, _colorOrder, _protocolType);
+    colorOrderMapApplies = !_properties.custom ? !legacyHasFixedChannelMap(_protocolType) : legacyChannelMapMatchesColorOrder(wireProperties, _colorOrder, _protocolType);
   } else {
     _busPtr = PixelBusAllocator::create(bc.type, _pins, lenToCreate + _skip, bc.colorOrder, _driverType, bc.busSpeedFactor, _frequencykHz);
-    // note: bc.channels.custom ignored for 2-pin buses as it is not supported, only permutations of RGB/W are used
+    // note: bc.properties.custom ignored for 2-pin buses as it is not supported, only permutations of RGB/W are used
   }
   _valid = (_busPtr != nullptr) && bc.count > 0;
 
@@ -275,7 +280,7 @@ void BusDigital::setBrightness16(uint16_t b) {
     WLEDpixelBus::mapBrightnessToCurrentStep(b, 31, 8, hwStep, residualBri);
     _busPtr->setApa102HwBri(hwStep + 1); // 0 is off so use 1..31
     _busPtr->setBusBri(residualBri);     // used by color_fade() in setPixelColor()
-  } else if (is16bit()) {
+  } else if (_properties.is16bit) {
     // 16-bit LED types (SM16825, UCS8903/04/7604): color_fade() is a no-op (_busBri=255);
     // encoder applies full 16-bit precision via channel*_encBri.
     _busPtr->setBusBri(255);
@@ -451,33 +456,6 @@ void BusDigital::setColorOrder(uint8_t colorOrder) {
   _colorOrder = colorOrder;
 }
 
-// credit @willmmiles & @netmindz https://github.com/wled/WLED/pull/4056
-std::vector<LEDType> BusDigital::getLEDTypes() {
-  return {
-    {TYPE_WS2812_RGB,    "D",  PSTR("WS281x RGB")},
-    {TYPE_WS2811_400KHZ, "D",  PSTR("400kHz RGB")},
-    {TYPE_TM1829,        "D",  PSTR("TM1829 RGB")},
-    {TYPE_UCS8903,       "D",  PSTR("UCS8903 RGB")},
-    {TYPE_APA106,        "D",  PSTR("APA106/PL9823 RGB")},
-    {TYPE_TM1914,        "D",  PSTR("TM1914 RGB")},
-    {TYPE_SK6812_RGBW,   "D",  PSTR("SK6812/WS2814 RGBW")},
-    {TYPE_UCS8904,       "D",  PSTR("UCS8904 RGBW")},
-    {TYPE_UCS7604,       "D",  PSTR("UCS7604 RGBW")},
-    {TYPE_TM1814,        "D",  PSTR("TM1814 RGBW")},
-    {TYPE_TM1815,        "D",  PSTR("TM1815 RGBW")},
-    {TYPE_FW1906,        "D",  PSTR("FW1906/WS2811 RGBCCT")},
-    {TYPE_WS2805,        "D",  PSTR("WS2805 RGBCCT")},
-    {TYPE_SM16825,       "D",  PSTR("SM16825 RGBCCT")},
-    {TYPE_WS2812_1CH_X3, "D",  PSTR("WS2811 White")},
-    {TYPE_WS2812_WWA,    "D",  PSTR("WS281x WWA")}, // amber = WW
-    {TYPE_WS2801,        "2P", PSTR("WS2801 RGB")},
-    {TYPE_APA102,        "2P", PSTR("APA102 RGB")},
-    {TYPE_LPD8806,       "2P", PSTR("LPD8806 RGB")},
-    {TYPE_LPD6803,       "2P", PSTR("LPD6803 RGB")},
-    {TYPE_P9813,         "2P", PSTR("P9813 RGB")},
-  };
-}
-
 bool BusDigital::isParHw() {
   return _driverType == BUSDRV_PARHW; // I2S/LCD/ParallelSPI/PARLIO are all parallel async drivers
 }
@@ -485,9 +463,10 @@ bool BusDigital::isParHw() {
 void BusDigital::begin() {
   if (!_valid) return;
   if (!_busPtr->begin()) { cleanup(); return; }
-  // TM1914: write the static mode-setting prefix once after the encode buffer is allocated.
-  if (_busProperties.prefixLen > 0 && _busProperties.prefixData)
-    _busPtr->updatePrefix(_busProperties.prefixData, _busProperties.prefixLen);
+  // write the static mode-setting prefix once after the encode buffer is allocated.
+  if (_properties.prefixLen > 0)
+    _busPtr->updatePrefix(_properties.prefixData, _properties.prefixLen);
+  setBrightness16(_bri16); // reapply brightnes to update dynamic prefix.
 }
 
 void BusDigital::cleanup() {
@@ -804,18 +783,6 @@ size_t BusPwm::getPins(uint8_t* pinArray) const {
   return numPins;
 }
 
-// credit @willmmiles & @netmindz https://github.com/wled/WLED/pull/4056
-std::vector<LEDType> BusPwm::getLEDTypes() {
-  return {
-    {TYPE_ANALOG_1CH, "A",      PSTR("PWM White")},
-    {TYPE_ANALOG_2CH, "AA",     PSTR("PWM CCT")},
-    {TYPE_ANALOG_3CH, "AAA",    PSTR("PWM RGB")},
-    {TYPE_ANALOG_4CH, "AAAA",   PSTR("PWM RGBW")},
-    {TYPE_ANALOG_5CH, "AAAAA",  PSTR("PWM RGBCCT")},
-    //{TYPE_ANALOG_6CH, "AAAAAA", PSTR("PWM RGB+DCCT")}, // unimplementable ATM
-  };
-}
-
 void BusPwm::deallocatePins() {
   size_t numPins = getPins();
   for (unsigned i = 0; i < numPins; i++) {
@@ -876,13 +843,6 @@ size_t BusOnOff::getPins(uint8_t* pinArray) const {
   if (!_valid) return 0;
   if (pinArray) pinArray[0] = _pin;
   return 1;
-}
-
-// credit @willmmiles & @netmindz https://github.com/wled/WLED/pull/4056
-std::vector<LEDType> BusOnOff::getLEDTypes() {
-  return {
-    {TYPE_ONOFF, "", PSTR("On/Off")},
-  };
 }
 
 BusNetwork::BusNetwork(const BusConfig &bc)
@@ -970,21 +930,6 @@ void BusNetwork::resolveHostname() {
   }
 }
 #endif
-
-// credit @willmmiles & @netmindz https://github.com/wled/WLED/pull/4056
-std::vector<LEDType> BusNetwork::getLEDTypes() {
-  return {
-    {TYPE_NET_DDP_RGB,     "N",     PSTR("DDP RGB (network)")},      // should be "NNNN" to determine 4 "pin" fields
-    {TYPE_NET_ARTNET_RGB,  "N",     PSTR("Art-Net RGB (network)")},
-    {TYPE_NET_DDP_RGBW,    "N",     PSTR("DDP RGBW (network)")},
-    {TYPE_NET_ARTNET_RGBW, "N",     PSTR("Art-Net RGBW (network)")},
-    // hypothetical extensions
-    //{TYPE_VIRTUAL_I2C_W,   "V",     PSTR("I2C White (virtual)")}, // allows setting I2C address in _pin[0]
-    //{TYPE_VIRTUAL_I2C_CCT, "V",     PSTR("I2C CCT (virtual)")}, // allows setting I2C address in _pin[0]
-    //{TYPE_VIRTUAL_I2C_RGB, "VVV",   PSTR("I2C RGB (virtual)")}, // allows setting I2C address in _pin[0] and 2 additional values in _pin[1] & _pin[2]
-    //{TYPE_USERMOD,         "VVVVV", PSTR("Usermod (virtual)")}, // 5 data fields (see https://github.com/wled/WLED/pull/4123)
-  };
-}
 
 void BusNetwork::cleanup() {
   DEBUGBUS_PRINTLN(F("Virtual Cleanup."));
@@ -1439,13 +1384,6 @@ void BusHub75Matrix::deallocatePins() {
   PinManager::deallocateMultiplePins(pins, PIN_COUNT, PinOwner::HUB75);
 }
 
-std::vector<LEDType> BusHub75Matrix::getLEDTypes() {
-  return {
-    {TYPE_HUB75MATRIX_HS,     "H",     PSTR("HUB75 (Half Scan)")},
-    {TYPE_HUB75MATRIX_QS,     "H",     PSTR("HUB75 (Quarter Scan)")},
-  };
-}
-
 size_t BusHub75Matrix::getPins(uint8_t* pinArray) const {
   if (pinArray) {
     pinArray[0] = _isQuadScan ? mxconfig.mx_width  /2 : mxconfig.mx_width;
@@ -1469,7 +1407,7 @@ BusPlaceholder::BusPlaceholder(const BusConfig &bc)
 , _milliAmpsPerLed(bc.milliAmpsPerLed)
 , _milliAmpsMax(bc.milliAmpsMax)
 , _text(bc.text)
-, _channels(bc.channels) // configured layout as passed (user-entered values when custom)
+, _properties(bc.properties) // preserve the configured properties if hardware initialization fails
 {
   _busSpeedFactor = bc.busSpeedFactor; // preserve so config is restored faithfully on reboot
   memcpy(_pins, bc.pins, sizeof(_pins));
@@ -1558,47 +1496,6 @@ int BusManager::add(const BusConfig &bc, bool placeholder) {
     busses.back() = make_unique<BusPlaceholder>(bc);
   }
   return busses.size();
-}
-
-// credit @willmmiles
-static void LEDTypesToJson(Print& dest, const std::vector<LEDType>& types, bool& first) {
-  for (const auto &type : types) {
-    // capabilities follows similar pattern as JSON API
-    int capabilities = Bus::hasRGB(type.id) | Bus::hasWhite(type.id)<<1 | Bus::hasCCT(type.id)<<2 | Bus::is16bit(type.id)<<4 | Bus::mustRefresh(type.id)<<5;
-    char str[256];
-    WLEDpixelBus::LedTiming timing = WLEDpixelBus::getLedTiming(type.id);
-    sprintf_P(str, PSTR("{i:%d,c:%d,t:\"%s\",n:\"%s\",t0h:%u,t0l:%u,t1h:%u,t1l:%u,trst:%u"),
-              type.id, capabilities, type.type, type.name,
-              (unsigned)timing.t0h_ns, (unsigned)timing.t0l_ns,
-              (unsigned)timing.t1h_ns, (unsigned)timing.t1l_ns,
-              (unsigned)timing.reset_us);
-    if (!first) dest.print(',');
-    dest.print(str);
-    first = false;
-    if (Bus::isDigital(type.id) && !Bus::is2Pin(type.id)) {
-      BusChannelLayout layout;
-      resolveChannelLayout(layout, type.id, COL_ORDER_GRB);
-      dest.print(F(",cm:\""));
-      for (uint8_t i = 0; i < layout.numChannels; i++) dest.print(char('0' + layout.channelMap[i]));
-      dest.print(layout.invertOutput ? F("\",io:1") : F("\",io:0"));
-    }
-    dest.print('}');
-  }
-}
-
-// credit @willmmiles & @netmindz https://github.com/wled/WLED/pull/4056
-void BusManager::printLEDTypesJSON(Print& dest) {
-  dest.print('[');
-  bool first = true; // is set false in first LEDTypesToJson call, passed by reference
-  LEDTypesToJson(dest, BusDigital::getLEDTypes(), first);
-  LEDTypesToJson(dest, BusOnOff::getLEDTypes(), first);
-  LEDTypesToJson(dest, BusPwm::getLEDTypes(), first);
-  LEDTypesToJson(dest, BusNetwork::getLEDTypes(), first);
-  // LEDTypesToJson(dest, BusVirtual::getLEDTypes(), first);
-  #ifdef WLED_ENABLE_HUB75MATRIX
-  LEDTypesToJson(dest, BusHub75Matrix::getLEDTypes(), first);
-  #endif
-  dest.print(']');
 }
 
 bool BusManager::allocateHardware(uint8_t busType, const uint8_t* pins, uint8_t& driverType) {
