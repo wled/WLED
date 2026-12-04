@@ -7791,6 +7791,11 @@ static const uint8_t akemi[] PROGMEM = {
 
 void mode_2DAkemi(void) {
   if (!strip.isMatrix || !SEGMENT.is2D()) FX_FALLBACK_STATIC; // not a 2D set-up
+  #ifdef ARDUINO_ARCH_ESP32
+  if (!SEGENV.allocateData(sizeof(akemi))) FX_FALLBACK_STATIC; // allocation failed
+  uint8_t* akemiRam = reinterpret_cast<uint8_t*>(SEGENV.data);
+  if (SEGENV.call == 0) memcpy_P(akemiRam, akemi, sizeof(akemi));
+  #endif
 
   const int cols = SEG_W;
   const int rows = SEG_H;
@@ -7814,7 +7819,11 @@ void mode_2DAkemi(void) {
     CRGB soundColor = CRGB::Orange;
     CRGB faceColor  = CRGB(SEGMENT.color_wheel(counter));
     CRGB armsAndLegsColor = CRGB(SEGCOLOR(1) > 0 ? SEGCOLOR(1) : 0xFFE0A0); //default warmish white 0xABA8FF; //0xFF52e5;//
+    #ifdef ARDUINO_ARCH_ESP32
+    uint8_t ak = akemiRam[((y * 32)/rows) * 32 + (x * 32)/cols]; // akemi[(y * 32)/rows][(x * 32)/cols]
+    #else
     uint8_t ak = pgm_read_byte_near(akemi + ((y * 32)/rows) * 32 + (x * 32)/cols); // akemi[(y * 32)/rows][(x * 32)/cols]
+    #endif
     switch (ak) {
       case 3: armsAndLegsColor.r *= lightFactor;  armsAndLegsColor.g *= lightFactor;  armsAndLegsColor.b *= lightFactor;  color = armsAndLegsColor; break; //light arms and legs 0x9B9B9B
       case 2: armsAndLegsColor.r *= normalFactor; armsAndLegsColor.g *= normalFactor; armsAndLegsColor.b *= normalFactor; color = armsAndLegsColor; break; //normal arms and legs 0x888888
