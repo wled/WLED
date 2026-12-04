@@ -451,7 +451,6 @@ void exitRealtime() {
   } else {
     strip.show(); // possible fix for #3589
   }
-  updateInterfaces(CALL_MODE_WS_SEND);
 }
 
 
