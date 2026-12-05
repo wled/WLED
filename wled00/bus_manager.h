@@ -101,7 +101,6 @@ typedef struct {
   const char *name;
 } LEDType;
 
-
 //parent class of BusDigital, BusPwm, and BusNetwork
 class Bus {
   public:
@@ -114,11 +113,12 @@ class Bus {
     , _reversed(reversed)
     , _valid(false)
     , _needsRefresh(refresh)
+    , _colorCalCfg(colorCalDefaults())
     {
       _autoWhiteMode = Bus::hasWhite(type) ? aw : RGBW_MODE_MANUAL_ONLY;
     };
 
-    virtual ~Bus() {} //throw the bus under the bus
+    virtual ~Bus() { delete _cal; } //throw the bus under the bus
 
     virtual void     begin()                                    {};
     virtual void     show()                                     = 0;
@@ -164,7 +164,7 @@ class Bus {
     inline  bool     isOffRefreshRequired() const               { return _needsRefresh; }
     inline  bool     containsPixel(uint16_t pix) const          { return pix >= _start && pix < _start + _len; }
     inline  uint8_t  getBusSpeedFactor() const                  { return _busSpeedFactor; }
-    virtual const BusChannelLayout& getChannelLayout() const; // returns default layout for non-digital buses (placeholder stores it too)
+    virtual const WLEDpixelBus::BusProperties& getBusProperties() const; // returns defaults for non-digital buses
 
     static inline std::vector<LEDType> getLEDTypes()            { return {{TYPE_NONE, "", PSTR("None")}}; } // not used. just for reference for derived classes
     // Type traits delegate to the free functions in bus_config.h (single source of truth).
@@ -198,6 +198,16 @@ class Bus {
     }
     static CctPixel calculateCCT(uint32_t c, int16_t cctValue);
 
+    inline bool                  hasColorCal() const          { return _cal != nullptr; }
+    inline bool                  isColorCalEnabled() const    { return _colorCalEn; }
+    inline const ColorCalConfig& getColorCalConfig() const    { return _colorCalCfg; }
+    void                         setColorCal(bool en, const ColorCalConfig& cfg);
+    void                         updateColorCal();
+    static void                  setGlobalColorCal(bool en, const ColorCalConfig& cfg, bool updateBusses = true);
+    static inline bool           isGlobalColorCalEnabled()    { return _gColorCalEn; }
+    static inline const ColorCalConfig& getGlobalColorCalConfig() { return _gColorCalCfg; }
+    static inline void           setColorCalBypass(bool bypass) { _colorCalBypass = bypass; }
+
   protected:
     uint8_t  _type;
     uint16_t _bri16;         // Q8.8 bus brightness
@@ -213,7 +223,13 @@ class Bus {
       bool _hasWhite;//     : 1;
       bool _hasCCT;//       : 1;
     //} __attribute__ ((packed));
+    bool           _colorCalEn = false;
+    ColorCalConfig _colorCalCfg;
+    ColorCalState* _cal = nullptr;
     static uint8_t _gAWM;
+    static bool    _gColorCalEn;
+    static bool    _colorCalBypass;
+    static ColorCalConfig _gColorCalCfg;
     // _cct has the following meanings (see calculateCCT() & BusManager::setSegmentCCT()):
     //    -1 means to extract approximate CCT value in K from RGB (in calculateCCT())
     //    [0,255] is the exact CCT value where 0 means warm and 255 cold
@@ -261,11 +277,12 @@ class BusDigital : public Bus {
     void begin() override;
     void cleanup();
     uint32_t restoreColorLossy(uint32_t c, uint8_t restoreBri) const;
-    const BusChannelLayout& getChannelLayout() const override { return _channels; }
+    const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
 
     static std::vector<LEDType> getLEDTypes();
 
   private:
+    [[gnu::noinline]] uint32_t applyColorCal8(uint32_t c, CctPixel &cct);
     uint8_t  _skip;
     uint8_t  _colorOrder;   // saved color-order byte. Encoder indices are built from it once, at creation.
     uint8_t  _protocolType; // used wire protocol: timing is shared in parallel buses, color channels can differ
@@ -277,9 +294,8 @@ class BusDigital : public Bus {
     uint16_t _milliAmpsLimit;
     uint16_t _frequencykHz;
     uint32_t _colorSum = 0;           // sum of brightness-scaled channel bytes; updated in setPixelColor() when ABL active
-    WLEDpixelBus::BusProperties _busProperties; // assembled wire descriptor (from BusConfig), also used by begin() for the prefix upload
     WLEDpixelBus::PixelBus* _busPtr = nullptr;
-    BusChannelLayout _channels; // configured channel layout as passed in BusConfig (user-entered when custom)
+    WLEDpixelBus::BusProperties _properties; // configured properties retained for UI/config readback
 
     static uint16_t _milliAmpsTotal; // is overwitten/recalculated on each show()
 };
@@ -311,6 +327,7 @@ class BusPwm : public Bus {
     uint16_t _frequency;
 
     void deallocatePins();
+    bool applyColorCalPwm(uint32_t c, int16_t PWMcct, float pwmBri, unsigned* duty);
 };
 
 
@@ -387,7 +404,7 @@ class BusPlaceholder : public Bus {
     uint8_t  getDriverType() const override  { return _driverType; }
     const String getCustomText() const override { return _text; }
     bool     isPlaceholder() const override  { return true; }
-    const BusChannelLayout& getChannelLayout() const override { return _channels; }
+    const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
 
     size_t   getBusSize() const override   { return sizeof(BusPlaceholder); }
 
@@ -400,7 +417,7 @@ class BusPlaceholder : public Bus {
     uint8_t _milliAmpsPerLed;
     uint16_t _milliAmpsMax;
     String _text;
-    BusChannelLayout _channels; // configured channel layout as passed in BusConfig (user-entered when custom)
+    WLEDpixelBus::BusProperties _properties; // configured properties retained when hardware initialization fails
 };
 
 #ifdef WLED_ENABLE_HUB75MATRIX
@@ -508,5 +525,6 @@ namespace BusManager {
   }
   void           printLEDTypesJSON(Print& dest);
   ColorOrderMap& getColorOrderMap();
+  void           updateColorCal();
 };
 #endif

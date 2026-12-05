@@ -3,6 +3,7 @@
 #define BusConfig_h
 
 #include "const.h"
+#include "colors.h"
 #include "src/WLEDpixelBus/WLEDpixelBus.h" // MAX_CUSTOM_CHANNELS, CH_*, LedTiming
 
 // Bus configuration structures and helpers (formerly part of bus_manager)
@@ -51,22 +52,6 @@ enum BusDriverType : uint8_t {
   BUSDRV_BITBANG = 2, // parallel bit-bang GPIO (ESP32 only)
 };
 
-// Channel layout & protocol timing for digital LED buses
-// WW/CW are not treated differently if not both are set (see #5654 for reference).
-struct BusChannelLayout {
-  uint8_t  numChannels = 0;       // wire channels per pixel; 0 = not resolved yet
-  uint8_t  channelMap[WLEDpixelBus::MAX_CUSTOM_CHANNELS] = {WLEDpixelBus::CH_G, WLEDpixelBus::CH_R, WLEDpixelBus::CH_B, WLEDpixelBus::CH_UNUSED, WLEDpixelBus::CH_UNUSED, WLEDpixelBus::CH_UNUSED}; // GRB default
-  uint8_t  invertMask  = 0;       // bitmask: bit i = invert channel i output level
-  bool     is16bit      = false;  // 2 wire bytes per channel (UCS8903/04, UCS7604, SM16825)
-  bool     invertOutput = false;  // invert the hardware output signal polarity
-  bool     custom       = false;  // user-entered override active (replaces CustomBusConfig::active())
-  uint16_t t0h = 300;  // '0' bit high time, ns
-  uint16_t t0l = 900;  // '0' bit low  time, ns
-  uint16_t t1h = 700;  // '1' bit high time, ns
-  uint16_t t1l = 500;  // '1' bit low  time, ns
-  uint16_t trst = 300; // reset/latch time, µs
-};
-
 // Transient bus configuration, filled by JSON/HTTP parsing and consumed by the
 // Bus constructors (busConfigs vector is cleared after finalizeInit).
 struct BusConfig {
@@ -78,7 +63,7 @@ struct BusConfig {
   // color
   uint8_t  colorOrder = COL_ORDER_GRB; // lower nibble: RGB permutation, upper nibble: W/WWCW swap
   uint8_t  skipAmount = 0;
-  BusChannelLayout channels; // wire layout: resolved from type+colorOrder, or user override when channels.custom
+  WLEDpixelBus::BusProperties properties; // resolved from type+colorOrder, or user override when properties.custom
   uint8_t  autoWhite  = RGBW_MODE_MANUAL_ONLY;
   // driver & electrical
   uint8_t  driverType      = BUSDRV_RMT;
@@ -89,6 +74,8 @@ struct BusConfig {
   // flags
   bool     reversed   = false;
   bool     refreshReq = false;    // requires refresh while off
+  bool           colorCalEn = false;    // per-bus color correction override enabled
+  ColorCalConfig colorCalCfg = colorCalDefaults();
   String   text;                  // network hostname / custom text (config-time only)
 
   BusConfig() = default;
