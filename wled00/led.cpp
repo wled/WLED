@@ -231,6 +231,7 @@ void updateInterfaces(uint8_t callMode) {
   sendDataWs();
   lastInterfaceUpdate = millis();
   if (settleReport) estimateSettleReport = false;
+// AI: end
 
   if (callMode == CALL_MODE_WS_SEND) return;
 
@@ -244,7 +245,6 @@ void updateInterfaces(uint8_t callMode) {
   publishMqtt();
   #endif
 }
-// AI: end
 
 // handle global transitions, for more details on transitions see Segment::startTransition()
 void handleTransitions() {
