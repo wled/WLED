@@ -451,6 +451,7 @@ void exitRealtime() {
   } else {
     strip.show(); // possible fix for #3589
   }
+  if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // notify clients that realtime ended after the next render
 }
 
 
