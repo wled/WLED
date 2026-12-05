@@ -18,7 +18,12 @@
 const fs = require("node:fs");
 const path = require("path");
 const inline = require("web-resource-inliner");
-const zlib = require("node:zlib");
+const zopfli = require("@gfx/zopfli");
+
+async function gzipBest(str) {
+  return zopfli.gzipAsync(Buffer.from(str, "utf8"), { numiterations: 10 });  // more than 10 iterations have diminishing returns and slow down build time
+}
+
 const CleanCSS = require("clean-css");
 const minifyHtml = require("html-minifier-terser").minify;
 const packageJson = require("../package.json");
@@ -148,7 +153,7 @@ async function writeHtmlGzipped(sourceFile, resultFile, page, inlineCss = true) 
       html = adoptVersionAndRepo(html);
       const originalLength = html.length;
       html = await minify(html, "html-minify");
-      const result = zlib.gzipSync(html, { level: zlib.constants.Z_BEST_COMPRESSION });
+      const result = await gzipBest(html);
       console.info("Minified and compressed " + sourceFile + " from " + originalLength + " to " + result.length + " bytes");
       const array = hexdump(result);
       let src = singleHeader;
@@ -169,7 +174,7 @@ async function specToChunk(srcDir, s) {
     const originalLength = str.length;
     if (s.method == "gzip") {
       if (s.mangle) str = s.mangle(str);
-      const zip = zlib.gzipSync(await minify(str, s.filter), { level: zlib.constants.Z_BEST_COMPRESSION });
+      const zip = await gzipBest(await minify(str, s.filter));
       console.info("Minified and compressed " + s.file + " from " + originalLength + " to " + zip.length + " bytes");
       const result = hexdump(zip);
       chunk += `const uint16_t ${s.name}_length = ${zip.length};\n`;
