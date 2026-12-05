@@ -109,10 +109,14 @@ esp_err_t __wrap_esp_wifi_deinit(void)
   bool was_up = atomic_exchange(&s_driver_up, false);   // new releases now bypass the driver
   while (atomic_load(&s_inflight) > 0) vTaskDelay(1);    // let releases already inside it finish
   esp_err_t err = __real_esp_wifi_deinit();
-  // Deinit refused (e.g. ESP_ERR_WIFI_NOT_STOPPED): the driver is still alive. Releases made in
-  // the window above were freed directly, so the driver's in-use count is a little high until
-  // the next init resets it. Harmless in practice; callers should stop Wi-Fi before deinit.
-  if (err != ESP_OK && was_up) atomic_store(&s_driver_up, true);
+  // An error does not mean the driver survived: wifi_deinit_internal() (IDF 5.1 - 6.2) also
+  // returns errors from cleanup after the driver is gone (e.g. sleep retention), or from a blob
+  // deinit that failed part-way. Only ESP_ERR_WIFI_NOT_STOPPED, checked before anything is torn
+  // down, proves it is intact. On any other error assume it is down: a wrong guess only skews
+  // its in-use count (buffers freed directly) until the next esp_wifi_init(), which then starts
+  // a new generation, while the opposite guess would call into a dead driver.
+  // Releases made in the window above were freed directly either way, with the same harmless skew.
+  if (err == ESP_ERR_WIFI_NOT_STOPPED && was_up) atomic_store(&s_driver_up, true);
   return err;
 }
 

@@ -22,4 +22,4 @@ Everything is done with linker `--wrap`; nothing needs to be called.
 
 - The table holds 8 netifs. Any beyond that keep upstream behaviour.
 - Wi-Fi interfaces are recognised by their lwIP names (`st`, `ap`, `na`, set by `wlanif_init_sta/ap/nan`).
-- If `esp_wifi_deinit()` is refused (Wi-Fi not stopped first), buffers released during the attempt bypass the driver's in-use accounting until the next `esp_wifi_init()` resets it.
+- If `esp_wifi_deinit()` fails, buffers released during the attempt bypass the driver's in-use accounting until the next `esp_wifi_init()` resets it. Unless the failure is `ESP_ERR_WIFI_NOT_STOPPED`, the driver is then treated as down: the IDF can return an error after the driver is already gone, and a buffer released into a dead driver crashes, while one freed directly only skews the count.
