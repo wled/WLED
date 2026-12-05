@@ -125,6 +125,10 @@ describe('Script', () => {
   async function testFileModification(sourceFilePath, resultFile) {
     // run cdata.js to ensure html_*.h files are created
     await execPromise('node tools/cdata.js');
+    const targetPath = path.join(folderPath, resultFile);
+    // AI: compare the target mtime before and after the rebuild instead of
+    // assuming cdata.js finishes within 850 ms of writing every header.
+    const beforeMtime = fs.statSync(targetPath).mtimeMs;
 
     // modify file
     fs.appendFileSync(sourceFilePath, ' ');
@@ -134,7 +138,7 @@ describe('Script', () => {
     // run script cdata.js again and wait for it to finish
     await execPromise('node tools/cdata.js');
 
-    await checkIfFileWasNewlyCreated(path.join(folderPath, resultFile));
+    assert(fs.statSync(targetPath).mtimeMs > beforeMtime, targetPath + ' was not modified');
   }
 
   describe('should build if', () => {
@@ -182,11 +186,9 @@ describe('Script', () => {
       await testFileModification(path.join(dataPath, 'common.js'), 'html_settings.h');
     });
 
-    // this testcase currently fails - might be due to npm updates (maybe "faking" a favicon.ico change is harder now), or a real regression
-    // see https://github.com/wled/WLED/issues/5581
-    // it('the favicon changes', async () => {
-    //   await testFileModification(path.join(dataPath, 'favicon.ico'), 'html_other.h');
-    // });
+    it('the favicon changes', async () => {
+      await testFileModification(path.join(dataPath, 'favicon.ico'), 'html_other.h');
+    });
 
     it('cdata.js changes', async () => {
       await testFileModification('tools/cdata.js', 'html_ui.h');
