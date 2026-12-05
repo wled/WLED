@@ -94,7 +94,10 @@ esp_err_t __real_esp_wifi_deinit(void);
 esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *config)
 {
   esp_err_t err = __real_esp_wifi_init(config);
-  if (err == ESP_OK) {               // ESP_ERR_INVALID_STATE if already initialised
+  // Only a down -> up transition is a new driver instance. When already initialised, IDF 5.x
+  // returns ESP_OK without doing anything (6.2 returns ESP_ERR_INVALID_STATE); bumping the
+  // generation then would send the running driver's buffers past its accounting.
+  if (err == ESP_OK && !atomic_load(&s_driver_up)) {
     atomic_fetch_add(&s_generation, 1);
     atomic_store(&s_driver_up, true);
   }
