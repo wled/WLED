@@ -167,6 +167,7 @@ void stateUpdated(byte callMode) {
     //set flag to update ws and mqtt
     interfaceUpdateCallMode = callMode;
     BusManager::resetEstimateAvg(); // state boundary: report the new estimate exactly
+    estimateSettleStart = millis(); estimateSettleReport = true; // one settled report after the state stops moving
   } else {
     if (nightlightActive && !nightlightActiveOld && callMode != CALL_MODE_NOTIFICATION && callMode != CALL_MODE_NO_NOTIFY) {
       notify(CALL_MODE_NIGHTLIGHT);
@@ -198,23 +199,28 @@ void stateUpdated(byte callMode) {
 }
 
 
-static uint16_t lastReportedEstimate = 0; // estimate carried by the last successful report
+static bool anyTransitionRunning() {
+  if (transitionActive) return true;
+  for (uint8_t i = 0; i < strip.getSegmentsNum(); i++) if (strip.getSegment(i).isInTransition()) return true;
+  return false;
+}
 
 void updateInterfaces(uint8_t callMode) {
-  uint16_t estimate = BusManager::currentMilliamps();
   uint8_t pending = interfaceUpdateCallMode;
-  if (!pending) {
-    if (millis() - lastInterfaceUpdate < ESTIMATE_REFRESH_INTERVAL) return; // no periodic push while the estimate is steady
-    if (estimate == lastReportedEstimate) return;
+  if (!pending && estimateSettleReport && millis() - estimateSettleStart >= ESTIMATE_SETTLE_INTERVAL && !anyTransitionRunning()) {
+    interfaceUpdateCallMode = CALL_MODE_WS_SEND;
     pending = CALL_MODE_WS_SEND;
-    callMode = CALL_MODE_WS_SEND; // estimate-only refresh, skip Alexa/MQTT
+    callMode = CALL_MODE_WS_SEND; // settled estimate, skip Alexa/MQTT
+    estimateSettleReport = false;
   }
+  if (!pending) return;
+  if (estimateReportAfterShow && strip.getLastShow() == lastEstimateShow) return; // wait for the first frame after a boundary
   if (millis() - lastInterfaceUpdate < INTERFACE_UPDATE_COOLDOWN) return;
 
   interfaceUpdateCallMode = CALL_MODE_INIT; // consume before the slow send; a newer change may re-arm
   bool sent = sendDataWs();
   lastInterfaceUpdate = millis();
-  if (sent) lastReportedEstimate = BusManager::currentMilliamps(); // store the value actually serialized
+  if (sent) estimateReportAfterShow = false;
   else if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // retry websocket only unless a newer change armed
 
   if (callMode == CALL_MODE_WS_SEND) return;
@@ -245,6 +251,8 @@ void handleTransitions() {
       jsonTransitionOnce = false;
       applyFinalBri();
       BusManager::resetEstimateAvg(); // transition boundary: report the settled estimate exactly
+      lastEstimateShow = strip.getLastShow(); estimateReportAfterShow = true; // do not report the old frame
+      estimateSettleStart = millis(); estimateSettleReport = true; // one settled report after the transition stops
       if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // publish the settled estimate after the final frame renders
       return;
     }

@@ -296,6 +296,8 @@ void Segment::handleTransition() {
     if (spatialDone && fadeProgress() == 0xFFFFU) {
       stopTransition(); // Transition frees a kept copy
       BusManager::resetEstimateAvg(); // transition boundary: report the settled estimate exactly
+      lastEstimateShow = strip.getLastShow(); estimateReportAfterShow = true; // do not report the old frame
+      estimateSettleStart = millis(); estimateSettleReport = true; // one settled report after the transition stops
       if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // publish the settled estimate after the final frame renders
     }
   }
