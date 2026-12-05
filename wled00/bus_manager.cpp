@@ -1806,7 +1806,6 @@ void BusManager::initializeABL() {
   }
 }
 
-
 void BusManager::applyABL() {
   if (_useABL) {
     unsigned milliAmpsSum = 0; // use temporary variable to always return a valid _gMilliAmpsUsed to UI
