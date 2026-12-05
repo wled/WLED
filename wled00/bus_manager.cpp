@@ -18,6 +18,9 @@
 #include "bus_wrapper.h"
 #include "wled.h"
 
+static uint32_t _gMilliAmpsSum = 0;   // cumulative estimate since the last state or transition boundary
+static uint16_t _gMilliAmpsCount = 0; // frames in _gMilliAmpsSum
+
 // functions to get/set bits in an array - based on functions created by Brandon for GOL
 //  toDo : make this a class that's completely defined in a header file
 // note: these functions are automatically inline by the compiler
@@ -1781,7 +1784,5 @@ uint16_t BusDigital::_milliAmpsTotal = 0;
 
 std::vector<std::unique_ptr<Bus>> BusManager::busses;
 uint16_t BusManager::_gMilliAmpsUsed = 0;
-uint32_t BusManager::_gMilliAmpsSum = 0;
-uint16_t BusManager::_gMilliAmpsCount = 0;
 uint16_t BusManager::_gMilliAmpsMax = ABL_MILLIAMPS_DEFAULT;
 bool BusManager::_useABL = false;
