@@ -11,6 +11,7 @@ applyTo: "wled00/data/**"
 ## JavaScript Style
 
 - **camelCase** for functions and variables: `gId()`, `selectedFx`, `currentPreset`
+- If updating Web UI files in wled00/data/, make use of common functions in `wled00/data/common.js` whenever possible.
 - Abbreviated helpers are common: `d` for `document`, `gId()` for `getElementById()`
 
 ## Key Files
@@ -28,6 +29,10 @@ applyTo: "wled00/data/**"
 The WLED web UI targets commonly used browser/platform combinations: desktop browsers on Mac and PC (primarily pointer-driven, touch rare), 
 and touch-only devices (phones, tablets). If possible, keep the UI accessible to users with disabilities. 
 Full keyboard operability is not a strict requirement - adding keyboard shortcuts should be a case-by-case decision.
+
+The WebUI supports a "normal UI" view and a "simplified UI" view. Changes affecting one view should not cause problems in the other view.
+Ensure that both views are aligned with the current WLED functionality.
+UI colors should work in both "dark mode" (default) and "light mode" (option "I hate dark mode").
 
 ## Build Integration
 

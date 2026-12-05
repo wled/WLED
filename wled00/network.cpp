@@ -46,7 +46,7 @@ const ethernet_settings ethernetBoards[] = {
     ETH_CLOCK_GPIO17_OUT  // eth_clk_mode
   },
 
-   // WESP32
+   // WESP32 rev 6 and earlier
   {
     0,			              // eth_address,
     -1,			              // eth_power,
@@ -174,6 +174,26 @@ const ethernet_settings ethernetBoards[] = {
     23,                  // eth_mdc
     18,                  // eth_mdio
     ETH_PHY_LAN8720,     // eth_type
+    ETH_CLOCK_GPIO0_IN   // eth_clk_mode
+  },
+
+ // WLED_ETH_DOMRAEM_ETHV1 (16) - Domraem ETHV1
+  {
+    0,                   // eth_address
+    5,                  // eth_power
+    23,                  // eth_mdc
+    33,                  // eth_mdio
+    ETH_PHY_LAN8720,     // eth_type
+    ETH_CLOCK_GPIO0_IN   // eth_clk_mode
+  },
+
+ // WLED_ETH_WESP32_RTL8201 (16) - WESP32 rev 7 and later
+  {
+    0,                   // eth_address
+    -1,                  // eth_power
+    16,                  // eth_mdc
+    17,                  // eth_mdio
+    ETH_PHY_RTL8201,     // eth_type
     ETH_CLOCK_GPIO0_IN   // eth_clk_mode
   },
 };
@@ -501,9 +521,12 @@ void WiFiEvent(WiFiEvent_t event)
       DEBUG_PRINTLN(F("WiFi-E: AP Stopped"));
       break;
     #if defined(WLED_USE_ETHERNET)
-    case ARDUINO_EVENT_ETH_START:
+    case ARDUINO_EVENT_ETH_START: { // occurs before physical link connection and before ETH_CONNECTED
       DEBUG_PRINTLN(F("ETH-E: Started"));
-      break;
+      char ethHostname[64] = {'\0'};
+      getWLEDhostname(ethHostname, sizeof(ethHostname), true);
+      ETH.setHostname(ethHostname); // hostname must be set _before_ ETH connects (fixes #5831)
+    } break;
     case ARDUINO_EVENT_ETH_CONNECTED:
       {
       DEBUG_PRINTLN(F("ETH-E: Connected"));
