@@ -305,7 +305,7 @@ function makePinSelect(name, flags) {
 
 		let pInfo = d.pinsData && d.pinsData.find(p => p.p === j);
 		let used = j > -1 && pInfo && pInfo.a && j !== v;
-		let txt = j === -1 ? "unused" : `${j}`;
+		let txt = j === -1 ? ((flags & 4) && (!d.adc || d.adc.length === 0) ? "A0" : "unused") : `${j}`; // show A0 for analog pin on ESP8266
 		if (used) txt += ` (${getOwnerName(pInfo.o, pInfo.t, pInfo.n)})`;
 		// if (j > -1 && d.ro_gpio && d.ro_gpio.includes(j)) txt += " (R/O)"; // read only pins  note: removed as pin is not shown for outputs
 
