@@ -247,6 +247,7 @@ void handleAnalog(uint8_t b)
         //seg.setOpacity(aRead);
         //seg.setOption(SEG_OPTION_ON, true); // on (use transition)
       }
+      if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_BUTTON; // segment-only change still needs a client update
     }
   } else {
     DEBUG_PRINTLN(F("Analog: No action"));
