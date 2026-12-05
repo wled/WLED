@@ -205,6 +205,7 @@ void applyValuesToSelectedSegs();
 void colorUpdated(byte callMode);
 void stateUpdated(byte callMode);
 void updateInterfaces(uint8_t callMode);
+void armEstimateSettle();
 void handleTransitions();
 void handleNightlight();
 uint16_t scaledBri16(uint16_t in);

@@ -195,7 +195,7 @@ bool sendDataWs(AsyncWebSocketClient * client)
       c->message(msg.clone()); // share one immutable payload across writable queues
       sent++;
     }
-    queued = sent > 0; // success means at least one queue accepted; a full-queue client catches up on a later change
+    queued = sent > 0; // success means at least one queue accepted; overflowing clients reconnect for a full state
   }
 
   releaseJSONBufferLock();

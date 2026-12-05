@@ -248,6 +248,7 @@ void handleAnalog(uint8_t b)
         //seg.setOption(SEG_OPTION_ON, true); // on (use transition)
       }
       if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_BUTTON; // segment-only change still needs a client update
+      armEstimateSettle(); // report the settled estimate after the segment change
     }
   } else {
     DEBUG_PRINTLN(F("Analog: No action"));
