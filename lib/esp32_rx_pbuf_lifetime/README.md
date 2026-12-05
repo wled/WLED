@@ -13,13 +13,13 @@ With zero-copy receive (`CONFIG_LWIP_L2_TO_L3_COPY=n`, the default), network dri
 
 Everything is done with linker `--wrap`; nothing needs to be called.
 
-- **`netif_rx_pbuf.c`** backports the upstream fix for IDF < 6.2 (on later versions its wrappers pass straight through). `esp_netif_t` is opaque outside esp_netif, so each driver's RX free callback and handle are learned from `esp_netif_set_driver_config()`, through which every driver glue registers them, and kept in a small table keyed by netif. `esp_pbuf_allocate()` copies them into each pbuf, so the pbuf no longer needs the netif. `esp_netif_destroy()` removes the table entry.
+- **`netif_rx_pbuf.c`** backports the upstream fix for IDF < 6.2 (on later versions its wrappers pass straight through). `esp_netif_t` is opaque outside esp_netif, so a small table keyed by netif shadows each netif's RX free callback and driver handle. It is kept up to date by wrapping every public function that sets them: `esp_netif_new()` (driver config passed inline), `esp_netif_attach()` (handle only) and `esp_netif_set_driver_config()`. `esp_pbuf_allocate()` copies them into each pbuf, so the pbuf no longer needs the netif. `esp_netif_destroy()` removes the table entry.
 - **`wifi_rx_release.c`** handles the Wi-Fi driver. Every Wi-Fi RX buffer that reaches lwIP is a standalone heap block, and the driver's own release ends in `free()` plus some in-use accounting. Wi-Fi RX pbufs record the driver "generation" they came from (bumped by each `esp_wifi_init()`). A pbuf is released through the driver only while the driver is up and of the same generation; otherwise the buffer is freed directly, since the accounting it belonged to no longer exists. `esp_wifi_deinit()` waits for any release already in progress before the driver is torn down.
 
 `rx_pbuf_lifetime.py` chooses what to build: the Wi-Fi layer only on chips with native Wi-Fi (not ESP32-P4, whose Wi-Fi goes through `esp_wifi_remote`). It adds the wraps to the library's own build environment, so they reach the firmware link only when the library is actually used.
 
 ## Limitations
 
-- A netif created with its driver config passed straight to `esp_netif_new()` is configured inside esp_netif, not through the wrapped call, so it keeps upstream behaviour.
+- The table holds 8 netifs. Any beyond that keep upstream behaviour.
 - Wi-Fi interfaces are recognised by their lwIP names (`st`, `ap`, `na`, set by `wlanif_init_sta/ap/nan`).
 - If `esp_wifi_deinit()` is refused (Wi-Fi not stopped first), buffers released during the attempt bypass the driver's in-use accounting until the next `esp_wifi_init()` resets it.

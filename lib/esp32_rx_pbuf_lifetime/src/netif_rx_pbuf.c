@@ -12,19 +12,19 @@
  *
  * This is a backport of esp-idf 4179c6b72f ("esp_netif: retain pbuf RX free callback",
  * release/v6.2): the driver's RX free callback and handle are captured into the pbuf at
- * allocation time. esp_netif_t is opaque outside esp_netif, so the callback is learned from
- * the public esp_netif_set_driver_config(), through which every driver glue registers it
- * (Wi-Fi, Ethernet, esp_modem), and kept in a small table keyed by netif.
+ * allocation time. esp_netif_t is opaque outside esp_netif, so the table below shadows the
+ * netif's driver_free_rx_buffer and driver_handle fields by wrapping every public entry point
+ * that writes them: esp_netif_new() (inline cfg->driver), esp_netif_attach() (handle only) and
+ * esp_netif_set_driver_config(). None of them is called from inside esp_netif_lwip.c itself, so
+ * the wraps see every write (checked against release/v5.1 and v5.5).
  * On IDF >= 6.2 upstream does this itself and the table is not used.
  *
  * Wi-Fi netifs are handed to layer 2 (wifi_rx_release.c) when it is built: the Wi-Fi driver
  * additionally cannot accept late frees while it is deinitialised.
  *
- * Limitation: a netif created with its driver config passed straight to esp_netif_new() is
- * configured inside esp_netif (not via the wrapped call) and keeps upstream behaviour.
- *
- * Link with: -Wl,--wrap=esp_pbuf_allocate -Wl,--wrap=esp_netif_set_driver_config
- *            -Wl,--wrap=esp_netif_destroy   (added by rx_pbuf_lifetime.py)
+ * Link with: -Wl,--wrap=esp_pbuf_allocate -Wl,--wrap=esp_netif_new -Wl,--wrap=esp_netif_attach
+ *            -Wl,--wrap=esp_netif_set_driver_config -Wl,--wrap=esp_netif_destroy
+ *            (added by rx_pbuf_lifetime.py)
  */
 #include <string.h>
 #include "esp_idf_version.h"
@@ -106,25 +106,60 @@ struct pbuf *__wrap_esp_pbuf_allocate(esp_netif_t *esp_netif, void *buffer, size
   return __real_esp_pbuf_allocate(esp_netif, buffer, len, l2_buff);
 }
 
+// Record (or replace) the free callback and handle of a netif. Table full: that netif keeps
+// upstream behaviour.
+static void record(esp_netif_t *esp_netif, void *handle, rx_free_fn_t free_fn)
+{
+  portENTER_CRITICAL_SAFE(&s_lock);
+  int slot = -1;
+  for (int i = 0; i < RX_PBUF_MAX_NETIFS; i++) {
+    if (s_recs[i].netif == esp_netif) { slot = i; break; }
+    if (slot < 0 && s_recs[i].netif == NULL) slot = i;
+  }
+  if (slot >= 0) {
+    s_recs[slot].netif = esp_netif;
+    s_recs[slot].handle = handle;
+    s_recs[slot].free_fn = free_fn;
+  }
+  portEXIT_CRITICAL_SAFE(&s_lock);
+}
+
+esp_netif_t *__real_esp_netif_new(const esp_netif_config_t *esp_netif_config);
+
+esp_netif_t *__wrap_esp_netif_new(const esp_netif_config_t *esp_netif_config)
+{
+  esp_netif_t *esp_netif = __real_esp_netif_new(esp_netif_config);
+  // esp_netif_init_configuration() copies only the non-NULL members of cfg->driver into a
+  // zeroed netif, which is what a NULL member here amounts to as well
+  const esp_netif_driver_ifconfig_t *drv = esp_netif_config ? esp_netif_config->driver : NULL;
+  if (RX_PBUF_BACKPORT && esp_netif && drv && drv->driver_free_rx_buffer) {
+    record(esp_netif, drv->handle, drv->driver_free_rx_buffer);
+  }
+  return esp_netif;
+}
+
+esp_err_t __real_esp_netif_attach(esp_netif_t *esp_netif, esp_netif_iodriver_handle driver_handle);
+
+esp_err_t __wrap_esp_netif_attach(esp_netif_t *esp_netif, esp_netif_iodriver_handle driver_handle)
+{
+  // esp_netif_attach() stores the handle first and then runs the driver's post_attach, which
+  // usually calls esp_netif_set_driver_config(): update in the same order
+  if (RX_PBUF_BACKPORT) {
+    portENTER_CRITICAL_SAFE(&s_lock);
+    for (int i = 0; i < RX_PBUF_MAX_NETIFS; i++) {
+      if (esp_netif && s_recs[i].netif == esp_netif) s_recs[i].handle = driver_handle;
+    }
+    portEXIT_CRITICAL_SAFE(&s_lock);
+  }
+  return __real_esp_netif_attach(esp_netif, driver_handle);
+}
+
 esp_err_t __real_esp_netif_set_driver_config(esp_netif_t *esp_netif, const esp_netif_driver_ifconfig_t *driver_config);
 
 esp_err_t __wrap_esp_netif_set_driver_config(esp_netif_t *esp_netif, const esp_netif_driver_ifconfig_t *driver_config)
 {
   esp_err_t err = __real_esp_netif_set_driver_config(esp_netif, driver_config);
-  if (RX_PBUF_BACKPORT && err == ESP_OK) {
-    portENTER_CRITICAL_SAFE(&s_lock);
-    int slot = -1;
-    for (int i = 0; i < RX_PBUF_MAX_NETIFS; i++) {
-      if (s_recs[i].netif == esp_netif) { slot = i; break; }
-      if (slot < 0 && s_recs[i].netif == NULL) slot = i;
-    }
-    if (slot >= 0) {                                 // table full: netif keeps upstream behaviour
-      s_recs[slot].netif = esp_netif;
-      s_recs[slot].handle = driver_config->handle;
-      s_recs[slot].free_fn = driver_config->driver_free_rx_buffer;
-    }
-    portEXIT_CRITICAL_SAFE(&s_lock);
-  }
+  if (RX_PBUF_BACKPORT && err == ESP_OK) record(esp_netif, driver_config->handle, driver_config->driver_free_rx_buffer);
   return err;
 }
 
