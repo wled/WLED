@@ -191,7 +191,7 @@ bool sendDataWs(AsyncWebSocketClient * client)
     AsyncWebSocketMultiMessage msg(std::move(buffer));
     size_t sent = 0;
     for (const auto &c : ws.getClients()) {
-      if (c->queueIsFull()) continue;
+      if (c->queueIsFull()) { c->close(1013); continue; } // overflow: force a reconnect so the client gets a full state
       c->message(msg.clone()); // share one immutable payload across writable queues
       sent++;
     }
