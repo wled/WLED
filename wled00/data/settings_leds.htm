@@ -4,7 +4,7 @@
 	<meta charset="utf-8">
 	<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 	<title>LED Settings</title>
-	<style> html { visibility: hidden; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
+	<style> html { visibility: hidden; } .cc1 .cc2 { display: none; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
 	<script>
 		var maxD=1,maxPARHW=0,maxRMT=0,maxBB=0,maxA=1,chipID=0,maxM=4000,maxPB=2048,maxL=1664,maxCO=5,maxBT=4,dmaDef=2048,maxCustomCh=0; // limits and constants (updated in bLimits())
 		var hasPSRAM=false; // set from /json/info on page load
@@ -76,12 +76,13 @@
 				if (d.Sf["CBrst"+n]) d.Sf["CBrst"+n].value = type.trst || 300;
 			}
 		}
-		// check if custom bus has white channel  TODO: should remove hasW() or better make this into hasW()
-		function busHasWhite(n, t) {
-			if (!isCst(n)) return hasW(t);
+		// number of white channels on bus (0=none, 1=W, 2=CW+WW)
+		function busWhiteCh(n, t) {
+			if (!isCst(n)) return hasCCT(t) && !(isPWM(t) && d.Sf.IC?.checked) ? 2 : hasW(t) ? 1 : 0;
+			let mask = 0;
 			const count = Math.min(Number(d.Sf["CBch"+n]?.value) || 0, maxCustomCh);
-			for (let i=0; i<count; i++) if (Number(d.Sf["CBc"+chrID(i)+n]?.value) >= 4) return true;
-			return false;
+			for (let i=0; i<count; i++) { const v = Number(d.Sf["CBc"+chrID(i)+n]?.value); if (v >= 4) mask |= 1 << (v - 4); }
+			return (mask & 6) === 6 ? 2 : mask ? 1 : 0;
 		}
 		// iterate every configured LED bus: fn(n, t, sel, idx)
 		function forEachBus(fn) {
@@ -106,9 +107,13 @@
 				`Vividness (%): <input type="number" class="s" name="CCvv${s}" min="0" max="100" value="70"><br>` +
 				`Trim R/G/B (%): <input type="number" class="s" name="CCtr${s}" min="0" max="100" value="100"> <input type="number" class="s" name="CCtg${s}" min="0" max="100" value="100"> <input type="number" class="s" name="CCtb${s}" min="0" max="100" value="100">` +
 				`<div id="cc_wh${s}">` +
-				`White K (Cool/Warm): <input type="number" class="l" name="CCkc${s}" min="2500" max="8000" value="6000"> / <input type="number" class="l" name="CCkw${s}" min="2500" max="8000" value="3000"><br>` +
-				`Trim CW/WW (%): <input type="number" class="s" name="CCtc${s}" min="0" max="100" value="100"> <input type="number" class="s" name="CCtw${s}" min="0" max="100" value="100">` +
+				`White K<span class="cc2"> (Cool/Warm)</span>: <input type="number" class="l" name="CCkc${s}" min="2500" max="8000" value="6000"><span class="cc2"> / <input type="number" class="l" name="CCkw${s}" min="2500" max="8000" value="3000"></span><br>` +
+				`Trim <span class="cc2">C</span>W<span class="cc2">/WW</span> (%): <input type="number" class="s" name="CCtc${s}" min="0" max="100" value="100"><span class="cc2"> <input type="number" class="s" name="CCtw${s}" min="0" max="100" value="100"></span>` +
 				`</div></div>`;
+		}
+		function setCcW(s, n) {
+			let el = gId("cc_wh"+s);
+			if (el) { el.style.display = n ? "block" : "none"; el.classList.toggle("cc1", n === 1); }
 		}
 
 		function S() {
@@ -372,10 +377,10 @@
 
 		function UI(change=false)
 		{
-			let gRGBW = false, memu = 0;
+			let gRGBW = false, gCCW = 0, memu = 0;
 			let busMA = 0;
 			let sLC = 0, sPC = 0, sDI = 0, maxLC = 0;
-			const abl = d.Sf.ABL.checked;
+			const abl = d.Sf.ABL.checked, gAW = d.Sf.AW.value != 255, gCC = d.Sf.CC.checked;
 			let setPinConfig = (n,t) => {
 				let p0d = "GPIO:";
 				let p1d = "";
@@ -445,7 +450,8 @@
 					d.Sf["MA"+n].min = (!isDig(t)) ? 0 : 250;               // set minimum value for PSU mA
 				}
 				gId("rf"+n).onclick = mustR(t) ? (()=>{return false}) : (()=>{});           // prevent change change of "Refresh" checkmark when mandatory
-				gRGBW |= busHasWhite(n,t);                                                  // RGBW checkbox
+				let wCh = busWhiteCh(n,t);
+				gRGBW |= !!wCh;                                                             // RGBW checkbox
 				gId("co"+n).style.display = (isVir(t) || isAna(t) || isHub75(t) || isCst(n)) ? "none":"inline";       // hide color order for PWM / customized bus
 				gId("dig"+n+"w").style.display = (isDig(t) && hasW(t) && !isCst(n)) ? "inline":"none";   // show swap channels dropdown (not for customized bus)
 				gId("dig"+n+"w").querySelector("[data-opt=CCT]").disabled = !hasCCT(t);     // disable WW/CW swapping
@@ -470,23 +476,24 @@
 				gId("dig"+n+"r").style.display = (isVir(t)) ? "none":"inline";              // hide reversed for virtual
 				gId("dig"+n+"s").style.display = (isVir(t) || isAna(t) || isHub75(t)) ? "none":"inline";  // hide skip 1st for virtual & analog
 				gId("dig"+n+"f").style.display = (isDig(t) || (isPWM(t) && maxL>2048)) ? "inline":"none"; // hide refresh (PWM hijacks reffresh for dithering on ESP32)
-				gId("dig"+n+"a").style.display = busHasWhite(n,t) ? "inline":"none";        // auto calculate white
+				gId("dig"+n+"a").style.display = (wCh && !gAW) ? "inline":"none";           // auto calculate white
 				gId("dig"+n+"l").style.display = (isD2P(t) || isPWM(t)) ? "inline":"none";  // bus clock speed / PWM speed (relative) (not On/Off)
 				gId("rev"+n).innerHTML = isAna(t) ? "Inverted output":"Reversed";           // change reverse text for analog else (rotated 180°)
 				//gId("psd"+n).innerHTML = isAna(t) ? "Index:":"Start:";                      // change analog start description
 				gId("net"+n+"h").style.display = isNet(t) && !is8266() ? "block" : "none";  // show host field for network types except on ESP8266
 				if (!isNet(t) || is8266()) d.Sf["HS"+n].value = "";                         // cleart host field if not network type or ESP8266
-				let gCC = d.Sf.CC && d.Sf.CC.checked;
-				let ccCap = hasRGB(t) && (isDig(t) || isPWM(t)) && !gCC;
+				let ccRgb = hasRGB(t) && (isDig(t) || isPWM(t));
+				let ccW = ccRgb && (gAW ? d.Sf.AW.value : d.Sf["AW"+n].value) == 2 ? wCh : 0; // Accurate auto-white mode only
+				if (ccW > gCCW) gCCW = ccW;
 				if (gId("cctoggle"+n)) {
-					gId("cctoggle"+n).style.display = (d.Sf.AS.checked && ccCap) ? "inline" : "none";
-					let ccEn = ccCap && d.Sf["CC"+n] && d.Sf["CC"+n].checked;
-					if (gId("cc_w"+n)) gId("cc_w"+n).style.display = (d.Sf.AS.checked && ccEn) ? "block" : "none";
-					if (gId("cc_wh"+n)) gId("cc_wh"+n).style.display = busHasWhite(n,t) ? "block" : "none";
+					let ccCap = ccRgb && !gCC;
+					gId("cctoggle"+n).style.display = ccCap ? "inline" : "none";
+					gId("cc_w"+n).style.display = (ccCap && d.Sf["CC"+n].checked) ? "block" : "none";
+					setCcW(n, ccW);
 				}
 			});
-			if (gId("cc_w")) gId("cc_w").style.display = (d.Sf.CC && d.Sf.CC.checked) ? "block" : "none";
-			if (gId("cc_wh")) gId("cc_wh").style.display = gRGBW ? "block" : "none";
+			gId("cc_w").style.display = gCC ? "block" : "none";
+			setCcW("", gCCW);
 			// display global white channel overrides
 			gId("wc").style.display = (gRGBW) ? 'inline':'none';
 			if (!gRGBW) {
@@ -736,7 +743,8 @@ LED Timing: <select name="SF${s}">
 <div id="dig${s}r" style="display:inline"><br><span id="rev${s}">Reversed</span>: <input type="checkbox" name="CV${s}"></div>
 <div id="dig${s}s" style="display:inline"><br>Skip first LEDs: <input type="number" name="SL${s}" min="0" max="255" value="0" oninput="UI()"></div>
 <div id="dig${s}f" style="display:inline"><br><span id="off${s}">Off Refresh</span>: <input id="rf${s}" type="checkbox" name="RF${s}"></div>
-<div id="dig${s}a" style="display:inline"><br>Auto-calculate W channel from RGB:<br><select name="AW${s}"><option value=0>None</option><option value=1>Brighter</option><option value=2>Accurate</option><option value=3>Dual</option><option value=4>Max</option></select>&nbsp;</div>
+<div id="dig${s}a" style="display:inline"><br>Auto-calculate W channel from RGB:<br><select name="AW${s}" onchange="UI()"><option value=0>None</option><option value=1>Brighter</option><option value=2>Accurate</option><option value=3>Dual</option><option value=4>Max</option></select>&nbsp;</div>
+<div id="cctoggle${s}" style="display:none"><br>Color Correction: <input type="checkbox" name="CC${s}" onchange="UI()">${ccFields(s)}</div>
 <div id="custtoggle${s}" style="display:none"><br>Customize bus: <input type="checkbox" name="CBen${s}" onchange="if(this.checked) presetCustomDefaults('${s}', parseInt(d.Sf['LT${s}'].value)); UI();"></div>
 <div id="custbus${s}" style="display:none">
 <br>Custom Bus: channels: <select name="CBch${s}" onchange="UI()">${cbChOpts}</select>
@@ -758,7 +766,6 @@ LED Timing: <select name="SF${s}">
 ${cbRows}
 </table>
 </div>
-<div id="cctoggle${s}" style="display:none"><br>Color Correction: <input type="checkbox" name="CC${s}" onchange="UI()">${ccFields(s)}</div>
 </div>`;
 				f.insertAdjacentHTML("beforeend", cn);
 				// fill led types (credit @netmindz)
@@ -1341,7 +1348,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 		White Balance correction: <input type="checkbox" name="CCT"><br>
 		<div id="wc">
 			Global override for Auto-calculate white:
-			<select name="AW">
+			<select name="AW" onchange="UI()">
 				<option value=255>Disabled</option>
 				<option value=0>None</option>
 				<option value=1>Brighter</option>
@@ -1351,7 +1358,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 			</select>
 			<br>
 			Calculate CCT from RGB: <input type="checkbox" name="CR"><br>
-			CCT IC used (Athom 15W): <input type="checkbox" name="IC"><br>
+			CCT IC used (Athom 15W): <input type="checkbox" name="IC" onchange="UI()"><br>
 			CCT blending (±100%): <input type="number" class="s" min="-100" max="100" name="CB" onchange="UI()" required> %<br>
 			<small>Positive: additive blend, Negative: exclusive blend<br></small>
 			<i class="warn"><b>⚠</b> Set to 0 when using 2-wire (reverse polarity) CCT strips</i><br><br>
