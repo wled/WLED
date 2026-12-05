@@ -726,8 +726,6 @@ WLED_GLOBAL bool realtimeRespectLedMaps _INIT(true);                     // Resp
 
 WLED_GLOBAL unsigned long lastInterfaceUpdate _INIT(0);
 WLED_GLOBAL byte interfaceUpdateCallMode _INIT(CALL_MODE_INIT);
-WLED_GLOBAL unsigned long estimateSettleStart _INIT(0); // last state change or transition end
-WLED_GLOBAL bool estimateSettleReport _INIT(false);       // one settled report still owed
 
 // alexa udp
 WLED_GLOBAL String escapedMac;
