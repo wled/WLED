@@ -451,7 +451,8 @@ void exitRealtime() {
   } else {
     strip.show(); // possible fix for #3589
   }
-  updateInterfaces(CALL_MODE_WS_SEND);
+  if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // notify clients that realtime ended after the next render
+  armEstimateSettle(); // report the settled estimate after realtime ends
 }
 
 
