@@ -435,7 +435,7 @@ namespace BusManager {
   extern std::vector<std::unique_ptr<Bus>> busses;
   //extern std::vector<Bus*> busses;
   extern uint16_t _gMilliAmpsUsed;
-  extern uint16_t _gMilliAmpsAvg;      // moving average of _gMilliAmpsUsed, for reporting only
+  extern uint32_t _gMilliAmpsAvg;      // moving average of _gMilliAmpsUsed in 8-bit fixed point, for reporting only
   extern bool     _gMilliAmpsAvgValid; // false at boot and after every state or transition boundary
   extern uint16_t _gMilliAmpsMax;
   extern bool     _useABL;
