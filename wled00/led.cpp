@@ -221,16 +221,12 @@ void updateInterfaces(uint8_t callMode) {
   }
   if (!pending) return;
   if (settleReport && anyTransitionRunning()) return; // a transition started before the send; wait for it to stop
-  if (estimateReportAfterShow && strip.getLastShow() == lastEstimateShow) return; // wait for the first frame after a boundary
   if (millis() - lastInterfaceUpdate < INTERFACE_UPDATE_COOLDOWN) return;
 
   interfaceUpdateCallMode = CALL_MODE_INIT; // consume before the slow send; a newer change may re-arm
-  bool sent = sendDataWs();
+  sendDataWs();
   lastInterfaceUpdate = millis();
-  if (sent) {
-    estimateReportAfterShow = false;
-    if (settleReport && !interfaceUpdateCallMode) estimateSettleReport = false; // only if no newer state armed
-  } else if (!settleReport && !interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // failed settle stays armed for a later retry
+  if (settleReport) estimateSettleReport = false;
 
   if (callMode == CALL_MODE_WS_SEND) return;
 
@@ -261,9 +257,7 @@ void handleTransitions() {
       jsonTransitionOnce = false;
       applyFinalBri();
       BusManager::resetEstimateAvg(); // transition boundary: report the settled estimate exactly
-      lastEstimateShow = strip.getLastShow(); estimateReportAfterShow = true; // do not report the old frame
       armEstimateSettle(); // one settled report after the transition stops
-      if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // publish the settled estimate after the final frame renders
       return;
     }
     // fade global brightness from briOld16 to bri, skip if powering off using spatial transition (avoid fading in parallel)
