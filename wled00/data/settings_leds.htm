@@ -240,6 +240,13 @@
 				if (!isBCok(n, usage)) invalidBus = true;
 			});
 			if (invalidBus) { alert("Invalid Bus-config"); e.stopPropagation(); return false; }
+			for (let el of d.Sf.querySelectorAll('[id^="cc_wh"]:not(.cc1)')) {
+				if (el.offsetParent === null) continue;
+				if (parseInt(el.querySelector('[name^="CCkc"]').value) <= parseInt(el.querySelector('[name^="CCkw"]').value)) {
+					alert("Color Correction: Cool white K must be higher than Warm white K.");
+					e.stopPropagation(); return false;
+				}
+			}
 			// validate HUB75 panel config
 			forEachBus((n, t, s, i)=>{
 				if (isHub75(t)) {
@@ -1343,7 +1350,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 		Use Gamma correction for color: <input type="checkbox" name="GC"> (strongly recommended)<br>
 		Use Gamma correction for brightness: <input type="checkbox" name="GB"> (not recommended)<br>
 		Use Gamma value: <input name="GV" type="number" class="m" placeholder="2.2" min="0.1" max="3" step="0.1" required><br><br>
-		Enable Color Correction: <input type="checkbox" name="CC" onchange="UI()"><br>
+		Global Color Correction: <input type="checkbox" name="CC" onchange="UI()"><br>
 		<div id="cc_g"></div><br>
 		White Balance correction: <input type="checkbox" name="CCT"><br>
 		<div id="wc">
