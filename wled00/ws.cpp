@@ -15,6 +15,7 @@ constexpr uint8_t BINARY_PROTOCOL_ARTNET  = P_ARTNET; // = 1, untested!
 constexpr uint8_t BINARY_PROTOCOL_DDP     = P_DDP; // = 2
 
 static uint16_t wsLiveClientId = 0;
+static bool wsLiveFullRes = false; // peek client requested 2D frames without downsampling
 static unsigned long wsLastLiveTime = 0;
 //static uint8_t* wsFrameBuffer = nullptr;
 
@@ -61,6 +62,7 @@ void wsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventTyp
           verboseResponse = true;
         } else if (root.containsKey("lv")) {
           wsLiveClientId = root["lv"] ? client->id() : 0;
+          wsLiveFullRes = root["lvf"] | false; // optional, off unless requested together with "lv"
         } else {
           verboseResponse = deserializeState(root);
         }
@@ -201,17 +203,19 @@ static bool sendLiveLedsWs(uint32_t wsClient)
     // ignore anything behid matrix (i.e. extra strip)
     used = Segment::maxWidth*Segment::maxHeight; // always the size of matrix (more or less than strip.getLengthTotal())
     n = 1;
-    if (used > MAX_LIVE_LEDS_WS) n = 2;
-    if (used > MAX_LIVE_LEDS_WS*4) n = 4;
+    if (!wsLiveFullRes) {
+      if (used > MAX_LIVE_LEDS_WS) n = 2;
+      if (used > MAX_LIVE_LEDS_WS*4) n = 4;
+    }
     pos = 4;
   }
 #endif
   size_t bufSize = pos + (used/n)*3;
 
   AsyncWebSocketBuffer wsBuf(bufSize);
-  if (!wsBuf) return false; //out of memory
+  if (!wsBuf) { wsLiveFullRes = false; return false; } //out of memory, retry with downsampling
   uint8_t* buffer = reinterpret_cast<uint8_t*>(wsBuf.data());
-  if (!buffer) return false; //out of memory
+  if (!buffer) { wsLiveFullRes = false; return false; } //out of memory, retry with downsampling
   buffer[0] = 'L';
   buffer[1] = 1; //version
 
