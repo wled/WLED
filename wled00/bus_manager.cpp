@@ -380,9 +380,18 @@ uint32_t BusDigital::applyColorCal8(uint32_t c, CctPixel &cct) {
   }
   uint32_t res = colorCalApply8(cal, c, bri, busCct, mode, cct.cw, cct.ww);
   if (hasWhite() && mode == ColorCalMode::RGB) {
-    uint32_t cw = gamma32(color_fade(c, gamma8inv(bri), false));
-    if (busCct >= 1900) cw = colorBalanceFromKelvin(busCct, cw);
-    res = (res & 0x00FFFFFFu) | (autoWhiteCalc(cw, cct, busCct) & 0xFF000000u);
+    if ((aWM == RGBW_MODE_MANUAL_ONLY || (aWM == RGBW_MODE_DUAL && W(c) > 0)) && !hasCCT()) {
+      uint8_t w = W(c);
+      if (w) {
+        uint8_t bi = gamma8inv(bri);
+        w = bi ? gamma8((uint8_t)(((uint16_t)w * (bi + 1)) >> 8)) : 0;
+        res = (res & 0x00FFFFFFu) | ((uint32_t)w << 24);
+      }
+    } else {
+      uint32_t cw = gamma32(color_fade(c, gamma8inv(bri), false));
+      if (busCct >= 1900) cw = colorBalanceFromKelvin(busCct, cw);
+      res = (res & 0x00FFFFFFu) | (autoWhiteCalc(cw, cct, busCct) & 0xFF000000u);
+    }
   }
   return res;
 }
@@ -1944,10 +1953,10 @@ void Bus::updateColorCal() {
   if (!colorCalInit(*_cal, cfg, isPWM() || is16bit())) { delete _cal; _cal = nullptr; }
 }
 
-void Bus::setGlobalColorCal(bool en, const ColorCalConfig& cfg) {
+void Bus::setGlobalColorCal(bool en, const ColorCalConfig& cfg, bool updateBusses) {
   _gColorCalEn = en;
   _gColorCalCfg = cfg;
-  BusManager::updateColorCal();
+  if (updateBusses) BusManager::updateColorCal();
 }
 
 void BusManager::updateColorCal() {

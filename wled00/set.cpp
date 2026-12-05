@@ -474,7 +474,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     {
       ColorCalConfig gCfg;
       bool gEn = readColorCalForm(request, gCfg, "");
-      Bus::setGlobalColorCal(gEn, gCfg);
+      Bus::setGlobalColorCal(gEn, gCfg, !busesChanged);
     }
 
     t = request->arg(F("TD")).toInt();

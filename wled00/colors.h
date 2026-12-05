@@ -302,6 +302,8 @@ struct ColorCalState {
   uint32_t channelGain[5];                  // per-channel gain (R, G, B, CW, WW) in [0..65536]
   const ColorCalConfig* config = nullptr;   // active config (bus or global)
   uint32_t kelvinScale = 0;                 // Q16: 255 / (kCool - kWarm), 0 if range invalid
+  uint16_t lastTintKelvin = 0;
+  int16_t  lastTintCct = -2;
   uint8_t  lastBri = 255;
   uint8_t  lastCct = 255;
   bool     gainsValid = false;

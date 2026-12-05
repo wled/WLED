@@ -959,6 +959,10 @@ Swap: <select id="xw${s}" name="XW${s}">
 				try { c = JSON.parse(e.target.result); }
 				catch (err) { alert("Invalid configuration JSON: " + err.message); return; }
 				if (c.hw) {
+					const loadCC = (cc, s) => {
+						d.Sf["CC"+s].checked = !!(cc && cc.en);
+						if (cc) ["kc","kw","gr","gg","gb","tr","tg","tb","tc","tw","vv"].forEach(k => { if (cc[k] !== undefined) d.Sf["CC"+k+s].value = cc[k]; });
+					};
 					if (c.hw.led && Array.isArray(c.hw.led.ins)) {
 						if (c.hw.led.ins.length > 36) { alert("Configuration has more than 36 LED outputs."); return; }
 						// remove all existing outputs
@@ -994,6 +998,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 									d.getElementsByName("CBi"+id+n)[0].checked = ((v.cinv || 0) >>> j) & 1;
 								}
 							}
+							if (v.cc) loadCC(v.cc, n);
 						});
 						d.getElementsByName("MA")[0].value    = l.maxpwr;
 						d.getElementsByName("ABL")[0].checked = l.maxpwr > 0;
@@ -1028,6 +1033,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 					let li = c.light;
 					if (li) {
 						d.getElementsByName("MS")[0].checked = li.aseg;
+						loadCC(li.cc, "");
 					}
 					UI();
 				}

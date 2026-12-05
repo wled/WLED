@@ -924,9 +924,10 @@ bool colorCalInit(ColorCalState &state, const ColorCalConfig &config, bool use16
   const uint32_t viv = config.vividness > 100 ? 100 : config.vividness;
   state.vividnessQ12 = (uint16_t)((viv * 4096u + 50u) / 100u);
   state.config       = &config;
-  state.kelvinScale  = (config.kCool > config.kWarm) ? (255u << 16) / (config.kCool - config.kWarm) : 0;
-  state.gainsValid   = false;
-  state.mixValid     = false;
+  state.kelvinScale    = (config.kCool > config.kWarm) ? (255u << 16) / (config.kCool - config.kWarm) : 0;
+  state.lastTintCct    = -2;
+  state.gainsValid     = false;
+  state.mixValid       = false;
   return true;
 }
 
@@ -966,12 +967,15 @@ static void updateWhiteMix(ColorCalState &state, int16_t cctValue, uint32_t colo
 }
 
 // Tint RGB toward the active CCT so RGBCCT calibration reproduces the requested color temperature.
-static inline uint32_t applyCctTint(const ColorCalState &state, int16_t cctValue, uint32_t color) {
+static inline uint32_t applyCctTint(ColorCalState &state, int16_t cctValue, uint32_t color) {
   if (cctValue >= 1900) return colorBalanceFromKelvin((uint16_t)cctValue, color);
   if (cctValue >= 0 && cctValue <= 255) {
-    const uint16_t kW = state.config->kWarm, kC = state.config->kCool;
-    const uint16_t k = (kC > kW) ? (uint16_t)(kW + (((uint32_t)cctValue * (kC - kW) * 257u + 32768u) >> 16)) : kW;
-    return colorBalanceFromKelvin(k, color);
+    if (state.lastTintCct != cctValue) {
+      const uint16_t kW = state.config->kWarm, kC = state.config->kCool;
+      state.lastTintKelvin = (kC > kW) ? (uint16_t)(kW + (((uint32_t)cctValue * (kC - kW) * 257u + 32768u) >> 16)) : kW;
+      state.lastTintCct = cctValue;
+    }
+    return colorBalanceFromKelvin(state.lastTintKelvin, color);
   }
   return color;
 }
@@ -1051,7 +1055,7 @@ static inline uint32_t rgbLuminance(const int32_t drive[3]) {
 static inline uint8_t  scaleChannel8(uint32_t v16, uint32_t gain)  { return (uint8_t)((v16 * gain) >> 24); }
 static inline uint16_t scaleChannel16(uint32_t v16, uint32_t gain) { return (uint16_t)((v16 * gain) >> 16); }
 
-[[gnu::noinline]] static void computeCalibratedChannels(const ColorCalState &state, ColorCalMode mode, uint8_t r, uint8_t g, uint8_t b, uint16_t out[5]) {
+static void computeCalibratedChannels(const ColorCalState &state, ColorCalMode mode, uint8_t r, uint8_t g, uint8_t b, uint16_t out[5]) {
   if (!(r | g | b)) { out[0] = out[1] = out[2] = out[3] = out[4] = 0; return; }
   int32_t drive[3], rem[3];
   const uint32_t maxIn = rgbToDrive(state, r, g, b, drive);
@@ -1082,7 +1086,7 @@ static inline uint16_t scaleChannel16(uint32_t v16, uint32_t gain) { return (uin
       n = 5;
     }
   }
-  if (!state.vividnessQ12) {
+  if (!state.vividnessQ12 || (!cap && peak == maxIn)) {
     for (unsigned i = 0; i < n; i++) out[i] = (uint16_t)ch[i];
   } else if (peak) {
     const uint32_t k = computeVividScale(maxIn, luma, peak, cap, state.vividnessQ12);
@@ -1092,7 +1096,7 @@ static inline uint16_t scaleChannel16(uint32_t v16, uint32_t gain) { return (uin
   }
 }
 
-uint32_t colorCalApply8(ColorCalState &state, uint32_t color, uint8_t bri, int16_t cctValue, ColorCalMode mode, uint8_t &outCW, uint8_t &outWW) {
+WLED_O2_ATTR uint32_t colorCalApply8(ColorCalState &state, uint32_t color, uint8_t bri, int16_t cctValue, ColorCalMode mode, uint8_t &outCW, uint8_t &outWW) {
   if (!state.gainsValid || state.lastBri != bri) prepareChannelGains(state, bri);
   const uint32_t *gain = state.channelGain;
   const uint32_t cRgb = (mode == ColorCalMode::RGBCCT) ? applyCctTint(state, cctValue, color)

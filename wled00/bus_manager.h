@@ -203,7 +203,7 @@ class Bus {
     inline const ColorCalConfig& getColorCalConfig() const    { return _colorCalCfg; }
     void                         setColorCal(bool en, const ColorCalConfig& cfg);
     void                         updateColorCal();
-    static void                  setGlobalColorCal(bool en, const ColorCalConfig& cfg);
+    static void                  setGlobalColorCal(bool en, const ColorCalConfig& cfg, bool updateBusses = true);
     static inline bool           isGlobalColorCalEnabled()    { return _gColorCalEn; }
     static inline const ColorCalConfig& getGlobalColorCalConfig() { return _gColorCalCfg; }
     static inline void           setColorCalBypass(bool bypass) { _colorCalBypass = bypass; }

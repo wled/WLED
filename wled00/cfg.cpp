@@ -602,7 +602,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   bool ccEn = light_cc["en"] | false;
   ColorCalConfig ccCfg;
   readColorCalFromJson(light_cc, ccCfg);
-  Bus::setGlobalColorCal(ccEn, ccCfg);
+  Bus::setGlobalColorCal(ccEn, ccCfg, !doInitBusses);
 
   JsonObject light_tr = light["tr"];
   int tdd = light_tr["dur"] | -1;
