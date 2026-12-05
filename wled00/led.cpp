@@ -215,7 +215,7 @@ void updateInterfaces(uint8_t callMode) {
   bool sent = sendDataWs();
   lastInterfaceUpdate = millis();
   if (sent) lastReportedEstimate = BusManager::currentMilliamps(); // store the value actually serialized
-  else if (!interfaceUpdateCallMode) interfaceUpdateCallMode = pending; // retry unless a newer change armed
+  else if (!interfaceUpdateCallMode) interfaceUpdateCallMode = CALL_MODE_WS_SEND; // retry websocket only unless a newer change armed
 
   if (callMode == CALL_MODE_WS_SEND) return;
 
