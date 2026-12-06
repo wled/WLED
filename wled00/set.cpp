@@ -101,11 +101,12 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     }
 
     strlcpy(cmDNS, request->arg(F("CM")).c_str(), 33);
+    trimString(cmDNS); // remove leading/trailing spaces (fixes #5999)
 
     apBehavior = request->arg(F("AB")).toInt();
     char oldSSID[33]; strcpy(oldSSID, apSSID);
     strlcpy(apSSID, request->arg(F("AS")).c_str(), 33);
-    if (!strcmp(oldSSID, apSSID) && apActive) forceReconnect = true;
+    if ((strcmp(oldSSID, apSSID) != 0) && apActive) forceReconnect = true; // AP SSID changed
     apHide = request->hasArg(F("AH"));
     int passlen = request->arg(F("AP")).length();
     if (passlen == 0 || (passlen > 7 && !isAsterisksOnly(request->arg(F("AP")).c_str(), 65))) {
@@ -321,6 +322,11 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         buttons[i].pin  = hw_btn_pin;
         buttons[i].type = request->arg(be).toInt();
       }
+      #ifdef ESP8266
+      if (buttons[i].type == BTN_TYPE_ANALOG || buttons[i].type == BTN_TYPE_ANALOG_INVERTED) {
+        buttons[i].pin = -1; // ESP8266 has A0 as its only dedicated analog pin, handled without PinManager
+      } else
+      #endif
       if (buttons[i].pin >= 0 && PinManager::allocatePin(buttons[i].pin, false, PinOwner::Button)) {
         #ifdef ARDUINO_ARCH_ESP32
         // ESP32 only: check that button pin is a valid gpio
@@ -485,6 +491,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     #ifndef WLED_DISABLE_ALEXA
     alexaEnabled = request->hasArg(F("AL"));
     strlcpy(alexaInvocationName, request->arg(F("AI")).c_str(), 33);
+    trimString(alexaInvocationName);
     t = request->arg(F("AP")).toInt();
     if (t >= 0 && t <= 9) alexaNumPresets = t;
     #endif
@@ -632,19 +639,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       doReboot = true; // may reboot immediately on dual-core system (race condition) which is desireable in this case
     }
 
-    if (request->hasArg(F("PIN"))) {
-      const char *pin = request->arg(F("PIN")).c_str();
-      unsigned pinLen = strlen(pin);
-      if (pinLen == 4 || pinLen == 0) {
-        unsigned numZeros = 0;
-        for (unsigned i = 0; i < pinLen; i++) numZeros += (pin[i] == '0');
-        if (numZeros < pinLen || pinLen == 0) { // ignore 0000 input (placeholder)
-          strlcpy(settingsPIN, pin, 5);
-        }
-        settingsPIN[4] = 0;
-      }
-    }
-
+    // Check OTA password validation FIRST before processing any other changes
     bool pwdCorrect = !otaLock; //always allow access if ota not locked
     if (request->hasArg(F("OP")))
     {
@@ -656,6 +651,35 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       if (!otaLock && request->arg(F("OP")).length() > 0)
       {
         strlcpy(otaPass,request->arg(F("OP")).c_str(), 33); // set new OTA password
+      }
+    }
+
+    // Check if any OTA-related settings are being changed
+    bool otaSettingsChanged = (request->hasArg(F("NO")) != otaLock) ||
+                               (request->hasArg(F("OW")) != wifiLock) ||
+                               #ifndef WLED_DISABLE_OTA
+                               (request->hasArg(F("AO")) != aOtaEnabled) ||
+                               #endif
+                               (request->hasArg(F("SU")) != otaSameSubnet);
+
+    // If OTA is locked and password is incorrect AND user tried to change OTA settings, return error immediately
+    // This must be checked BEFORE any other operations to avoid partial saves
+    if (otaLock && !pwdCorrect && otaSettingsChanged) {
+      serveMessage(request, 401, F("Error"), F("Password incorrect"), 254);
+      return;
+    }
+
+    // Now process other settings changes
+    if (request->hasArg(F("PIN"))) {
+      const char *pin = request->arg(F("PIN")).c_str();
+      unsigned pinLen = strlen(pin);
+      if (pinLen == 4 || pinLen == 0) {
+        unsigned numZeros = 0;
+        for (unsigned i = 0; i < pinLen; i++) numZeros += (pin[i] == '0');
+        if (numZeros < pinLen || pinLen == 0) { // ignore 0000 input (placeholder)
+          strlcpy(settingsPIN, pin, 5);
+        }
+        settingsPIN[4] = 0;
       }
     }
 

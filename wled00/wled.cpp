@@ -604,13 +604,16 @@ void WLED::beginStrip()
   strip.finalizeInit(); // busses created during deserializeConfig() if config existed
   strip.makeAutoSegments();
   strip.setBrightness(0);
-  strip.setShowCallback(handleOverlayDraw);
   doInitBusses = false;
 
   // init offMode and relay
   offMode = false;   // init to on state to allow proper relay init
   handleOnOff(true); // init relay and force off
-  if (rlyPin < 0) strip.show(); // ensure LEDs are off if no relay is used
+  if (rlyPin < 0) {
+    // ensure LEDs are off if no relay is used
+    BusManager::blank();
+    BusManager::show();
+  }
 
   // Note on how bootup behaviour works:
   // if turnOnAtBoot is false: strip is set to black. It will fade in to startup brightness and orange when turned on
@@ -694,6 +697,16 @@ void WLED::initConnection()
     quickEspNow.stop();
     statusESPNow = ESP_NOW_STATE_UNINIT;
   }
+#endif
+
+ #ifdef ARDUINO_ARCH_ESP32
+  // Stop mDNS before the netif is destroyed below (WIFI_MODE_NULL). Otherwise mDNS can
+  // use a stale netif and crash (#5945). initInterfaces() restarts it after reconnecting.
+  DEBUG_PRINTLN(F("Stopping mDNS and arduinoOTA before Wi-Fi teardown."));
+  #ifdef WLED_ENABLE_AOTA
+  ArduinoOTA.end();
+  #endif
+  MDNS.end(); 
 #endif
 
   DEBUG_PRINTLN(F("WiFi disconnect."));

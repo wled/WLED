@@ -40,8 +40,10 @@ static constexpr bool validatePinsAndTypes(const unsigned* types, unsigned numTy
 //simple macro for ArduinoJSON's or syntax
 #define CJSON(a,b) a = b | a
 
-static inline void getStringFromJson(char* dest, const char* src, size_t len) {
-  if (src != nullptr) strlcpy(dest, src, len);
+static inline void getStringFromJson(char* dest, const char* src, size_t len, bool trim = false) {
+  if (src == nullptr) return;
+  strlcpy(dest, src, len);
+  if (trim) trimString(dest); // optinal: remove leading and trailing spaces
 }
 
 bool deserializeConfig(JsonObject doc, bool fromFS) {
@@ -52,10 +54,10 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   long vid = doc[F("vid")] | VERSION; // 2605010 note: "vid" can be used to detect an update from older versions but only on first call, it is written to the new VID after buses are initialized
 
   JsonObject id = doc["id"];
-  getStringFromJson(cmDNS, id[F("mdns")], 33);
+  getStringFromJson(cmDNS, id[F("mdns")], 33, true); // remove leading/trailing spaces (fixes #5999)
   getStringFromJson(serverDescription, id[F("name")], 33);
 #ifndef WLED_DISABLE_ALEXA
-  getStringFromJson(alexaInvocationName, id[F("inv")], 33);
+  getStringFromJson(alexaInvocationName, id[F("inv")], 33, true);
 #endif
   CJSON(simplifiedUI, id[F("sui")]);
 
@@ -364,7 +366,15 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     for (JsonObject btn : hw_btn_ins) {
       uint8_t type = btn["type"] | BTN_TYPE_NONE;
       int8_t  pin  = btn["pin"][0] | -1;
+      bool validPin = false;
+      #ifdef ESP8266
+      if (type == BTN_TYPE_ANALOG || type == BTN_TYPE_ANALOG_INVERTED) {
+        pin = -1; // ESP8266 only has A0, handled without PinManager
+        validPin = true;
+      } else
+      #endif
       if (pin > -1 && PinManager::allocatePin(pin, false, PinOwner::Button)) {
+        validPin = true;
         #ifdef ARDUINO_ARCH_ESP32
         // ESP32 only: check that analog button pin is a valid ADC gpio
         if ((type == BTN_TYPE_ANALOG) || (type == BTN_TYPE_ANALOG_INVERTED)) {
@@ -403,6 +413,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
             #endif
           }
         }
+      }
+      if (validPin) {
         JsonArray hw_btn_ins_0_macros = btn["macros"];
         uint8_t press       = hw_btn_ins_0_macros[0] | 0;
         uint8_t longPress   = hw_btn_ins_0_macros[1] | 0;
@@ -425,6 +437,12 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     buttons.clear(); // clear existing buttons (just in case)
     for (size_t s = 0; s < WLED_MAX_BUTTONS && s < numPins; s++) {
       type = defTypes[s < numTypes ? s : numTypes - 1]; // use last known type to set current type if types less than pins
+      #ifdef ESP8266
+      if (type == BTN_TYPE_ANALOG || type == BTN_TYPE_ANALOG_INVERTED) {
+        buttons.emplace_back(-1, type); // ESP8266 only has A0, handled without PinManager
+        continue;
+      }
+      #endif
       if (type == BTN_TYPE_NONE || defPins[s] < 0 || !PinManager::allocatePin(defPins[s], false, PinOwner::Button)) {
         if (buttons.size() == 0) buttons.emplace_back(-1, BTN_TYPE_NONE); // add disabled button to vector (so we have at least one button defined)
         continue; // pin not available or invalid, skip configuring this GPIO
