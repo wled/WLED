@@ -21,6 +21,19 @@ class SendspinVisualizerClientUsermod : public Usermod {
   static constexpr unsigned GEQ_CHANNELS = 16;          // fftResult size audio reactive effects expect (AudioReactive NUM_GEQ_CHANNELS)
   static constexpr uint32_t DATA_TIMEOUT_MS = 1000;     // without frames for this long, effects fall back to other audio sources
 
+  // Mapping of Sendspin levels onto the 0..255 scale of AudioReactive: a window of LEVEL_RANGE_DB that ends at
+  // LEVEL_FULL_DB (shifted by the gain setting). Sendspin levels are absolute (0 dB = RMS of a full-scale square wave)
+  // and not affected by the player volume. These defaults are estimates and not yet tuned against real streams.
+  static constexpr float LEVEL_FULL_DB = -10.0f;        // level that maps to 255 at gain 0
+  static constexpr float LEVEL_RANGE_DB = 40.0f;        // dB range mapped onto 0..255
+  static constexpr float SPECTRUM_OFFSET_DB = 12.0f;    // each of the 16 bins carries about 1/16 of the power: 10*log10(16)
+
+  // Rise fast, fall slow smoothing of fftResult and volumeSmth. Sendspin servers do not smooth (spec PR #343);
+  // the time constants approximate AudioReactive's defaults (rise 0.75, fall 0.17 per FFT cycle of about 23 ms).
+  static constexpr float ATTACK_MS = 17.0f;
+  static constexpr float DECAY_MS = 123.0f;
+  static constexpr uint32_t MIN_PEAK_HOLD_MS = 50;      // samplePeak stays set for at least max(this, frame time), like AudioReactive
+
   // Sendspin values (loudness, spectrum bins, f_peak amplitude) are 0..65535, linear in dB from -60 dB to 0 dB.
   // The data callbacks run on the library's drain thread, so they only store the latest values in atomics;
   // loop() converts them into the AudioReactive layout on the main loop.
@@ -28,8 +41,9 @@ class SendspinVisualizerClientUsermod : public Usermod {
     std::atomic<uint16_t> loudness{0};
     std::atomic<uint16_t> peakFrequency{0};             // Hz, 0 = no peak detected
     std::atomic<uint16_t> peakAmplitude{0};
-    std::atomic<uint8_t>  bins[GEQ_CHANNELS]{};         // spectrum resampled to GEQ_CHANNELS, 0..255
+    std::atomic<uint16_t> bins[GEQ_CHANNELS]{};
     std::atomic<bool>     peak{false};                  // beat or onset since loop() last took it
+    std::atomic<uint8_t>  minPeakStrength{1};           // onsets weaker than this are ignored (setting, written by the main loop)
     std::atomic<uint32_t> lastFrame{0};                 // millis() of the latest data callback
     bool streaming = false;                             // main loop only (stream callbacks run in client->loop())
 
@@ -44,24 +58,19 @@ class SendspinVisualizerClientUsermod : public Usermod {
       lastFrame.store(millis(), std::memory_order_relaxed);
     }
 
-    // bins is only valid during the call. The stream is requested with GEQ_CHANNELS bins, but the server decides;
-    // any other count is resampled by taking the maximum of the bins that fall into each channel.
+    // in is only valid during the call. The server streams the bin count the client requested (GEQ_CHANNELS).
     void on_spectrum_bins(int64_t, std::span<const uint16_t> in, const VisualizerSpectrumConfig&) override {
-      const size_t n = in.size();
-      if (n == 0) return;
-      for (unsigned c = 0; c < GEQ_CHANNELS; c++) {
-        size_t first = c * n / GEQ_CHANNELS;
-        size_t last = std::max(first + 1, (c + 1) * n / GEQ_CHANNELS);
-        uint16_t v = 0;
-        for (size_t i = first; i < last; i++) v = std::max(v, in[i]);
-        bins[c].store(v >> 8, std::memory_order_relaxed);
-      }
+      if (in.size() != GEQ_CHANNELS) return;
+      for (unsigned c = 0; c < GEQ_CHANNELS; c++) bins[c].store(in[c], std::memory_order_relaxed);
       lastFrame.store(millis(), std::memory_order_relaxed);
     }
 
-    // Musical beats and energy onsets both map to the AudioReactive samplePeak flag
+    // Musical beats and energy onsets both map to the AudioReactive samplePeak flag.
+    // Onset strength is 1 at about 2 dB rise over the preceding ~300 ms, 255 at about 9 dB.
     void on_beat(int64_t, bool) override { peak.store(true, std::memory_order_relaxed); }
-    void on_peak(int64_t, uint8_t) override { peak.store(true, std::memory_order_relaxed); }
+    void on_peak(int64_t, uint8_t strength) override {
+      if (strength >= minPeakStrength.load(std::memory_order_relaxed)) peak.store(true, std::memory_order_relaxed);
+    }
 
     // Stream callbacks run on the main loop
     void on_visualizer_stream_started(const VisualizerStream&) override { reset(); streaming = true; }
@@ -152,6 +161,8 @@ class SendspinVisualizerClientUsermod : public Usermod {
     // Settings
     bool allowUnpaired = true;         // let servers without a pairing record stream (no pairing step needed)
     bool overrideAudioReactive = true; // while streaming, effects use Sendspin data even if AudioReactive provides data
+    int  gainDb = 0;                   // added to all levels before mapping them to 0..255 (-30..30)
+    int  minPeakStrength = 1;          // onset strength (1..255) needed to set samplePeak; beats always set it
 
     uint16_t serverPort = 0;   // port of the client's WebSocket server, advertised via mDNS
 
@@ -167,9 +178,14 @@ class SendspinVisualizerClientUsermod : public Usermod {
     uint32_t timeOfPeak = 0;
     um_data_t umData;
 
+    float    fftSmooth[GEQ_CHANNELS] = {0}; // smoothed fftResult, kept as float so slow decay does not stall on rounding
+    uint32_t lastFrameSeen = 0;             // listener lastFrame of the latest frame converted
+
     static const char _name[];
     static const char _allowUnpaired[];
     static const char _overrideAudioReactive[];
+    static const char _gainDb[];
+    static const char _minPeakStrength[];
 
     // True while a visualizer stream is running and delivering frames
     bool hasAudioData() const {
@@ -190,23 +206,45 @@ class SendspinVisualizerClientUsermod : public Usermod {
       umData.u_data[7] = &binNum;        umData.u_type[7] = UMT_BYTE;
     }
 
-    // Converts the listener's latest values into the AudioReactive scales (main loop)
+    // Maps a Sendspin level (0..65535 = -60..0 dB) plus offsetDb and the gain setting onto 0..255.
+    // 0 (silence, -60 dB or below) stays 0 whatever the gain.
+    float toLevel(uint16_t value, float offsetDb = 0.0f) const {
+      if (value == 0) return 0.0f;
+      const float db = value * (60.0f / 65535.0f) - 60.0f + offsetDb + gainDb;
+      return constrain((db - (LEVEL_FULL_DB - LEVEL_RANGE_DB)) * (255.0f / LEVEL_RANGE_DB), 0.0f, 255.0f);
+    }
+
+    // Converts the listener's latest values into the AudioReactive scales (main loop). Levels and smoothing are
+    // updated once per received frame; the peak flag is checked on every call.
     void updateAudioData() {
-      const uint16_t loudness = visListener.loudness.load(std::memory_order_relaxed);
-      volumeSmth = loudness / 256.0f;
-      volumeRaw = loudness >> 8;
-      for (unsigned c = 0; c < GEQ_CHANNELS; c++) fftResult[c] = visListener.bins[c].load(std::memory_order_relaxed);
-
-      const uint16_t freq = visListener.peakFrequency.load(std::memory_order_relaxed);
-      const uint16_t amplitude = visListener.peakAmplitude.load(std::memory_order_relaxed);
-      FFT_MajorPeak = constrain(freq, 1, 11025);
-      my_magnitude = amplitude / 16.0f; // 0..4096; effects divide by 4 or 16 and clamp to 0..255
-
       const uint32_t now = millis();
+      const uint32_t frame = visListener.lastFrame.load(std::memory_order_relaxed);
+      if (frame != lastFrameSeen) {
+        // time-based exponential smoothing, independent of the frame rate the server streams at
+        const float dt = std::min<uint32_t>(frame - lastFrameSeen, DATA_TIMEOUT_MS);
+        const float attack = 1.0f - expf(-dt / ATTACK_MS);
+        const float decay = 1.0f - expf(-dt / DECAY_MS);
+        lastFrameSeen = frame;
+
+        const float volume = toLevel(visListener.loudness.load(std::memory_order_relaxed));
+        volumeRaw = (int16_t)volume;
+        volumeSmth += (volume - volumeSmth) * (volume > volumeSmth ? attack : decay);
+
+        for (unsigned c = 0; c < GEQ_CHANNELS; c++) {
+          const float level = toLevel(visListener.bins[c].load(std::memory_order_relaxed), SPECTRUM_OFFSET_DB);
+          fftSmooth[c] += (level - fftSmooth[c]) * (level > fftSmooth[c] ? attack : decay);
+          fftResult[c] = (uint8_t)fftSmooth[c];
+        }
+
+        const uint16_t freq = visListener.peakFrequency.load(std::memory_order_relaxed);
+        FFT_MajorPeak = constrain(freq, 1, 11025);
+        my_magnitude = toLevel(visListener.peakAmplitude.load(std::memory_order_relaxed)) * 16.0f; // 0..4080; effects divide by 4 or 16
+      }
+
       if (visListener.peak.exchange(false, std::memory_order_relaxed)) {
         samplePeak = 1;
         timeOfPeak = now;
-      } else if (samplePeak && now - timeOfPeak > strip.getFrameTime()) {
+      } else if (samplePeak && now - timeOfPeak > std::max<uint32_t>(MIN_PEAK_HOLD_MS, strip.getFrameTime())) {
         samplePeak = 0;
       }
     }
@@ -250,8 +288,12 @@ class SendspinVisualizerClientUsermod : public Usermod {
     };
     // AI: end
 
-    auto& visualizer = client->add_visualizer({.support = vis_support, .stream = vis_stream});
+    // AI: below section was generated by an AI
+    // Frame timestamps mark when the audio plays. Deliver frames one LED frame early, so the effect frame that uses
+    // them is shown about when the audio is heard.
+    auto& visualizer = client->add_visualizer({.support = vis_support, .stream = vis_stream, .display_offset_ms = strip.getFrameTime()});
     visualizer.set_listener(&visListener);
+    // AI: end
 
     // AI: below section was generated by an AI
     // Every listener and provider must be set before start(). Without persistence the client identity
@@ -305,6 +347,8 @@ class SendspinVisualizerClientUsermod : public Usermod {
     JsonObject top = root.createNestedObject(FPSTR(_name));
     top[FPSTR(_allowUnpaired)] = allowUnpaired;
     top[FPSTR(_overrideAudioReactive)] = overrideAudioReactive;
+    top[FPSTR(_gainDb)] = gainDb;
+    top[FPSTR(_minPeakStrength)] = minPeakStrength;
   }
 
   bool readFromConfig(JsonObject& root) override {
@@ -312,6 +356,11 @@ class SendspinVisualizerClientUsermod : public Usermod {
     bool configComplete = !top.isNull();
     configComplete &= getJsonValue(top[FPSTR(_allowUnpaired)], allowUnpaired, true);
     configComplete &= getJsonValue(top[FPSTR(_overrideAudioReactive)], overrideAudioReactive, true);
+    configComplete &= getJsonValue(top[FPSTR(_gainDb)], gainDb, 0);
+    configComplete &= getJsonValue(top[FPSTR(_minPeakStrength)], minPeakStrength, 1);
+    gainDb = constrain(gainDb, -30, 30);
+    minPeakStrength = constrain(minPeakStrength, 1, 255);
+    visListener.minPeakStrength.store(minPeakStrength, std::memory_order_relaxed);
     // Safe at any time; turning it off closes connections that only unpaired access admitted
     if (client) client->set_unpaired_access_enabled(allowUnpaired);
     return configComplete;
@@ -322,6 +371,8 @@ class SendspinVisualizerClientUsermod : public Usermod {
 const char SendspinVisualizerClientUsermod::_name[] PROGMEM = "Sendspin Viz";
 const char SendspinVisualizerClientUsermod::_allowUnpaired[] PROGMEM = "allowUnpairedServers";
 const char SendspinVisualizerClientUsermod::_overrideAudioReactive[] PROGMEM = "overrideAudioReactive";
+const char SendspinVisualizerClientUsermod::_gainDb[] PROGMEM = "gainDb";
+const char SendspinVisualizerClientUsermod::_minPeakStrength[] PROGMEM = "minPeakStrength";
 
 static SendspinVisualizerClientUsermod sendspin_viz_client;
 REGISTER_USERMOD(sendspin_viz_client);
