@@ -20,6 +20,6 @@ Everything is done with linker `--wrap`; nothing needs to be called.
 
 ## Limitations
 
-- The table holds 8 netifs. Any beyond that keep upstream behaviour.
+- The table holds 8 netifs (Wi-Fi ones included). An unrecorded netif keeps upstream behaviour, except Wi-Fi interfaces on chips with the Wi-Fi layer, which do not depend on the table.
 - Wi-Fi interfaces are recognised by their lwIP names (`st`, `ap`, `na`, set by `wlanif_init_sta/ap/nan`).
-- If `esp_wifi_deinit()` fails, buffers released during the attempt bypass the driver's in-use accounting until the next `esp_wifi_init()` resets it. Unless the failure is `ESP_ERR_WIFI_NOT_STOPPED`, the driver is then treated as down: the IDF can return an error after the driver is already gone, and a buffer released into a dead driver crashes, while one freed directly only skews the count.
+- If `esp_wifi_deinit()` fails, buffers released during the attempt bypass the driver's in-use accounting. For `ESP_ERR_WIFI_NOT_STOPPED` (returned before anything is torn down) the driver is still up and the skew lasts until it is deinitialised and initialised again. For any other error the driver is treated as down: the IDF can return an error after the driver is already gone, and a buffer released into a dead driver crashes, while one freed directly only skews the count until the next `esp_wifi_init()` resets it.
