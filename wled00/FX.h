@@ -439,7 +439,6 @@ class FontManager;
 // Requires len >= 2 and a valid buffer.
 void blurGaussian(uint32_t *px, unsigned len, unsigned stride, uint8_t alpha, uint8_t bwdInit, uint8_t binomAmt, bool gammaIn, bool gammaOut);
 
-// segment, 76 bytes
 #ifndef WLED_DISABLE_MODIFIERS
 enum SegModType : uint8_t {
   MOD_COPY     = 0,  // source-replacing: copy segment / live lower stack
@@ -469,6 +468,7 @@ struct SegMod {
 };
 #endif
 
+// segment, 96 bytes
 class Segment {
   public:
     friend class FontManager; // Allow FontManager to access protected members
@@ -548,11 +548,11 @@ class Segment {
     static CRGBPalette16 _randomPalette;      // actual random palette
     static CRGBPalette16 _newRandomPalette;   // target random palette
     static uint16_t      _lastPaletteChange;  // last random palette change time (in seconds)
-    static uint16_t      _nextPaletteBlend;   // next due time for random palette morph (in millis())
-    static bool          _modeBlend;          // mode/effect blending semaphore
+    static uint16_t      _lastPaletteBlend;   // last random palette morph step (in millis(), 16 bit)
     // clipping rectangle used for blending
     static uint16_t      _clipStart, _clipStop;
     static uint8_t       _clipStartY, _clipStopY;
+    static bool          _modeBlend;          // mode/effect blending semaphore
 
     // transition data, holds values during transition (76 bytes/28 bytes)
     struct Transition {
