@@ -60,10 +60,20 @@ class WLEDGamma {
 #define gamma32inv(c) WLEDGamma::inverseGamma32(c)
 #define gamma8inv(c)  WLEDGamma::rawInverseGamma8(c)
 [[gnu::hot, gnu::pure]] uint32_t color_blend(uint32_t c1, uint32_t c2 , uint8_t blend);
-[[gnu::hot, gnu::pure]] uint32_t color_blend_smooth(uint32_t c1, uint32_t c2, uint8_t blend);
+// Inlineable SWAR color blend for hot loops; most callers should use the out-of-line color_blend() wrapper to save flash
+static inline __attribute__((always_inline)) uint32_t color_blend_inline(uint32_t color1, uint32_t color2, uint8_t blend) {
+  // min / max blend checking is omitted: calls with 0 or 255 are rare, checking lowers overall performance
+  constexpr uint32_t TWO_CHANNEL_MASK = 0x00FF00FF; // mask for R and B channels or W and G if negated (poorman's SIMD; https://github.com/wled/WLED/pull/4568#discussion_r1986587221)
+  uint32_t rb1 =  color1       & TWO_CHANNEL_MASK;  // extract R & B channels from color1
+  uint32_t wg1 = (color1 >> 8) & TWO_CHANNEL_MASK;  // extract W & G channels from color1 (shifted for multiplication later)
+  uint32_t rb2 =  color2       & TWO_CHANNEL_MASK;  // extract R & B channels from color2
+  uint32_t wg2 = (color2 >> 8) & TWO_CHANNEL_MASK;  // extract W & G channels from color2 (shifted for multiplication later)
+  uint32_t rb3 = ((((rb1 << 8) | rb2) + (rb2 - rb1) * blend) >> 8) &  TWO_CHANNEL_MASK; // blend red and blue
+  uint32_t wg3 = (((wg1 << 8)  | wg2) + (wg2 - wg1) * blend)       & ~TWO_CHANNEL_MASK; // negated mask for white and green
+  return rb3 | wg3;
+}
 [[gnu::hot, gnu::pure]] uint32_t color_add(uint32_t, uint32_t, bool preserveCR = false);
 [[gnu::hot, gnu::pure]] uint32_t color_fade(uint32_t c1, uint8_t amount, bool video = false);
-void adjust_color(CRGBW& rgb, int32_t hueShift, int32_t satChange,int32_t valueChange);
 inline uint32_t color_blend16(uint32_t c1, uint32_t c2, uint16_t b) { return color_blend(c1, c2, b >> 8); };
 inline uint32_t avg2Floor(uint32_t a, uint32_t b) {
   return (((a ^ b) & 0xFEFEFEFEu) >> 1) + (a & b); // fast floor((x + y) / 2) without channel unpacking
@@ -232,5 +242,21 @@ inline CHSV32& CHSV32::operator= (const CRGBW& rgb) { // assignment from 32bit r
 inline CRGBW hsv2rgb(const CHSV32& hsv) { return CRGBW(hsv); }
 inline void  hsv2rgb(const CHSV32& hsv, CRGBW& rgb) { rgb = CRGBW(hsv); }
 inline void  hsv2rgb(const CHSV32& hsv, uint32_t& rgb) { rgb = CRGBW(hsv).color32; }
+
+/*
+ * color adjustment in HSV color space (converts RGB to HSV and back), color conversions are not 100% accurate!
+ * shifts hue, increase brightness, decreases saturation (if not black)
+ * note: inputs are 32bit to speed up the function, useful input value ranges are -255 to +255
+ * note2: if only one hue change is needed, use CRGBW.adjust_hue() instead (much faster)
+ */
+static inline __attribute__((always_inline)) void adjust_color(CRGBW& rgb, int32_t hueShift, int32_t satChange, int32_t valueChange) {
+  if (rgb.color32 == 0 && valueChange <= 0) return; // black and no value change -> return black
+  CHSV32 hsv;
+  rgb2hsv(rgb, hsv); // convert to HSV
+  hsv.h += (hueShift << 8); // shift hue (hue is 16 bits)
+  hsv.s = (int)hsv.s + satChange < 0 ? 0 : ((int)hsv.s + satChange > 255 ? 255 : (int)hsv.s + satChange);
+  hsv.v = (int)hsv.v + valueChange < 0 ? 0 : ((int)hsv.v + valueChange > 255 ? 255 : (int)hsv.v + valueChange);
+  hsv2rgb_spectrum(hsv, rgb); // convert back to RGB
+}
 
 #endif

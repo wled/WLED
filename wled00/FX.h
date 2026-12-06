@@ -435,9 +435,9 @@ class WS2812FX;
 class FontManager;
 
 // Blur len RGBW pixels in place, stepping stride uint32_t elements between pixels.
-// alpha, bwdInit, and preBinom configure the filter; gammaIn/gammaOut control color-space conversion.
+// alpha, bwdInit, and binomAmt configure the filter; gammaIn/gammaOut control color-space conversion.
 // Requires len >= 2 and a valid buffer.
-void blurGaussian(uint32_t *px, unsigned len, unsigned stride, uint8_t alpha, uint8_t bwdInit, bool preBinom, bool gammaIn, bool gammaOut);
+void blurGaussian(uint32_t *px, unsigned len, unsigned stride, uint8_t alpha, uint8_t bwdInit, uint8_t binomAmt, bool gammaIn, bool gammaOut);
 
 // segment, 76 bytes
 #ifndef WLED_DISABLE_MODIFIERS
@@ -450,21 +450,21 @@ enum SegModType : uint8_t {
   MOD_SMOOTH_T = 5,  // time-based EMA smoothing
   MOD_COUNT
 };
-#define MOD_FLAG_ON        0x01
-#define MOD_FLAG_STACK     0x02
-#define MOD_COPY_AXIS      0x04
-#define MOD_COPY_RIGHT     0x08
-#define MOD_COPY_BOTTOM    0x10
-#define MOD_GEO_EDGE_MASK  0x0C
-#define MOD_ROT_CCW        0x10
+#define MOD_FLAG_ON        0x01 // modifier active
+#define MOD_FLAG_STACK     0x02 // set: run on composed _pixels stack after blend; clear: run on segment buffer before blend
+#define MOD_COPY_AXIS      0x04 // MOD_COPY: swap X/Y axes (2D)
+#define MOD_COPY_RIGHT     0x08 // MOD_COPY: right-align when source/dest sizes differ
+#define MOD_COPY_BOTTOM    0x10 // MOD_COPY: bottom-align when source/dest sizes differ (2D)
+#define MOD_GEO_EDGE_MASK  0x0C // MOD_ROTATE/ZOOM edge mode in bits 2..3: 0=crop, 1=wrap, 2=mirror
+#define MOD_ROT_CCW        0x10 // MOD_ROTATE: counter-clockwise direction
 #define MOD_MAX_PER_SEG    8
 
 struct SegMod {
-  uint8_t   type;
-  uint8_t   flags;
-  uint8_t   p[3];
-  uint16_t  state;
-  uint32_t *history;
+  uint8_t   type;       // SegModType
+  uint8_t   flags;      // MOD_FLAG_* + type-specific bits
+  uint8_t   p[3];       // modifier parameters (COPY:[srcId], COLOR:[bri,hue,sat], ROT:[spd,ang], ZOOM:[spd,start,end], BLUR/SMOOTH:[amt])
+  uint16_t  state;      // animation phase (ROTATE/ZOOM) or golden-ratio rounding phase (SMOOTH_T)
+  uint32_t *history;    // persistent per-pixel history buffer (MOD_SMOOTH_T)
   size_t    historyLen;
 };
 #endif

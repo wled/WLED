@@ -18,35 +18,7 @@
  * the calculation for each color is: result = (C1*(256-blend)+C2+C2*blend) / 256
  */
 uint32_t WLED_O2_ATTR IRAM_ATTR color_blend(uint32_t color1, uint32_t color2, uint8_t blend) {
-  // min / max blend checking is omitted: calls with 0 or 255 are rare, checking lowers overall performance
-  constexpr uint32_t TWO_CHANNEL_MASK = 0x00FF00FF; // mask for R and B channels or W and G if negated (poorman's SIMD; https://github.com/wled/WLED/pull/4568#discussion_r1986587221)
-  uint32_t rb1 =  color1       & TWO_CHANNEL_MASK;  // extract R & B channels from color1
-  uint32_t wg1 = (color1 >> 8) & TWO_CHANNEL_MASK;  // extract W & G channels from color1 (shifted for multiplication later)
-  uint32_t rb2 =  color2       & TWO_CHANNEL_MASK;  // extract R & B channels from color2
-  uint32_t wg2 = (color2 >> 8) & TWO_CHANNEL_MASK;  // extract W & G channels from color2 (shifted for multiplication later)
-  uint32_t rb3 = ((((rb1 << 8) | rb2) + (rb2 - rb1) * blend) >> 8) &  TWO_CHANNEL_MASK; // blend red and blue
-  uint32_t wg3 = (((wg1 << 8)  | wg2) + (wg2 - wg1) * blend)       & ~TWO_CHANNEL_MASK; // negated mask for white and green
-  return rb3 | wg3;
-}
-
-// same as color_blend, but it ensures a minimum step: use this to blend a color in multiple steps as it ensures the target is reached
-// note: do not call with blend = 0 if target needs to be reached in that case
-uint32_t WLED_O2_ATTR IRAM_ATTR color_blend_smooth(uint32_t color1, uint32_t color2, uint8_t blend) {
-  constexpr uint32_t TWO_CHANNEL_MASK = 0x00FF00FF;
-  constexpr uint32_t GUARD            = 0x01000100;   // bit 8 of each 16-bit lane
-
-  uint32_t rb1 =  color1       & TWO_CHANNEL_MASK;
-  uint32_t wg1 = (color1 >> 8) & TWO_CHANNEL_MASK;
-  uint32_t rb2 =  color2       & TWO_CHANNEL_MASK;
-  uint32_t wg2 = (color2 >> 8) & TWO_CHANNEL_MASK;
-
-  // per lane: 255 if target >= current, else 0 (floor -> ceil for rising channels)
-  uint32_t rbUp = ((rb2 | GUARD) - rb1) & GUARD;  rbUp -= rbUp >> 8;
-  uint32_t wgUp = ((wg2 | GUARD) - wg1) & GUARD;  wgUp -= wgUp >> 8;
-
-  uint32_t rb3 = (((rb1 << 8) + (rb2 - rb1) * blend + rbUp) >> 8) &  TWO_CHANNEL_MASK;
-  uint32_t wg3 = (((wg1 << 8) + (wg2 - wg1) * blend + wgUp))      & ~TWO_CHANNEL_MASK;
-  return rb3 | wg3;
+  return color_blend_inline(color1, color2, blend);
 }
 
 /*
@@ -117,22 +89,6 @@ uint32_t IRAM_ATTR color_fade(uint32_t c1, uint8_t amount, bool video) {
   uint32_t rb_scaled = ((rb * (amount + 1)) >> 8) & TWO_CHANNEL_MASK; // scale red and blue
   uint32_t wg_scaled = ((wg * (amount + 1)) & ~TWO_CHANNEL_MASK);     // scale white and green
   return (rb_scaled | wg_scaled);
-}
-
-/*
- * color adjustment in HSV color space (converts RGB to HSV and back), color conversions are not 100% accurate!
- * shifts hue, increase brightness, decreases saturation (if not black)
- * note: inputs are 32bit to speed up the function, useful input value ranges are -255 to +255
- * note2: if only one hue change is needed, use CRGBW.adjust_hue() instead (much faster)
- */
-WLED_O3_ATTR void adjust_color(CRGBW& rgb, int32_t hueShift, int32_t satChange, int32_t valueChange) {
-  if(rgb.color32 == 0 && valueChange <= 0) return; // black and no value change -> return black
-  CHSV32 hsv;
-  rgb2hsv(rgb, hsv); //convert to HSV
-  hsv.h += (hueShift << 8); // shift hue (hue is 16 bits)
-  hsv.s = (int)hsv.s + satChange < 0 ? 0 : ((int)hsv.s + satChange > 255 ? 255 : (int)hsv.s + satChange);
-  hsv.v = (int)hsv.v + valueChange < 0 ? 0 : ((int)hsv.v + valueChange > 255 ? 255 : (int)hsv.v + valueChange);
-  hsv2rgb_spectrum(hsv, rgb); // convert back to RGB
 }
 
 // derived from FastLED: replacement of fastled function optimized for ESP, slightly faster, more accurate and uses less flash (~ -200bytes)

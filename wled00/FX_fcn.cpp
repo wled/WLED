@@ -658,7 +658,7 @@ void Segment::setGeometry(uint16_t i1, uint16_t i2, uint8_t grp, uint8_t spc, ui
 
   // Cleanup check
   auto newLength = length();
-  if (newLength != oldLength || newLength == 0) freeModBufs();
+  freeModBufs();
   if ((newLength > 0) && (newLength != oldLength)) {
     // allocate render buffer (always entire segment), prefer IRAM/PSRAM. Note: impact on FPS with PSRAM buffer is low (<2% with QSPI PSRAM) on S2/S3
     // Note we don't pass BFRALLOC_CLEAR as resetIfRequired() will initialize the buffer later
@@ -1218,6 +1218,61 @@ void Segment::fill(uint32_t c) const {
   for (unsigned i = 0; i < length(); i++) setPixelColorRaw(i,c); // always fill all pixels (blending will take care of grouping, spacing and clipping)
 }
 
+// Nearest odd int to 256/φ (~158.2): low-discrepancy frame phase with full 256-frame period
+static constexpr uint8_t PHASE_GOLDEN_STEP = 157U;
+
+// Per-channel asymmetric smooth blend with frame-phase rounding (aUp, aDown >= 1).
+// Kept non-inline (shared by fade_out and MOD_SMOOTH_T) to avoid duplicating ~22 SWAR ops.
+static uint32_t color_blend_smooth(uint32_t c1, uint32_t c2, uint8_t aUp, uint8_t aDown, uint32_t ph2, uint32_t phInv2) {
+  constexpr uint32_t M     = 0x00FF00FFu; // 16-bit lane mask: [0, R, 0, B] or [0, W, 0, G]
+  constexpr uint32_t GUARD = 0x01000100u; // bit 8 guard per lane (prevents borrow on subtract)
+
+  uint32_t rb1 =  c1       & M, wg1 = (c1 >> 8) & M;
+  uint32_t rb2 =  c2       & M, wg2 = (c2 >> 8) & M;
+
+  // Guard bit survives (c2|0x100)-c1 iff c2 >= c1; (x - (x>>8)) turns 0x0100 -> 0x00FF mask
+  uint32_t rbUp = ((rb2 | GUARD) - rb1) & GUARD;  rbUp -= rbUp >> 8;
+  uint32_t wgUp = ((wg2 | GUARD) - wg1) & GUARD;  wgUp -= wgUp >> 8;
+  uint32_t rbDn = M ^ rbUp; // 0x00FF where falling (c2 < c1)
+  uint32_t wgDn = M ^ wgUp;
+
+  // Split into non-negative rise/fall deltas so subtraction never borrows between lanes
+  uint32_t rbRise = (rb2 & rbUp) - (rb1 & rbUp), rbFall = (rb1 & rbDn) - (rb2 & rbDn);
+  uint32_t wgRise = (wg2 & wgUp) - (wg1 & wgUp), wgFall = (wg1 & wgDn) - (wg2 & wgDn);
+
+  // Rising:  c1 + floor((d*aUp + ph)/256)   = floor((256*c1 + d*aUp + ph)/256)
+  // Falling: c1 - floor((d*aDown + ph)/256) = floor((256*c1 - d*aDown + (255-ph))/256)
+  uint32_t rbRnd = (ph2 & rbUp) | (phInv2 & rbDn);
+  uint32_t wgRnd = (ph2 & wgUp) | (phInv2 & wgDn);
+
+  uint32_t rb3 = (((rb1 << 8) + rbRise * aUp - rbFall * aDown + rbRnd) >> 8) &  M;
+  uint32_t wg3 = (((wg1 << 8) + wgRise * aUp - wgFall * aDown + wgRnd))      & ~M;
+  return rb3 | wg3;
+}
+
+// Compute sRGB thresholds where bus output drops to PWM 0 (visFloor) and <= PWM 1 (visFloor2).
+// Called once per frame (cold path), so kept non-inline.
+static void computeFadeVisFloors(uint8_t effBri, uint8_t &visFloor, uint8_t &visFloor2) {
+  if (effBri == 0) { visFloor = 0; visFloor2 = 0; return; }
+  const uint8_t minLin = (uint8_t)((255U + effBri - 1U) / effBri); // ceil(255/effBri): linear value for PWM >= 1
+  visFloor  = gamma8inv(minLin);
+  visFloor2 = gamma8inv((uint8_t)min<unsigned>(minLin * 2U, 255U));
+}
+
+// Snap fading-to-black RGB pixels to 0 at PWM <= 1 if a major secondary channel dropped below PWM 1
+// (prevents mixed colors like cyan from turning pure green on the last 1-PWM step).
+static uint32_t applyHueTailCutoff(uint32_t c, uint8_t visFloor, uint8_t visFloor2) {
+  if (c && W(c) == 0) {
+    const uint8_t r = R(c), g = G(c), b = B(c);
+    const uint8_t maxc = max(r, max(g, b));
+    if (maxc < visFloor2) {
+      const uint8_t lo = max<uint8_t>(maxc >> 1, 1); // ignore tiny/zero channels (<50% of dominant)
+      if ((r >= lo && r < visFloor) || (g >= lo && g < visFloor) || (b >= lo && b < visFloor)) return 0;
+    }
+  }
+  return c;
+}
+
 /*
  * fade out function, higher rate = quicker fade
  * fading is highly dependant on frame rate (higher frame rates, faster fading)
@@ -1225,23 +1280,26 @@ void Segment::fill(uint32_t c) const {
  */
 void Segment::fade_out(uint8_t rate) const {
   if (!isActive()) return; // not active
-  rate = (256-rate) >> 1;
-  const int mappedRate = 256 / (rate + 1);
-  const size_t rlength = rawLength();  // calculate only once
+  rate = (256-rate) >> 1;                                    // map 0..255 -> 128..0 (higher rate = smaller divisor)
+  const unsigned mappedRate = 256U / (rate + 1U);            // per-frame blend weight: 2..256 (0.8%..100%)
+  const uint32_t target = colors[1];                         // get background color
+  if (mappedRate >= 256U) { fill(target); return; }          // 100% fade completes in a single frame
+  const uint8_t blend = (uint8_t)mappedRate;
+  const uint32_t ph = (call * PHASE_GOLDEN_STEP) & 0xFFU;    // evenly distributed 0..255 rounding phase per frame (avoids stuttering)
+  const uint32_t ph2 = ph | (ph << 16);                      // replicate phase into both 16-bit SWAR lanes
+  const uint32_t phInv2 = 0x00FF00FFu - ph2;                 // complement (255 - ph) per lane for falling-channel floor rounding
+  uint8_t visFloor = 0, visFloor2 = 0;
+  const bool toBlack = (target == 0);
+  if (toBlack) {
+    const uint8_t effBri = (uint8_t)(((unsigned)strip.getBrightness() * currentBri()) >> 8); // combined master * segment brightness
+    computeFadeVisFloors(effBri, visFloor, visFloor2);       // sRGB thresholds for bus PWM 0 and PWM <= 1
+  }
+  const size_t rlength = rawLength();                        // calculate only once
   for (unsigned j = 0; j < rlength; j++) {
     uint32_t color = getPixelColorRaw(j);
-    if (color == colors[1]) continue; // already at target color
-    for (int i = 0; i < 32; i += 8) {
-      uint8_t c2 = (colors[1]>>i);  // get background channel
-      uint8_t c1 = (color>>i);      // get foreground channel
-      // we can't use bitshift since we are using int
-      int delta = (c2 - c1) * mappedRate / 256;
-      // if fade isn't complete, make sure delta is at least 1 (fixes rounding issues)
-      if (delta == 0) delta += (c2 == c1) ? 0 : (c2 > c1) ? 1 : -1;
-      // stuff new value back into color
-      color &= ~(0xFF<<i);
-      color |= ((c1 + delta) & 0xFF) << i;
-    }
+    if (color == target) continue;                           // already at target color
+    color = color_blend_smooth(color, target, blend, blend, ph2, phInv2); // proportional phase-rounded step toward target
+    if (toBlack) color = applyHueTailCutoff(color, visFloor, visFloor2);  // snap distorted 1-PWM tail pixels to black
     setPixelColorRaw(j, color);
   }
 }
@@ -1253,11 +1311,25 @@ void Segment::fadeToSecondaryBy(uint8_t fadeBy) const {
   for (unsigned i = 0; i < rlength; i++) setPixelColorRaw(i, color_blend(getPixelColorRaw(i), colors[1], fadeBy));
 }
 
-// fades all pixels to black using nscale8()
+// fades all pixels to black with proportional frame-phase rounding
 void Segment::fadeToBlackBy(uint8_t fadeBy) const {
   if (!isActive() || fadeBy == 0) return;   // optimization - no scaling to apply
-  const size_t rlength = rawLength();  // calculate only once
-  for (unsigned i = 0; i < rlength; i++) setPixelColorRaw(i, fast_color_scale(getPixelColorRaw(i), 255-fadeBy));
+  if (fadeBy == 255) { fill(BLACK); return; }                // full fade clears immediately
+  const uint32_t scale = 256U - fadeBy;                      // remaining brightness factor (1..255 out of 256)
+  const uint32_t ph = (call * PHASE_GOLDEN_STEP) & 0xFFU;    // evenly distributed 0..255 rounding phase per frame (avoids stuttering)
+  const uint32_t phInv2 = (255U - ph) * 0x00010001u;         // (255 - ph) in both 16-bit lanes: c - floor((c*fadeBy+ph)/256) == floor((c*scale+255-ph)/256)
+  uint8_t visFloor, visFloor2;
+  const uint8_t effBri = (uint8_t)(((unsigned)strip.getBrightness() * currentBri()) >> 8); // combined master * segment brightness
+  computeFadeVisFloors(effBri, visFloor, visFloor2);         // sRGB thresholds for bus PWM 0 and PWM <= 1
+  const size_t rlength = rawLength();                        // calculate only once
+  for (unsigned i = 0; i < rlength; i++) {
+    uint32_t c = getPixelColorRaw(i);
+    if (!c) continue;                                        // already black
+    uint32_t rb = ((( c       & 0x00FF00FFu) * scale + phInv2) >> 8) &  0x00FF00FFu; // scale R & B lanes with phase rounding
+    uint32_t wg = ((((c >> 8) & 0x00FF00FFu) * scale + phInv2))      & ~0x00FF00FFu; // scale W & G lanes (kept shifted <<8)
+    c = applyHueTailCutoff(rb | wg, visFloor, visFloor2);    // recombine channels and snap distorted 1-PWM tail to black
+    setPixelColorRaw(i, c);
+  }
 }
 
 // Speed optimized Gaussian-like 1D blur: weighted binomial ([1,2,1]/4 max) + symmetric Neumann Fwd/Bwd IIR.
@@ -1269,10 +1341,12 @@ void blurGaussian(uint32_t *px, unsigned len, unsigned stride, uint8_t alpha, ui
     uint32_t c = *p;
     return gammaIn ? gamma32(c) : c;
   };
-  // [t/4, 1-t/2, t/4] == blend(cur, avg(prev,next), t/2): one avg + one blend, no special case for 255
-  const uint8_t half = (binomAmt + 1) >> 1;   // 255 -> 128
+  // [t/4, 1-t/2, t/4] == blend(cur, avg(prev,next), t/2); at 255 use bias-balanced avg2Ceil(cur, avg2Floor(prev,next))
+  const uint8_t half = (binomAmt + 1) >> 1;
+  const bool fullBinom = (binomAmt == 255);
   auto binom = [&](uint32_t prev, uint32_t cur, uint32_t next) -> uint32_t {
-    return color_blend(cur, avg2Floor(prev, next), half);
+    uint32_t avg = avg2Floor(prev, next);
+    return fullBinom ? avg2Ceil(cur, avg) : color_blend_inline(cur, avg, half);
   };
 
   uint32_t *lastPx = px + (len - 1) * stride;
@@ -1285,19 +1359,19 @@ void blurGaussian(uint32_t *px, unsigned len, unsigned stride, uint8_t alpha, ui
   uint32_t s = cur;
   while (p != lastPx) {
     uint32_t next = readLin(p + stride);
-    s = color_blend(s, binom(prev, cur, next), alpha);
+    s = color_blend_inline(s, binom(prev, cur, next), alpha);
     *p = s;
     prev = cur;
     cur = next;
     p += stride;
   }
-  s = color_blend(s, binom(prev, cur, cur), alpha);  // last pixel, Neumann edge
+  s = color_blend_inline(s, binom(prev, cur, cur), alpha);  // last pixel, Neumann edge
   *p = s;
 
   // backward pass: s still holds the forward result of the last pixel, no need to reload it
-  s = color_blend(last, s, bwdInit);
+  s = color_blend_inline(last, s, bwdInit);
   while (true) {
-    s = color_blend(s, *p, alpha);
+    s = color_blend_inline(s, *p, alpha);
     *p = gammaOut ? gamma32inv(s) : s;
     if (p == px) break;
     p -= stride;
@@ -1976,7 +2050,7 @@ static bool allocateModScratchBuffer(uint32_t *&buffer, size_t &bufferLen, size_
   if (pxCount == 0) return false;
   if (buffer && bufferLen >= pxCount) return true;
   p_free(buffer);
-  buffer = static_cast<uint32_t*>(allocate_buffer(pxCount * sizeof(uint32_t), BFRALLOC_ENFORCE_PSRAM | BFRALLOC_NOBYTEACCESS));
+  buffer = static_cast<uint32_t*>(allocate_buffer(pxCount * sizeof(uint32_t), BFRALLOC_PREFER_PSRAM | BFRALLOC_NOBYTEACCESS));
   if (!buffer) {
     bufferLen = 0;
     return false;
@@ -2071,52 +2145,70 @@ void WS2812FX::runCopyMod(Segment &seg, size_t segIdx, const SegMod &m, bool liv
   Segment &src = _segments[sourceid];
   if (!src.isActive()) return;
 
-  seg.setDrawDimensions();
-
   #ifndef WLED_DISABLE_2D
   if (src.is2D()) {
-    const unsigned dstW = Segment::_vWidth;
-    const unsigned dstH = Segment::_vHeight;
-    unsigned srcW, srcH;
-    if (liveStack) {
-      srcW = src.width();
-      srcH = src.height();
-    } else {
-      src.setDrawDimensions();
-      srcW = Segment::_vWidth;
-      srcH = Segment::_vHeight;
-      seg.setDrawDimensions();
-    }
+    const unsigned dstW = seg.virtualWidth();
+    const unsigned dstH = seg.virtualHeight();
+    const unsigned srcW = liveStack ? src.width() : src.virtualWidth();
+    const unsigned srcH = liveStack ? src.height() : src.virtualHeight();
     const bool axis = (m.flags & MOD_COPY_AXIS) != 0;
-    const unsigned reqW = axis ? dstH : dstW;
+    const unsigned reqW = axis ? dstH : dstW;                  // source footprint needed when axes are swapped
     const unsigned reqH = axis ? dstW : dstH;
-    const int32_t offX = (m.flags & MOD_COPY_RIGHT)  ? ((int32_t)srcW - (int32_t)reqW) : 0;
+    const int32_t offX = (m.flags & MOD_COPY_RIGHT)  ? ((int32_t)srcW - (int32_t)reqW) : 0; // negative if dst > src
     const int32_t offY = (m.flags & MOD_COPY_BOTTOM) ? ((int32_t)srcH - (int32_t)reqH) : 0;
+    if (!liveStack && !axis) {
+      // clip [0, dstW) to destination columns whose source x = destX + offX lies in [0, srcW)
+      const unsigned x0 = (offX < 0) ? min(dstW, (unsigned)(-offX)) : 0U;
+      const unsigned x1 = (offX < (int32_t)srcW) ? min(dstW, (unsigned)((int32_t)srcW - offX)) : 0U;
+      for (unsigned y = 0; y < dstH; y++) {
+        uint32_t *dstRow = seg.pixels + (size_t)y * dstW;
+        const int32_t sy = (int32_t)y + offY;
+        if (sy < 0 || sy >= (int32_t)srcH || x1 <= x0) {
+          memset(dstRow, 0, dstW * sizeof(uint32_t));
+          continue;
+        }
+        if (x0 > 0) memset(dstRow, 0, x0 * sizeof(uint32_t));
+        memcpy(dstRow + x0, src.pixels + (size_t)sy * srcW + (size_t)((int32_t)x0 + offX), (x1 - x0) * sizeof(uint32_t));
+        if (x1 < dstW) memset(dstRow + x1, 0, (dstW - x1) * sizeof(uint32_t));
+      }
+      return;
+    }
     for (unsigned y = 0; y < dstH; y++) {
+      uint32_t *dstRow = seg.pixels + (size_t)y * dstW;
       for (unsigned x = 0; x < dstW; x++) {
         const int32_t sx = (int32_t)(axis ? y : x) + offX;
         const int32_t sy = (int32_t)(axis ? x : y) + offY;
         uint32_t color = 0;
         if (sx >= 0 && sx < (int32_t)srcW && sy >= 0 && sy < (int32_t)srcH) {
-          if (liveStack) {
-            color = getPixelColorNoMap(((unsigned)sy + src.startY) * Segment::maxWidth + ((unsigned)sx + src.start));
-          } else {
-            src.setDrawDimensions();
-            color = src.getPixelColorXY((int)sx, (int)sy);
-            seg.setDrawDimensions();
-          }
+          color = liveStack
+            ? getPixelColorNoMap(((unsigned)sy + src.startY) * Segment::maxWidth + ((unsigned)sx + src.start))
+            : src.pixels[(size_t)sy * srcW + (size_t)sx];
         }
-        seg.setPixelColorXY((int)x, (int)y, color);
+        dstRow[x] = color;
       }
     }
     return;
   }
   #endif
 
+  seg.setDrawDimensions();
   const int dstLen = Segment::_vLength;
   const int srcLen = liveStack ? (int)src.length() : (int)src.virtualLength();
   const int32_t off1 = (m.flags & MOD_COPY_RIGHT) ? ((int32_t)srcLen - (int32_t)dstLen) : 0;
+  if (!liveStack && !seg.is2D()) {
+    const unsigned i0 = (off1 < 0) ? min((unsigned)dstLen, (unsigned)(-off1)) : 0U;
+    const unsigned i1 = (off1 < srcLen) ? min((unsigned)dstLen, (unsigned)(srcLen - off1)) : 0U;
+    if (i1 <= i0) {
+      memset(seg.pixels, 0, (size_t)dstLen * sizeof(uint32_t));
+    } else {
+      if (i0 > 0) memset(seg.pixels, 0, i0 * sizeof(uint32_t));
+      memcpy(seg.pixels + i0, src.pixels + (size_t)((int32_t)i0 + off1), (i1 - i0) * sizeof(uint32_t));
+      if (i1 < (unsigned)dstLen) memset(seg.pixels + i1, 0, ((unsigned)dstLen - i1) * sizeof(uint32_t));
+    }
+    return;
+  }
   #ifndef WLED_DISABLE_2D
+  // 1D segment living inside a 2D matrix (single row or single column) needs 2D addressing into _pixels
   const bool srcInMatrix = liveStack && isMatrix && src.start < Segment::maxWidth && src.stop <= Segment::maxWidth && src.stopY <= Segment::maxHeight;
   const bool srcVert = srcInMatrix && src.width() == 1 && src.height() > 1;
   #endif
@@ -2134,9 +2226,7 @@ void WS2812FX::runCopyMod(Segment &seg, size_t segIdx, const SegMod &m, bool liv
         #endif
           color = getPixelColorNoMap(si + src.start);
       } else {
-        src.setDrawDimensions();
-        color = src.getPixelColor(si);
-        seg.setDrawDimensions();
+        color = src.pixels[si];
       }
     }
     seg.setPixelColor(i, color);
@@ -2144,17 +2234,23 @@ void WS2812FX::runCopyMod(Segment &seg, size_t segIdx, const SegMod &m, bool liv
 }
 
 #ifndef WLED_DISABLE_2D
-static int32_t wrapGeoCoord(int32_t v, int32_t dim, uint8_t edge) {
+// Slow path for out-of-bounds wrap (edge=1) or mirror (edge=2); kept non-inline to share division code
+static int32_t wrapGeoCoordSlow(int32_t v, int32_t dim, uint8_t edge) {
   if (edge == 1) {
     v %= dim;
     return (v < 0) ? (v + dim) : v;
   }
   if (edge == 2) {
+    // floor-divide into tile index t (handles negative v); reflect odd tiles
     int32_t t = (v >= 0) ? (v / dim) : ((v - dim + 1) / dim);
     v -= t * dim;
     return (t & 1) ? (dim - 1 - v) : v;
   }
   return v;
+}
+
+static inline int32_t wrapGeoCoord(int32_t v, int32_t dim, uint8_t edge) {
+  return ((uint32_t)v < (uint32_t)dim) ? v : wrapGeoCoordSlow(v, dim, edge);
 }
 
 // rotate segment, original code credit @Brandon502, PR #5202
@@ -2174,42 +2270,56 @@ static void applyRotateMod(uint32_t *buf, uint32_t base, uint32_t stride, uint32
 
   if (!allocateModScratchBuffer(scratch, scratchLen, w * h)) return; // graceful OOM bypass
 
-  for (uint32_t y = 0; y < h; y++) {
-    memcpy(scratch + y * w, buf + base + y * stride, w * sizeof(uint32_t));
+  if (stride == w) {
+    memcpy(scratch, buf + base, (size_t)w * h * sizeof(uint32_t));
+  } else {
+    for (uint32_t y = 0; y < h; y++) {
+      memcpy(scratch + y * w, buf + base + y * stride, w * sizeof(uint32_t));
+    }
   }
 
   constexpr int32_t Fixed_Scale = 1024;
   constexpr int32_t RoundVal = 512;
+  // Fold angles >90° by 180° flip so |tan(halfRad)| <= 1 (avoids shear blow-up near 180°)
   const bool flip = (deg > 90 && deg < 270);
   const uint16_t shearDeg = flip ? (deg + 180U) % 360U : deg;
   const float rad = radians((float)shearDeg);
-  const int32_t shearX = (int32_t)lroundf(-tanf(rad * 0.5f) * Fixed_Scale);
-  const int32_t shearY = (int32_t)lroundf(sinf(rad) * Fixed_Scale);
+  const float halfRad = rad * 0.5f;
+  // Paeth 3-shear rotation coefficients in Q10 fixed-point: X-shear = -tan(θ/2), Y-shear = sin(θ)
+  const float tanHalf = sin_approx(halfRad) / cos_approx(halfRad);
+  const int32_t shearX = (int32_t)lroundf(-tanHalf * Fixed_Scale);
+  const int32_t shearY = (int32_t)lroundf(sin_approx(rad) * Fixed_Scale);
 
+  // Double-resolution centered coords (cx2 = w-1) avoid half-pixel fractions for even dimensions
   const int32_t cx2 = (int32_t)w - 1;
   const int32_t cy2 = (int32_t)h - 1;
   const uint8_t edge = (m.flags & MOD_GEO_EDGE_MASK) >> 2;
+  const bool wrap = (edge == 1 || edge == 2);
 
   for (unsigned destY = 0; destY < h; destY++) {
     uint32_t *dstRow = buf + base + (size_t)destY * stride;
     const int32_t dy2 = 2 * (int32_t)destY - cy2;
-    for (unsigned destX = 0; destX < w; destX++) {
-      const int32_t dx2 = 2 * (int32_t)destX - cx2;
-      const int32_t x1 = dx2 - ((shearX * dy2 + RoundVal) >> 10);
-      const int32_t y0 = dy2 - ((shearY * x1 + RoundVal) >> 10);
-      const int32_t x0 = x1 - ((shearX * y0 + RoundVal) >> 10);
-
-      int32_t srcX = ((flip ? (cx2 - x0) : (cx2 + x0)) + 1) >> 1;
-      int32_t srcY = ((flip ? (cy2 - y0) : (cy2 + y0)) + 1) >> 1;
-
-      if (edge == 1 || edge == 2) {
-        srcX = wrapGeoCoord(srcX, (int32_t)w, edge);
-        srcY = wrapGeoCoord(srcY, (int32_t)h, edge);
-      } else if (srcX < 0 || srcX >= (int32_t)w || srcY < 0 || srcY >= (int32_t)h) {
-        dstRow[destX] = 0;
-        continue;
+    int32_t x1 = -cx2 - ((shearX * dy2 + RoundVal) >> 10); // 1st shear (destX-invariant base; steps by +2)
+    if (wrap) {
+      for (unsigned destX = 0; destX < w; destX++, x1 += 2) {
+        const int32_t y0 = dy2 - ((shearY * x1 + RoundVal) >> 10);
+        const int32_t x0 = x1 - ((shearX * y0 + RoundVal) >> 10);
+        int32_t srcX = wrapGeoCoord(((flip ? (cx2 - x0) : (cx2 + x0)) + 1) >> 1, (int32_t)w, edge);
+        int32_t srcY = wrapGeoCoord(((flip ? (cy2 - y0) : (cy2 + y0)) + 1) >> 1, (int32_t)h, edge);
+        dstRow[destX] = scratch[(size_t)srcY * w + (size_t)srcX];
       }
-      dstRow[destX] = scratch[(size_t)srcY * w + (size_t)srcX];
+    } else {
+      for (unsigned destX = 0; destX < w; destX++, x1 += 2) {
+        const int32_t y0 = dy2 - ((shearY * x1 + RoundVal) >> 10);
+        const int32_t x0 = x1 - ((shearX * y0 + RoundVal) >> 10);
+        const int32_t srcX = ((flip ? (cx2 - x0) : (cx2 + x0)) + 1) >> 1;
+        const int32_t srcY = ((flip ? (cy2 - y0) : (cy2 + y0)) + 1) >> 1;
+        if ((uint32_t)srcX >= w || (uint32_t)srcY >= h) {
+          dstRow[destX] = 0;
+        } else {
+          dstRow[destX] = scratch[(size_t)srcY * w + (size_t)srcX];
+        }
+      }
     }
   }
 }
@@ -2233,41 +2343,89 @@ static void applyZoomMod(uint32_t *buf, size_t base, unsigned stride, unsigned w
 
   if (!allocateModScratchBuffer(scratch, scratchLen, (size_t)w * (size_t)h)) return; // graceful OOM bypass
 
-  for (unsigned y = 0; y < h; y++) {
-    memcpy(scratch + (size_t)y * w, buf + base + (size_t)y * stride, w * sizeof(uint32_t));
+  if (stride == w) {
+    memcpy(scratch, buf + base, (size_t)w * h * sizeof(uint32_t));
+  } else {
+    for (unsigned y = 0; y < h; y++) {
+      memcpy(scratch + (size_t)y * w, buf + base + (size_t)y * stride, w * sizeof(uint32_t));
+    }
   }
 
   constexpr int32_t RoundVal = 512;
+  // Piecewise-linear Q10 zoom scale: 0..128 -> 0.25x..1.0x (256..1024), 128..255 -> 1.0x..4.0x (1024..4096)
   const int32_t zoomScale = (curVal >= 128)
     ? (1024 + (((int32_t)curVal - 128) * 3072) / 127)
     : (256 + ((int32_t)curVal * 768) / 128);
-  const int32_t invZoom = (1L << 20) / zoomScale;
+  const int32_t invZoom = (1L << 20) / zoomScale; // Q10 inverse scale (src step per dst pixel)
+  const int32_t invZoom2 = invZoom << 1;          // step per pixel in 2x-centered coordinates
 
   const int32_t cx2 = (int32_t)w - 1;
   const int32_t cy2 = (int32_t)h - 1;
   const uint8_t edge = (m.flags & MOD_GEO_EDGE_MASK) >> 2;
+  const bool wrap = (edge == 1 || edge == 2);
 
-  for (unsigned destY = 0; destY < h; destY++) {
+  // Precompute srcX once per frame (independent of destY); stack-bounded to 128 columns (256 B)
+  int16_t srcXMap[128];
+  const bool useMap = (w <= 128);
+  unsigned xMin = 0, xMax = w;
+  if (useMap) {
+    if (!wrap) { xMin = w; xMax = 0; }
+    int32_t sxAcc = -cx2 * invZoom + RoundVal;
+    for (unsigned destX = 0; destX < w; destX++, sxAcc += invZoom2) {
+      int32_t srcX = ((cx2 + (sxAcc >> 10)) + 1) >> 1;
+      if (wrap) {
+        srcXMap[destX] = (int16_t)wrapGeoCoord(srcX, (int32_t)w, edge);
+      } else if ((uint32_t)srcX < w) {
+        srcXMap[destX] = (int16_t)srcX;
+        if (destX < xMin) xMin = destX;
+        xMax = destX + 1;
+      } else {
+        srcXMap[destX] = -1;
+      }
+    }
+  }
+
+  int32_t syAcc = -cy2 * invZoom + RoundVal;
+  int32_t prevSrcY = -1;
+  uint32_t *prevDstRow = nullptr;
+  for (unsigned destY = 0; destY < h; destY++, syAcc += invZoom2) {
     uint32_t *dstRow = buf + base + (size_t)destY * stride;
-    const int32_t sy0 = ((2 * (int32_t)destY - cy2) * invZoom + RoundVal) >> 10;
-    int32_t srcY = ((cy2 + sy0) + 1) >> 1;
-    if (edge == 1 || edge == 2) {
+    int32_t srcY = ((cy2 + (syAcc >> 10)) + 1) >> 1;
+    if (wrap) {
       srcY = wrapGeoCoord(srcY, (int32_t)h, edge);
-    } else if (srcY < 0 || srcY >= (int32_t)h) {
+    } else if ((uint32_t)srcY >= h) {
       memset(dstRow, 0, w * sizeof(uint32_t));
       continue;
     }
+    if (srcY == prevSrcY) { // zoom-in row repeat: reuse already-sampled row
+      memcpy(dstRow, prevDstRow, w * sizeof(uint32_t));
+      continue;
+    }
+    prevSrcY = srcY;
+    prevDstRow = dstRow;
     const uint32_t *srcRow = scratch + (size_t)srcY * w;
-    for (unsigned destX = 0; destX < w; destX++) {
-      const int32_t sx0 = ((2 * (int32_t)destX - cx2) * invZoom + RoundVal) >> 10;
-      int32_t srcX = ((cx2 + sx0) + 1) >> 1;
-      if (edge == 1 || edge == 2) {
-        srcX = wrapGeoCoord(srcX, (int32_t)w, edge);
-      } else if (srcX < 0 || srcX >= (int32_t)w) {
-        dstRow[destX] = 0;
-        continue;
+    if (useMap) {
+      if (wrap) {
+        for (unsigned destX = 0; destX < w; destX++) dstRow[destX] = srcRow[srcXMap[destX]];
+      } else if (xMin >= xMax) {
+        memset(dstRow, 0, w * sizeof(uint32_t));
+      } else {
+        if (xMin > 0) memset(dstRow, 0, xMin * sizeof(uint32_t));
+        for (unsigned destX = xMin; destX < xMax; destX++) dstRow[destX] = srcRow[srcXMap[destX]];
+        if (xMax < w) memset(dstRow + xMax, 0, (w - xMax) * sizeof(uint32_t));
       }
-      dstRow[destX] = srcRow[srcX];
+    } else {
+      int32_t sxAcc = -cx2 * invZoom + RoundVal;
+      for (unsigned destX = 0; destX < w; destX++, sxAcc += invZoom2) {
+        int32_t srcX = ((cx2 + (sxAcc >> 10)) + 1) >> 1;
+        if (wrap) {
+          srcX = wrapGeoCoord(srcX, (int32_t)w, edge);
+        } else if ((uint32_t)srcX >= w) {
+          dstRow[destX] = 0;
+          continue;
+        }
+        dstRow[destX] = srcRow[srcX];
+      }
     }
   }
 }
@@ -2279,6 +2437,8 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
   const unsigned dt = (diff > 250U) ? 250U : diff;
 
   #ifndef WLED_DISABLE_2D
+  // Stack modifiers operate in-place on the segment's rect inside global _pixels (stride = maxWidth);
+  // local modifiers operate on the dense segment scratch buffer (base = 0, stride = virtualWidth).
   const bool seg2D = stack
     ? (isMatrix && seg.start < Segment::maxWidth && seg.stop <= Segment::maxWidth && seg.stopY <= Segment::maxHeight)
     : seg.is2D();
@@ -2299,10 +2459,7 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
 
   for (uint8_t mi = 0; mi < seg.modCnt; mi++) {
     SegMod &m = seg.mods[mi];
-    if (!(m.flags & MOD_FLAG_ON)) {
-      if (m.history) { p_free(m.history); m.history = nullptr; m.historyLen = 0; }
-      continue;
-    }
+    if (!(m.flags & MOD_FLAG_ON)) continue;
     if (m.type == MOD_COPY || ((bool)(m.flags & MOD_FLAG_STACK) != stack)) continue;
 
     switch (m.type) {
@@ -2314,7 +2471,9 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
         for (unsigned y = 0; y < h; y++) {
           uint32_t *row = buf + base + (size_t)y * stride;
           for (unsigned x = 0; x < w; x++) {
-            CRGBW c(row[x]);
+            const uint32_t px = row[x];
+            if (px == 0 && bri <= 0) continue;
+            CRGBW c(px);
             adjust_color(c, hue, sat, bri);
             if (c.w && bri) c.w = (uint8_t)constrain((int32_t)c.w + bri, 0, 255);
             row[x] = c.color32;
@@ -2338,7 +2497,7 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
         }
         break;
       #endif
-      // blur and temporal smoothing: based on original idea by @DanielWeigl PR #5988
+      // blur and temporal smoothing: based on idea by @DanielWeigl PR #5988
       case MOD_BLUR_X: {
         if (m.p[0] == 0 || (w <= 1 && h <= 1)) break;
         const unsigned p = m.p[0];
@@ -2361,7 +2520,7 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
         break;
       }
       case MOD_SMOOTH_T: {
-        // temporal smoothing, use sRGB space to preserve hues better (problem: changes brightness of small moving pixel groups)
+        // Temporal EMA in sRGB space with gamma-matched asymmetric rise/fall alphas (preserves hue and linear energy)
         if (m.p[0] == 0) {
           if (m.history) { p_free(m.history); m.history = nullptr; m.historyLen = 0; }
           break;
@@ -2369,63 +2528,41 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
         bool fresh = false;
         if (!allocateModHistory(m, (size_t)w * (size_t)h, fresh)) break; // graceful OOM bypass
         if (fresh) {
-          for (unsigned y = 0; y < h; y++)
-            memcpy(m.history + (size_t)y * w, buf + base + (size_t)y * stride, w * sizeof(uint32_t));
-          break;
-        }
-        const uint32_t tau = (uint32_t)m.p[0] * 4U; // time constant in ms (255*4=1020 max)
-        const uint8_t aT = dt ? (uint8_t)constrain((dt * 255U) / (tau + dt), 1U, 255U) : 1;
-        for (unsigned y = 0; y < h; y++) {
-          uint32_t *dstRow = buf + base + (size_t)y * stride;
-          uint32_t *bufRow = m.history + (size_t)y * w;
-          if (aT == 255) {
-            memcpy(bufRow, dstRow, w * sizeof(uint32_t));
+          if (stride == w) {
+            memcpy(m.history, buf + base, (size_t)w * h * sizeof(uint32_t));
           } else {
-            for (unsigned x = 0; x < w; x++) {
-              const uint32_t c = color_blend_smooth(bufRow[x], dstRow[x], aT);
-              bufRow[x] = c;
-              dstRow[x] = c;
-            }
-          }
-        }
-        break;
-      }
-/*
-      case MOD_SMOOTH_T: {
-        // temporal smoothing, use linear space to preserve total brightness (problem: leaves discolored trails due to gamma compression)
-        if (m.p[0] == 0) {
-          if (m.history) { p_free(m.history); m.history = nullptr; m.historyLen = 0; }
-          break;
-        }
-        bool fresh = false;
-        if (!allocateModHistory(m, (size_t)w * (size_t)h, fresh)) break; // graceful OOM bypass
-        // Keep history in linear space for speed
-        if (fresh) {
-          for (unsigned y = 0; y < h; y++) {
-            uint32_t *dstRow = buf + base + (size_t)y * stride;
-            uint32_t *bufRow = m.history + (size_t)y * w;
-            for (unsigned x = 0; x < w; x++) bufRow[x] = gamma32(dstRow[x]);
+            for (unsigned y = 0; y < h; y++)
+              memcpy(m.history + (size_t)y * w, buf + base + (size_t)y * stride, w * sizeof(uint32_t));
           }
           break;
         }
         const uint32_t tau = (uint32_t)m.p[0] * 4U; // time constant in ms (255*4=1020 max)
         const uint8_t aT = dt ? (uint8_t)constrain((dt * 255U) / (tau + dt), 1U, 255U) : 1;
+        // Map linear EMA factor aT to sRGB: rise = aT^(1/γ), fall = 1 - (1 - aT)^(1/γ)
+        const uint8_t aUp   = max<uint8_t>(gamma8inv(aT), 1);
+        const uint8_t aDown = max<uint8_t>(255 - gamma8inv(255 - aT), 1);
+        m.state = (m.state + PHASE_GOLDEN_STEP) & 0xFFU;
+        const uint32_t ph2 = m.state | ((uint32_t)m.state << 16);
+        const uint32_t phInv2 = 0x00FF00FFu - ph2;
+        uint8_t visFloor, visFloor2;
+        const uint8_t effBri = stack ? getBrightness() : (uint8_t)(((unsigned)getBrightness() * seg.currentBri()) >> 8);
+        computeFadeVisFloors(effBri, visFloor, visFloor2);
         for (unsigned y = 0; y < h; y++) {
           uint32_t *dstRow = buf + base + (size_t)y * stride;
           uint32_t *bufRow = m.history + (size_t)y * w;
-          if (aT == 255) {
-            for (unsigned x = 0; x < w; x++) bufRow[x] = gamma32(dstRow[x]);
-          } else {
-            for (unsigned x = 0; x < w; x++) {
-              const uint32_t c = color_blend_smooth(bufRow[x], gamma32(dstRow[x]), aT);
-              bufRow[x] = c;
-              dstRow[x] = gamma32inv(c);
-            }
+          for (unsigned x = 0; x < w; x++) {
+            const uint32_t prev = bufRow[x];
+            const uint32_t next = dstRow[x];
+            if (prev == next) continue;
+            uint32_t c = color_blend_smooth(prev, next, aUp, aDown, ph2, phInv2);
+            if (next == 0) c = applyHueTailCutoff(c, visFloor, visFloor2);
+            bufRow[x] = c;
+            dstRow[x] = c;
           }
         }
         break;
       }
-*/
+
       default: break;
     }
   }
@@ -2523,7 +2660,8 @@ void WS2812FX::show() {
         }
       }
       uint32_t *origPx = seg.pixels;
-      const size_t segLen = seg.virtualLength();
+      const size_t segLen = seg.rawLength();
+      // Local modifiers run on a scratch copy so stateful effects keep their unmodified seg.pixels buffer
       if (hasLocalMods && origPx && segLen > 0 && allocateModScratchBuffer(_modScratch, _modScratchLen, segLen)) {
         usedScratch = true;
         memcpy(_modScratch, origPx, segLen * sizeof(uint32_t));

@@ -41,6 +41,7 @@ namespace {
   } SegmentCopy;
 
 #ifndef WLED_DISABLE_MODIFIERS
+  // FNV-1a hash of modifier config (type, flags, params) for differs() change detection
   uint32_t segModHash(const Segment& s) {
     uint32_t h = 2166136261u;
     if (!s.mods) return h;
@@ -359,6 +360,7 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
           dst.p[k] = (!pa.isNull() && k < pa.size()) ? pa[k].as<uint8_t>() : def;
         }
         if (oldMods) {
+          // Carry over animation phase and temporal-smooth history across live parameter edits
           for (uint8_t j = 0; j < oldCnt; j++) {
             if (oldMods[j].type == t) {
               if ((t == MOD_ROTATE || t == MOD_ZOOM) && dst.p[0] > 0) {
@@ -370,6 +372,7 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
                 oldMods[j].history = nullptr;
                 oldMods[j].historyLen = 0;
               }
+              oldMods[j].type = 255; // consume match so duplicate modifier types map to subsequent entries
               break;
             }
           }
@@ -386,7 +389,7 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
       seg.modCnt = oldCnt;
     }
   } else if (presetId) {
-    seg.clearMods();
+    seg.clearMods(); // presets omit "m" when empty, so clear active modifiers on preset load
   }
   #endif
   // AI: end
@@ -1006,7 +1009,9 @@ void serializeInfo(JsonObject root)
   os += 0x40;
   #endif
 
-  //os += 0x20; // indicated now removed Blynk support, may be reused to indicate another build-time option
+  #ifndef WLED_DISABLE_MODIFIERS
+  os += 0x20;
+  #endif
 
   #ifdef USERMOD_CRONIXIE
   os += 0x10;

@@ -942,7 +942,7 @@ function populateSegments(s)
 					`</tr>`+
 					`</table>`+
 					`<div class="h bp" id="seg${i}len"></div>`+
-					renderMods(i, isMSeg && stoY-staY>1 && stoX-staX>1) +
+					(li && (li.opt & 0x20) ? renderMods(i, isMSeg && stoY-staY>1 && stoX-staX>1) : '') +
 					(!isMSeg ? rvXck : '') +
 					(isMSeg&&stoY-staY>1&&stoX-staX>1 ? map2D : '') +
 					(s.AudioReactive && s.AudioReactive.on ? "" : sndSim) +
