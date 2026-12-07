@@ -481,13 +481,13 @@ class UsermodBattery : public Usermod {
     // auto-off threshold in percent (0-100); cannot be above the indicator threshold while the indicator is enabled
     void setAutoOffThreshold(int8_t threshold) {
       autoOffThreshold = min((int8_t)100, max((int8_t)0, threshold));
-      autoOffThreshold = lowPowerIndicatorEnabled /*&& autoOffEnabled*/ ? min(lowPowerIndicatorThreshold - 1, (int)autoOffThreshold) : autoOffThreshold;
+      autoOffThreshold = lowPowerIndicatorEnabled && autoOffEnabled ? min(lowPowerIndicatorThreshold - 1, (int)autoOffThreshold) : autoOffThreshold;
     }
 
     // low-power-indicator threshold in percent (0-100); cannot be below the auto-off threshold while auto-off is enabled
     void setLowPowerIndicatorThreshold(int8_t threshold) {
       lowPowerIndicatorThreshold = threshold;
-      lowPowerIndicatorThreshold = autoOffEnabled /*&& lowPowerIndicatorEnabled*/ ? max(autoOffThreshold + 1, (int)lowPowerIndicatorThreshold) : max(5, (int)lowPowerIndicatorThreshold);
+      lowPowerIndicatorThreshold = autoOffEnabled && lowPowerIndicatorEnabled ? max(autoOffThreshold + 1, (int)lowPowerIndicatorThreshold) : max(5, (int)lowPowerIndicatorThreshold);
       lowPowerIndicatorThreshold = min(100, (int)lowPowerIndicatorThreshold);
     }
 
