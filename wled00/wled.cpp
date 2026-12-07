@@ -246,7 +246,7 @@ void WLED::loop()
     BusManager::setBrightness16(scaledBri16(bri<<8)); // fix re-initialised bus' brightness #4005 and #4824
     configNeedsWrite = true;
   }
-  applyPendingConfig(); // follow-up for settings received via /json/cfg; effects can't be running here (loop context)
+  bool cfgPending = applyPendingConfig(); // follow-up for settings received via /json/cfg; effects can't be running here (loop context)
   if (loadLedmap >= 0) {
     strip.deserializeMap(loadLedmap);
     loadLedmap = -1;
@@ -275,7 +275,7 @@ void WLED::loop()
   }
 #endif
 
-  if (doReboot && (!doInitBusses || !configNeedsWrite)) // if busses have to be inited & saved, wait until next iteration
+  if (doReboot && !cfgPending && (!doInitBusses || !configNeedsWrite)) // if busses have to be inited & saved, or /json/cfg follow-up is pending, wait until next iteration
     reset();
 
 // DEBUG serial logging (every 30s)
