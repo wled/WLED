@@ -237,6 +237,10 @@
 			else {
 				if (bquot > 80) alert("Memory usage is high, reboot recommended!\n\rSet transitions to 0 to save memory.");
 				if (!d.Sf.ABL.checked || d.Sf.PPL.checked) d.Sf.MA.value = 0; // submit 0 as ABL (PPL will handle it)
+				// PSO/PSM may be disabled (see tglPotOff()); re-enable+submit only if they still hold a value,
+				// so an emptied field is never sent and cannot overwrite the stored tuning with an invalid default
+				if (d.Sf.PSO.value !== '') d.Sf.PSO.disabled = false;
+				if (d.Sf.PSM.value !== '') d.Sf.PSM.disabled = false;
 				if (d.Sf.checkValidity()) {
 					d.Sf.querySelectorAll("#mLC select[name^=LT]").forEach((s)=>{s.disabled=false;}); // just in case
 					d.Sf.querySelectorAll("#mLC select[name^=SF]").forEach((s)=>{s.disabled=false;}); // ensure SF values are submitted even if some are disabled
@@ -877,13 +881,12 @@ Swap: <select id="xw${s}" name="XW${s}">
 			if (!customStarts) startsDirty = []; //set all starts to clean
 			UI();
 		}
-		function tglPotOff(ignore) { // visually hint that the off-state deadband has no effect while pot is fully ignored;
-			// intentionally NOT using .disabled here, so the displayed values still get submitted/saved
-			d.Sf.PSO.style.opacity = ignore ? 0.5 : "";
-			d.Sf.PSM.style.opacity = ignore ? 0.5 : "";
-			// drop "required" while ignored, so an emptied field cannot block saving the rest of the settings page
-			d.Sf.PSO.required = !ignore;
-			d.Sf.PSM.required = !ignore;
+		function tglPotOff(ignore) { // disable (and thus bypass required-validation for) the off-state deadband fields
+			// while the pot is fully ignored; trySubmit() conditionally re-enables them just before the actual
+			// submit so any value they currently hold (e.g. from importing a template) is still saved, while an
+			// emptied field stays disabled and excluded from submission (keeps the previously stored tuning)
+			d.Sf.PSO.disabled = ignore;
+			d.Sf.PSM.disabled = ignore;
 		}
 		function checkSi() { //on load, checks whether there are custom start fields
 			var cs = false;
