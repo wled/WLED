@@ -26,7 +26,6 @@
 #include "esp_efuse.h"
 #include "esp_chip_info.h"
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-  #include "SHA1Builder.h"
   #include <esp_mac.h>      // V5 requirement
 #endif
 #endif
