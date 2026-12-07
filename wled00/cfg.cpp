@@ -47,6 +47,7 @@ static constexpr bool validatePinsAndTypes(const unsigned* types, unsigned numTy
 // so strip.panel is only replaced by the task that also builds the matrix map. Accessed with the JSON buffer locked.
 static std::vector<WS2812FX::Panel> pendingPanels;
 static bool pendingIsMatrix = false;
+static bool pendingSave = false; // request's "sv" choice
 static bool pending2D = false;
 // AI: end
 #endif
@@ -234,6 +235,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     if (fromFS) strip.isMatrix = isMatrix; // WLED::beginStrip() will take care of setting up matrix
     else {
       pendingIsMatrix = isMatrix;
+      pendingSave = doc["sv"] | true;
       pending2D = true;
     }
   }
@@ -848,11 +850,12 @@ void apply2DConfig() {
   strip.panel.swap(pendingPanels);
   pendingPanels.clear();
   pendingPanels.shrink_to_fit();
+  bool save = pendingSave; // copy while locked: a new request may change it after release
   pending2D = false;
   releaseJSONBufferLock();
   strip.deserializeMap();       // (re)load default ledmap (will also setUpMatrix() if ledmap does not exist)
   strip.makeAutoSegments(true); // geometry changed: force re-creation of segments
-  configNeedsWrite = true;      // a save done before this call would have stored the previous panels
+  if (save) configNeedsWrite = true; // a save done before this call would have stored the previous panels
 }
 // AI: end
 #endif
