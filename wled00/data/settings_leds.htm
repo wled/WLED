@@ -247,6 +247,10 @@
 					["CBt0h","CBt0l","CBt1h","CBt1l","CBrst"].forEach(fn => { d.Sf.querySelectorAll("#mLC input[name^="+fn+"]").forEach(el=>{el.disabled=false;}); }); // ensure custom bus timing values are submitted even if mirrored/disabled
 					d.Sf.querySelectorAll("#mLC input[name^=CBen]").forEach(el=>{el.disabled=false;}); // ensure locked customize checkboxes are submitted
 					d.Sf.submit(); //https://stackoverflow.com/q/37323914
+				} else if (d.Sf.PIO.checked) {
+					// re-enabling PSO/PSM above may have made one of them invalid (e.g. an out-of-range value) and
+					// blocked the whole save - restore their disabled state to match the still-checked PIO checkbox
+					tglPotOff(true);
 				}
 			}
 		}
