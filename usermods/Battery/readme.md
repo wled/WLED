@@ -141,6 +141,7 @@ Specification from: [Molicel INR18650-M35A, 3500mAh 10A Lithium-ion battery, 3.6
 - Auto-off and low power indicator wait for the first valid reading instead of acting on the initial level
 - Low power indication always finishes its duration, also when the level recovers or becomes invalid meanwhile
 - Low power thresholds are clamped to 0-100 %, reactivation threshold stays reachable
+- Auto-off and low power indicator thresholds only constrain each other when both features are enabled
 - `addToConfig()` no longer reads the ADC as a side effect, `addToJsonState()` is guarded during boot
 - "Next update" in the info panel no longer wraps when a reading is overdue
 - Reading interval timing survives the `millis()` rollover after ~49.7 days
