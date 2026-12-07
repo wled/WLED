@@ -496,6 +496,8 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     }
     printSetFormCheckbox(settingsScript,PSTR("IP"),disablePullUp);
     printSetFormValue(settingsScript,PSTR("TT"),touchThreshold);
+    printSetFormValue(settingsScript,PSTR("PSO"),potSensitivityOff);
+    printSetFormValue(settingsScript,PSTR("PSM"),potSmoothingOff);
 #ifndef WLED_DISABLE_INFRARED
     printSetFormValue(settingsScript,PSTR("IR"),irPin);
     printSetFormValue(settingsScript,PSTR("IT"),irEnabled);

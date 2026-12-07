@@ -187,15 +187,20 @@ void handleAnalog(uint8_t b)
   #endif
   yield();                            // keep WiFi task running - analog read may take several millis on ESP8266
 
-  filteredReading[b] += POT_SMOOTHING * ((float(rawReading) / 16.0f) - filteredReading[b]); // filter raw input, and scale to [0..255]
-  unsigned aRead = max(min(int(filteredReading[b]), 255), 0);                               // squash into 8bit
-  if (aRead <= POT_SENSITIVITY) aRead = 0;                                                   // make sure that 0 and 255 are used
-  if (aRead >= 255-POT_SENSITIVITY) aRead = 255;
+  // while the strip is off, use a larger deadband (less sensitivity, more smoothing/inertia) so that pot
+  // drift or flicker cannot unexpectedly turn the strip back on (#analog-pot-deadband)
+  float smoothing = (bri == 0) ? (float(potSmoothingOff) / 100.0f) : POT_SMOOTHING;
+  unsigned sensitivity = (bri == 0) ? potSensitivityOff : POT_SENSITIVITY;
+
+  filteredReading[b] += smoothing * ((float(rawReading) / 16.0f) - filteredReading[b]); // filter raw input, and scale to [0..255]
+  unsigned aRead = max(min(int(filteredReading[b]), 255), 0);                           // squash into 8bit
+  if (aRead <= sensitivity) aRead = 0;                                                  // make sure that 0 and 255 are used
+  if (aRead >= 255-sensitivity) aRead = 255;
 
   if (buttons[b].type == BTN_TYPE_ANALOG_INVERTED) aRead = 255 - aRead;
 
   // remove noise & reduce frequency of UI updates
-  if (abs(int(aRead) - int(oldRead[b])) <= POT_SENSITIVITY) return;  // no significant change in reading
+  if (abs(int(aRead) - int(oldRead[b])) <= sensitivity) return;  // no significant change in reading
 
   DEBUG_PRINTF_P(PSTR("Analog: Raw = %u\n"), rawReading);
   DEBUG_PRINTF_P(PSTR(" Filtered = %u\n"), aRead);

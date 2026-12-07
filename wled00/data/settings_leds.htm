@@ -966,6 +966,8 @@ Swap: <select id="xw${s}" name="XW${s}">
 							addBtn(i,v.pin[0],v.type);
 						});
 						d.getElementsByName("TT")[0].value = b.tt;
+						d.getElementsByName("PSO")[0].value = b.pso;
+						d.getElementsByName("PSM")[0].value = b.psm;
 					}
 					let ir = c.hw.ir;
 					if (ir) {
@@ -1333,7 +1335,11 @@ Swap: <select id="xw${s}" name="XW${s}">
 			<button type="button" id="btn_rem" onclick="remBtn()">-</button>
 		</div>
 		Disable internal pull-up/down: <input type="checkbox" name="IP"><br>
-		Touch threshold: <input type="number" class="s" min="0" max="100" name="TT" required><br><br>
+		Touch threshold: <input type="number" class="s" min="0" max="100" name="TT" required><br>
+		Analog pot sensitivity while off: <input type="number" class="s" min="0" max="127" name="PSO" required><br>
+		<small>Deadband (0-127) applied to Analog/Analog inverted buttons while the strip is off, to ignore pot drift/flicker. Higher = less sensitive.<br></small>
+		Analog pot smoothing while off: <input type="number" class="s" min="1" max="100" name="PSM" required> %<br>
+		<small>Lower = more inertia/stability while off, higher = more responsive.<br></small><br>
 	</div>
 	<div class="sec">
 		<h3>IR Remote</h3>
