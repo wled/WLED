@@ -101,11 +101,13 @@ class UMBattery
         }
 
         /**
-         * check if voltage is within specified voltage range, allow 25% under / 10% over voltage
+         * check if voltage is within specified voltage range, allow 50% under / 10% over voltage
+         * the low bound stays below any voltage a real cell shows under load or at its protection cut-off,
+         * so deep discharge still counts as valid (level 0, triggers auto-off); lower readings indicate a sensor fault
          */
         bool isValidVoltage(float newVoltage)
         {
-            return newVoltage >= this->getMinVoltage() * 0.75f && newVoltage <= this->getMaxVoltage() * 1.1f;
+            return newVoltage >= this->getMinVoltage() * 0.5f && newVoltage <= this->getMaxVoltage() * 1.1f;
         }
 
         // out-of-range readings are stored as -1 (invalid)
