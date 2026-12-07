@@ -246,9 +246,7 @@ void WLED::loop()
     BusManager::setBrightness16(scaledBri16(bri<<8)); // fix re-initialised bus' brightness #4005 and #4824
     configNeedsWrite = true;
   }
-  #ifndef WLED_DISABLE_2D
-  apply2DConfig(); // 2D settings received via /json/cfg; effects can't be running here (loop context)
-  #endif
+  applyPendingConfig(); // follow-up for settings received via /json/cfg; effects can't be running here (loop context)
   if (loadLedmap >= 0) {
     strip.deserializeMap(loadLedmap);
     loadLedmap = -1;

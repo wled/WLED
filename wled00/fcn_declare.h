@@ -43,9 +43,7 @@ bool verifyConfig();
 bool configBackupExists();
 void resetConfig();
 bool deserializeConfig(JsonObject doc, bool fromFS = false);
-#ifndef WLED_DISABLE_2D
-void apply2DConfig();
-#endif
+void applyPendingConfig();
 bool deserializeConfigFromFS();
 bool deserializeConfigSec();
 void serializeConfig(JsonObject doc);
