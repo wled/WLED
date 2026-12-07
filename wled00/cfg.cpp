@@ -400,6 +400,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(touchThreshold, btn_obj[F("tt")]);
   CJSON(potSensitivityOff, btn_obj[F("pso")]);
   CJSON(potSmoothingOff, btn_obj[F("psm")]);
+  CJSON(potIgnoreOff, btn_obj[F("pio")]);
   bool pull = btn_obj[F("pull")] | (!disablePullUp); // if true, pullup is enabled
   disablePullUp = !pull;
   JsonArray hw_btn_ins = btn_obj["ins"];
@@ -1117,6 +1118,7 @@ void serializeConfig(JsonObject root) {
   setConfigValue(hw_btn, F("tt"), touchThreshold);
   setConfigValue(hw_btn, F("pso"), potSensitivityOff);
   setConfigValue(hw_btn, F("psm"), potSmoothingOff);
+  setConfigValue(hw_btn, F("pio"), potIgnoreOff);
   setConfigValue(hw_btn, "mqtt", buttonPublishMqtt);
 
   JsonObject hw_ir = hw.createNestedObject("ir");

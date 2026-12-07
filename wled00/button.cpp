@@ -177,6 +177,8 @@ void handleAnalog(uint8_t b)
   static float filteredReading[WLED_MAX_BUTTONS] = {0.0f};
   unsigned rawReading;    // raw value from analogRead, scaled to 12bit
 
+  if (potIgnoreOff && bri == 0) return; // user opted to fully ignore analog pot input while the strip is off
+
   DEBUG_PRINTF_P(PSTR("Analog: Reading button %u\n"), b);
 
   #ifdef ESP8266

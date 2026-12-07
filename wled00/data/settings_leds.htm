@@ -115,6 +115,7 @@
 			}, ()=>{
 				checkSi();
 				setABL();
+				tglPotOff(d.Sf.PIO.checked);
 				d.Sf.addEventListener("submit", trySubmit);
 				if (d.um_p[0]==-1) d.um_p.shift();
 				fetchPinInfo(pinDropdowns);
@@ -876,6 +877,10 @@ Swap: <select id="xw${s}" name="XW${s}">
 			if (!customStarts) startsDirty = []; //set all starts to clean
 			UI();
 		}
+		function tglPotOff(ignore) { // enable/disable the off-state deadband fields depending on "ignore pot while off"
+			d.Sf.PSO.disabled = ignore;
+			d.Sf.PSM.disabled = ignore;
+		}
 		function checkSi() { //on load, checks whether there are custom start fields
 			var cs = false;
 			for (var i=1; i < gEBCN("iST").length; i++) {
@@ -968,6 +973,8 @@ Swap: <select id="xw${s}" name="XW${s}">
 						d.getElementsByName("TT")[0].value = b.tt;
 						d.getElementsByName("PSO")[0].value = b.pso;
 						d.getElementsByName("PSM")[0].value = b.psm;
+						d.getElementsByName("PIO")[0].checked = !!b.pio;
+						tglPotOff(!!b.pio);
 					}
 					let ir = c.hw.ir;
 					if (ir) {
@@ -1336,6 +1343,8 @@ Swap: <select id="xw${s}" name="XW${s}">
 		</div>
 		Disable internal pull-up/down: <input type="checkbox" name="IP"><br>
 		Touch threshold: <input type="number" class="s" min="0" max="100" name="TT" required><br>
+		Ignore analog pot while off: <input type="checkbox" name="PIO" onchange="tglPotOff(this.checked)"><br>
+		<small>Fully ignores Analog/Analog inverted buttons while the strip is off (no reaction to drift, flicker, or movement until turned back on).<br></small>
 		Analog pot sensitivity while off: <input type="number" class="s" min="0" max="127" name="PSO" required><br>
 		<small>Deadband (0-127) applied to Analog/Analog inverted buttons while the strip is off, to ignore pot drift/flicker. Higher = less sensitive.<br></small>
 		Analog pot smoothing while off: <input type="number" class="s" min="1" max="100" name="PSM" required> %<br>
