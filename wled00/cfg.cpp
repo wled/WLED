@@ -65,9 +65,9 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   JsonObject nw = doc["nw"];
 #ifndef WLED_DISABLE_ESPNOW
   CJSON(enableESPNow, nw[F("espnow")]);
-  linked_remotes.clear();
   JsonVariant lrem = nw[F("linked_remote")];
-  if (!lrem.isNull()) {
+  if (!lrem.isNull()) { // keep current remotes if not present (partial /json/cfg update)
+    linked_remotes.clear();
      if (lrem.is<JsonArray>()) {
       for (size_t i = 0; i < lrem.size(); i++) {
         std::array<char, 13> entry{};
@@ -183,13 +183,13 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   uint16_t total = hw_led[F("total")] | strip.getLengthTotal();
   uint16_t ablMilliampsMax = hw_led[F("maxpwr")] | BusManager::ablMilliampsMax();
   BusManager::setMilliampsMax(ablMilliampsMax);
-  Bus::setGlobalAWMode(hw_led[F("rgbwm")] | AW_GLOBAL_DISABLED);
+  Bus::setGlobalAWMode(hw_led[F("rgbwm")] | Bus::getGlobalAWMode()); // initial value maps to AW_GLOBAL_DISABLED
   CJSON(strip.correctWB, hw_led["cct"]);
   CJSON(strip.cctFromRgb, hw_led[F("cr")]);
   CJSON(cctICused, hw_led[F("ic")]);
   uint8_t cctBlending = hw_led[F("cb")] | Bus::getCCTBlend();
   Bus::setCCTBlend(cctBlending);
-  unsigned targetFPS = hw_led["fps"] | WLED_FPS;
+  unsigned targetFPS = hw_led["fps"] | strip.getTargetFps(); // initial value is WLED_FPS
   strip.setTargetFps(targetFPS); //unlimited if 0, default 42 FPS
 
   #ifndef WLED_DISABLE_2D
@@ -383,9 +383,9 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   if (hw_led["rev"] && BusManager::getNumBusses()) BusManager::getBus(0)->setReversed(true); //set 0.11 global reversed setting for first bus
 
   // read color order map configuration
-  BusManager::getColorOrderMap().reset(); // clear stale entries in case config is re-loaded without reboot
   JsonArray hw_com = hw[F("com")];
-  if (!hw_com.isNull()) {
+  if (!hw_com.isNull()) { // keep current map if not present (partial /json/cfg update)
+    BusManager::getColorOrderMap().reset(); // clear stale entries in case config is re-loaded without reboot
     BusManager::getColorOrderMap().reserve(std::min(hw_com.size(), (size_t)WLED_MAX_COLOR_ORDER_MAPPINGS));
     for (JsonObject entry : hw_com) {
       uint16_t start = entry["start"] | 0;
@@ -565,17 +565,20 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(paletteBlend, light[F("pal-mode")]);
   CJSON(strip.autoSegments, light[F("aseg")]);
 
-  CJSON(gammaCorrectVal, light["gc"]["val"]); // default 2.2
-  float light_gc_bri = light["gc"]["bri"] | 1.0f; // default to 1.0 (false)
-  float light_gc_col = light["gc"]["col"] | gammaCorrectVal; // default to gammaCorrectVal (true)
-  if (light_gc_bri != 1.0f) gammaCorrectBri = true;
-  else                      gammaCorrectBri = false;
-  if (light_gc_col != 1.0f) gammaCorrectCol = true;
-  else                      gammaCorrectCol = false;
-  if (gammaCorrectVal < 0.1f || gammaCorrectVal > 3) {
-    gammaCorrectVal = 1.0f; // no gamma correction
-    gammaCorrectBri = false;
-    gammaCorrectCol = false;
+  JsonObject light_gc = light["gc"];
+  if (!light_gc.isNull()) { // keep current gamma settings if not present (partial /json/cfg update); defaults are set in wled.h
+    CJSON(gammaCorrectVal, light_gc["val"]); // default 2.2
+    float light_gc_bri = light_gc["bri"] | 1.0f; // default to 1.0 (false)
+    float light_gc_col = light_gc["col"] | gammaCorrectVal; // default to gammaCorrectVal (true)
+    if (light_gc_bri != 1.0f) gammaCorrectBri = true;
+    else                      gammaCorrectBri = false;
+    if (light_gc_col != 1.0f) gammaCorrectCol = true;
+    else                      gammaCorrectCol = false;
+    if (gammaCorrectVal < 0.1f || gammaCorrectVal > 3) {
+      gammaCorrectVal = 1.0f; // no gamma correction
+      gammaCorrectBri = false;
+      gammaCorrectCol = false;
+    }
   }
   BusManager::updateGammaUse(true);
 
