@@ -111,8 +111,8 @@ bool findWledMetadata(const uint8_t* binaryData, size_t dataSize, wled_metadata_
         // Valid structure found - copy entire structure
         *extractedDesc = candidate;
         
-        DEBUG_PRINTF_P(PSTR("Extracted WLED structure at offset %u: '%s'\n"), 
-                      offset, extractedDesc->release_name);
+        DEBUG_PRINTF_P(PSTR("Extracted WLED structure at offset %u: '%.*s'\n"), 
+                      offset, (int)sizeof(extractedDesc->release_name), extractedDesc->release_name);
         return true;
       }
     }
