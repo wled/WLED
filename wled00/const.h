@@ -685,9 +685,17 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define TOUCH_THRESHOLD 32 // limit to recognize a touch, higher value means more sensitive
 
 // analog potentiometer (BTN_TYPE_ANALOG/_INVERTED) deadband applied while the strip is off (bri == 0),
-// to ignore pot drift/noise that would otherwise unexpectedly turn the strip back on
-#define POT_SENSITIVITY_OFF 12  // changes below this amount (0-255 scale) are ignored while off; higher = less sensitive
-#define POT_SMOOTHING_OFF   18  // smoothing factor in % (1-100) while off; lower = more inertia/stability, higher = more responsive
+// to ignore pot drift/noise that would otherwise unexpectedly turn the strip back on.
+// all 3 defaults below can be overridden per-environment via build_flags, e.g. -D POT_SENSITIVITY_OFF=20
+#ifndef POT_SENSITIVITY_OFF
+  #define POT_SENSITIVITY_OFF 12  // changes below this amount (0-255 scale) are ignored while off; higher = less sensitive
+#endif
+#ifndef POT_SMOOTHING_OFF
+  #define POT_SMOOTHING_OFF   18  // smoothing factor in % (1-100) while off; lower = more inertia/stability, higher = more responsive
+#endif
+#ifndef POT_IGNORE_OFF
+  #define POT_IGNORE_OFF      0   // if 1, analog pot input is fully ignored while strip is off (bri==0), regardless of the deadband above
+#endif
 
 // Size of buffer for API JSON object (increase for more segments)
 #ifdef ESP8266
