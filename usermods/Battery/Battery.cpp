@@ -22,9 +22,11 @@ class UsermodBattery : public Usermod {
     float alpha = USERMOD_BATTERY_AVERAGING_ALPHA;
 
     // --- Timing ---
+    // longer intervals would let the battery drain past the auto-off threshold between two readings
+    static constexpr unsigned long MAX_READING_INTERVAL = 10UL * 60 * 1000; // 10 minutes
+    static_assert(USERMOD_BATTERY_INITIAL_DELAY <= MAX_READING_INTERVAL, "USERMOD_BATTERY_INITIAL_DELAY must not exceed 10 minutes");
+    static_assert(USERMOD_BATTERY_MEASUREMENT_INTERVAL <= MAX_READING_INTERVAL, "USERMOD_BATTERY_MEASUREMENT_INTERVAL must not exceed 10 minutes");
     unsigned long initialDelay = USERMOD_BATTERY_INITIAL_DELAY;
-    bool initialDelayComplete = false;
-    bool isFirstVoltageReading = true;
     unsigned long readingInterval = USERMOD_BATTERY_MEASUREMENT_INTERVAL;
     unsigned long nextReadTime = 0;
 
@@ -64,6 +66,12 @@ class UsermodBattery : public Usermod {
 
     float dot2round(float x) {
       return roundf(x * 100.0f) / 100.0f;
+    }
+
+    // true once millis() has reached the given deadline; the signed difference stays correct across the millis() rollover after ~49.7 days,
+    // but only for deadlines less than 2^31 ms (~24.8 days) ahead - delays are capped far below that at MAX_READING_INTERVAL
+    static bool timeReached(unsigned long deadline) {
+      return (long)(millis() - deadline) >= 0;
     }
 
     void turnOff() {
@@ -115,7 +123,7 @@ class UsermodBattery : public Usermod {
       doc[F("stat_t")] = topic;
       String nameLower = name;
       nameLower.toLowerCase();
-      sprintf_P(uid, PSTR("%s_%s_%s"), escapedMac.c_str(), nameLower.c_str(), type);
+      snprintf_P(uid, sizeof(uid), PSTR("%s_%s_%s"), escapedMac.c_str(), nameLower.c_str(), type.c_str());
       doc[F("uniq_id")] = uid;
       doc[F("dev_cla")] = deviceClass;
       doc[F("exp_aft")] = 1800;
@@ -138,7 +146,7 @@ class UsermodBattery : public Usermod {
       device[F("mdl")]  = F(WLED_PRODUCT_NAME);
       device[F("sw")]   = versionString;
 
-      sprintf_P(buf, PSTR("homeassistant/%s/%s/%s/config"), type, mqttClientID, uid);
+      snprintf_P(buf, sizeof(buf), PSTR("homeassistant/%s/%s/%s/config"), type.c_str(), mqttClientID, uid);
       DEBUG_PRINTLN(buf);
       size_t payload_size = serializeJson(doc, json_str);
       DEBUG_PRINTLN(json_str);
@@ -206,14 +214,10 @@ class UsermodBattery : public Usermod {
 
       lowPowerIndicator();
 
-      // Handling the initial delay
-      if (!initialDelayComplete && millis() < nextReadTime) return;
-
-      if (!initialDelayComplete) {
-        initialDelayComplete = true;
-        // Set the regular interval after initial delay
-        nextReadTime = millis() + readingInterval;
-      }
+      // first reading once the initial delay (set in setup()) has elapsed, then every readingInterval;
+      // the first reading uses the same validation as all others and seeds the filter via the invalid initial voltage
+      if (!timeReached(nextReadTime)) return;
+      nextReadTime = millis() + readingInterval;
 
       // nothing to read without a (successfully allocated) pin
       #ifdef ARDUINO_ARCH_ESP32
@@ -221,16 +225,6 @@ class UsermodBattery : public Usermod {
       #else
         if (batteryPin < 0) return;
       #endif
-
-      // Make the first voltage reading after the initial delay has elapsed
-      if (isFirstVoltageReading) {
-        bat->setVoltage(readVoltage());
-        isFirstVoltageReading = false;
-      }
-
-      // check the battery level every USERMOD_BATTERY_MEASUREMENT_INTERVAL (ms)
-      if (millis() < nextReadTime) return;
-      nextReadTime = millis() + readingInterval;
 
       initializing = false;
       float rawValue = readVoltage();
@@ -283,8 +277,8 @@ class UsermodBattery : public Usermod {
       JsonArray infoVoltage = user.createNestedArray(F("Battery voltage"));
       JsonArray infoNextUpdate = user.createNestedArray(F("Next update"));
 
-      unsigned long now = millis();
-      infoNextUpdate.add(nextReadTime > now ? (nextReadTime - now) / 1000 : 0);
+      long remaining = (long)(nextReadTime - millis());
+      infoNextUpdate.add(remaining > 0 ? remaining / 1000 : 0);
       infoNextUpdate.add(F(" sec"));
 
       if (initializing) {
@@ -468,21 +462,21 @@ class UsermodBattery : public Usermod {
     //  Validated setters
     // =============================================
 
-    // minimum repetition is 3000ms (3s)
+    // repetition between 3000 ms (3 s) and MAX_READING_INTERVAL (10 min)
     void setReadingInterval(unsigned long newReadingInterval) {
-      readingInterval = max((unsigned long)3000, newReadingInterval);
+      readingInterval = constrain(newReadingInterval, 3000UL, (unsigned long)MAX_READING_INTERVAL);
     }
 
     // auto-off threshold in percent (0-100); cannot be above the indicator threshold while the indicator is enabled
     void setAutoOffThreshold(int8_t threshold) {
       autoOffThreshold = min((int8_t)100, max((int8_t)0, threshold));
-      autoOffThreshold = lowPowerIndicatorEnabled /*&& autoOffEnabled*/ ? min(lowPowerIndicatorThreshold - 1, (int)autoOffThreshold) : autoOffThreshold;
+      autoOffThreshold = lowPowerIndicatorEnabled && autoOffEnabled ? min(lowPowerIndicatorThreshold - 1, (int)autoOffThreshold) : autoOffThreshold;
     }
 
     // low-power-indicator threshold in percent (0-100); cannot be below the auto-off threshold while auto-off is enabled
     void setLowPowerIndicatorThreshold(int8_t threshold) {
       lowPowerIndicatorThreshold = threshold;
-      lowPowerIndicatorThreshold = autoOffEnabled /*&& lowPowerIndicatorEnabled*/ ? max(autoOffThreshold + 1, (int)lowPowerIndicatorThreshold) : max(5, (int)lowPowerIndicatorThreshold);
+      lowPowerIndicatorThreshold = autoOffEnabled && lowPowerIndicatorEnabled ? max(autoOffThreshold + 1, (int)lowPowerIndicatorThreshold) : max(5, (int)lowPowerIndicatorThreshold);
       lowPowerIndicatorThreshold = min(100, (int)lowPowerIndicatorThreshold);
     }
 

@@ -856,8 +856,9 @@ void mode_android(void) {
   uint32_t* counter = reinterpret_cast<uint32_t*>(SEGENV.data);
   unsigned size = SEGENV.aux1 >> 1; // upper 15 bit
   unsigned shrinking = SEGENV.aux1 & 0x01; // lowest bit
-  if(strip.now >= SEGENV.step) {
-    SEGENV.step = strip.now + 3 + ((8 * (uint32_t)(255 - SEGMENT.speed)) / SEGLEN);
+  uint32_t wait = 3 + ((8 * (uint32_t)(255 - SEGMENT.speed)) / SEGLEN);
+  if (strip.now - SEGENV.step >= wait) {
+    SEGENV.step = strip.now;
     if (size > (SEGMENT.intensity * SEGLEN) / 255)
       shrinking = 1;
     else if (size < 2)
@@ -1079,13 +1080,16 @@ static const char _data_FX_MODE_TRAFFIC_LIGHT[] PROGMEM = "Traffic Light@!,US st
 /*
  * Sec flashes running on prim.
  */
-#define FLASH_COUNT 4
+static constexpr uint32_t FLASH_COUNT = 4;
+static constexpr uint32_t MAX_CHASE_FLASH_DELAY = 10 + (30 * 255 / 2); // maximum speed-based interval at SEGLEN == 2
+
 void mode_chase_flash(void) {
   if (SEGLEN <= 1) FX_FALLBACK_STATIC;
   unsigned now = strip.now; // save time for delay calculation
   bool advance = true;
+  uint32_t stepDelta = now - SEGENV.step; // this wraps until now >= SEGENV.step, ensuring correct timing even with overflow / timebase reset
   unsigned flash_step = SEGENV.aux1 % ((FLASH_COUNT * 2) + 1);
-  if (now < SEGENV.step)
+  if (stepDelta > UINT32_MAX - MAX_CHASE_FLASH_DELAY)
     advance = false; // limit update rate but render every frame for smooth transitions
   else
     SEGENV.aux1++;
@@ -1122,7 +1126,8 @@ void mode_chase_flash_random(void) {
   if (SEGLEN <= 1) FX_FALLBACK_STATIC;
   unsigned now = strip.now; // save time for delay calculation
   bool advance = true;
-  if (now < SEGENV.step) {
+  uint32_t stepDelta = now - SEGENV.step; // this wraps until now >= SEGENV.step, ensuring correct timing even with overflow / timebase reset
+  if (stepDelta > UINT32_MAX - MAX_CHASE_FLASH_DELAY) {
     SEGENV.call--; // revert increment to skip moving the animation forward and just render the same frame again
     advance = false;
   }
@@ -1213,8 +1218,10 @@ void mode_larson_scanner(void) {
   const unsigned pixels = SEGLEN / speed; // how many pixels to advance per frame
 
   SEGMENT.fade_out(255-SEGMENT.intensity);
+  uint32_t delay = SEGMENT.custom1 * 25; // multiply by 25ms
 
-  if (SEGENV.step > strip.now) return;  // we have a pause
+  const uint32_t remaining = SEGENV.step - strip.now; // wrap-safe
+  if (remaining < delay) return;  // we have a pause
 
   unsigned index = SEGENV.aux1 + pixels;
   // are we slow enough to use frames per pixel?
@@ -1230,7 +1237,7 @@ void mode_larson_scanner(void) {
     SEGENV.aux0 = !SEGENV.aux0; // change direction
     SEGENV.aux1 = 0;            // reset position
     // set delay
-    if (SEGENV.aux0 || SEGMENT.check2) SEGENV.step = strip.now + SEGMENT.custom1 * 25; // multiply by 25ms
+    if (SEGENV.aux0 || SEGMENT.check2) SEGENV.step = strip.now + delay;
     else SEGENV.step = 0;
 
   } else {
@@ -2379,13 +2386,24 @@ void mode_meteor() {
   if (SEGLEN <= 1) FX_FALLBACK_STATIC;
   if (!SEGENV.allocateData(SEGLEN)) FX_FALLBACK_STATIC; //allocation failed
   const bool meteorSmooth = SEGMENT.check3;
+  const bool slow = SEGMENT.check2;
   byte* trail = SEGENV.data;
 
   const unsigned meteorSize = 1 + SEGLEN / 20; // 5%
+  // custom3 is not exposed as a slider; it doubles as a one-time init flag (default c3=1 in metadata).
+  // Legacy configs predating the "# of Meteors" control may carry a leftover custom1 value, which would
+  // render an unexpected meteor count. If custom3 is not 1, treat the config as legacy: reset custom1 to
+  // 0 (single meteor) and mark custom3=1 so this migration runs only once.
+  if (SEGMENT.custom3 != 1) {
+    SEGMENT.custom1 = 0;
+    SEGMENT.custom3 = 1;
+  }
+  // clamp to SEGLEN so meteors get distinct start indices on very short segments (avoids duplicates)
+  const unsigned numMeteors = min((unsigned)(1 + (SEGMENT.custom1 >> 5)), (unsigned)SEGLEN); // 1..8 meteors
   uint16_t meteorstart;
   if(meteorSmooth) meteorstart = map((SEGENV.step >> 6 & 0xFF), 0, 255, 0, SEGLEN -1);
   else {
-    unsigned counter = strip.now * ((SEGMENT.speed >> 2) + 8);
+    unsigned counter = strip.now * (slow ? (SEGMENT.speed >> 4) + 1 : (SEGMENT.speed >> 2) + 8);
     meteorstart = (counter * SEGLEN) >> 16;
   }
 
@@ -2417,29 +2435,31 @@ void mode_meteor() {
     }
   }
 
-  // draw meteor
-  for (unsigned j = 0; j < meteorSize; j++) {
-    unsigned index = (meteorstart + j) % SEGLEN;
-    if(meteorSmooth) {
+  // draw meteor(s), evenly spaced along the strip
+  for (unsigned m = 0; m < numMeteors; m++) {
+    unsigned start = (meteorstart + m * SEGLEN / numMeteors) % SEGLEN;
+    for (unsigned j = 0; j < meteorSize; j++) {
+      unsigned index = (start + j) % SEGLEN;
+      if (meteorSmooth) {
         trail[index] = max;
         uint32_t col = SEGMENT.check1 ? SEGMENT.color_from_palette(index, true, false, 0, trail[index]) : SEGMENT.color_from_palette(trail[index], false, true, 255);
         SEGMENT.setPixelColor(index, col);
-    }
-    else{
-      int idx = 255;
-      int i = trail[index] = max;
-      if (!SEGMENT.check1) {
-        i = map(index,0,SEGLEN,0,max);
-        idx = 0;
+      } else {
+        int idx = 255;
+        int i = trail[index] = max;
+        if (!SEGMENT.check1) {
+          i = map(index,0,SEGLEN,0,max);
+          idx = 0;
+        }
+        uint32_t col = SEGMENT.color_from_palette(i, false, false, idx, 255); // full brightness
+        SEGMENT.setPixelColor(index, col);
       }
-      uint32_t col = SEGMENT.color_from_palette(i, false, false, idx, 255); // full brightness
-      SEGMENT.setPixelColor(index, col);
     }
   }
 
-  SEGENV.step += SEGMENT.speed +1;
+  SEGENV.step += (slow ? SEGMENT.speed >> 3 : SEGMENT.speed) + 1;
 }
-static const char _data_FX_MODE_METEOR[] PROGMEM = "Meteor@!,Trail,,,,Gradient,,Smooth;;!;1";
+static const char _data_FX_MODE_METEOR[] PROGMEM = "Meteor@!,Trail,# of Meteors,,,Gradient,Slow,Smooth;;!;1;c1=0,c3=1";
 
 
 //Railway Crossing / Christmas Fairy lights
@@ -2747,7 +2767,7 @@ void mode_halloween_eyes()
 
   data.state = static_cast<eyeState>(data.state % eyeState::count);
   unsigned duration = max(uint16_t{1u}, data.duration);
-  const uint32_t elapsedTime = strip.now - data.startTime;
+  const uint32_t elapsedTime = min<uint32_t>(strip.now - data.startTime, UINT16_MAX);
 
   switch (data.state) {
     case eyeState::initializeOn: {
@@ -2813,7 +2833,7 @@ void mode_halloween_eyes()
       // eyes-on but currently blinking state:
       // - wait until the blink time is over, then switch back to eyes-on
 
-      if (strip.now >= data.blinkEndTime) {
+      if ((int32_t)(strip.now - data.blinkEndTime) >= 0) {
         data.state = eyeState::on;
       }
       break;
@@ -3975,7 +3995,7 @@ void mode_tetrix(void) {
       // initialize dropping on first call or segment full
       if (SEGENV.call == 0) {
         drop->stack = 0;                  // reset brick stack size
-        drop->step = strip.now + 2000;     // start by fading out strip
+        drop->step = strip.now + 2000;    // start by fading out strip note: this can bleed into drop state, but very rare and harmless
         if (SEGMENT.check1) drop->col = 0;// use only one color from palette
       }
 
@@ -4015,7 +4035,8 @@ void mode_tetrix(void) {
 
       if (drop->step > 2) {               // fade strip
         drop->brick = 0;                  // reset brick size (no more growing)
-        if (drop->step > strip.now) {
+        const uint32_t remaining = drop->step - strip.now;  // wrap-safe
+        if (remaining > 0 && remaining <= 2000) {
           // allow fading of virtual strip
           for (unsigned i = 0; i < SEGLEN; i++) SEGMENT.blendPixelColor(indexToVStrip(i, stripNr), SEGCOLOR(1), 25); // 10% blend
         } else {
@@ -5080,6 +5101,151 @@ void mode_FlowStripe(void) {
   }
 } // mode_FlowStripe()
 static const char _data_FX_MODE_FLOWSTRIPE[] PROGMEM = "Flow Stripe@Hue speed,Effect speed;;!;pal=11";
+
+
+/*
+*  Morse Code by Bob Loeffler (#5252) - size optimized and extended by @dedehai
+*  Adapted from code by automaticaddison.com and optimized using claude.ai
+*/
+
+// Bit manipulation macros
+#define SET_BIT8(arr, i) ((arr)[(i) >> 3] |= (1 << ((i) & 7)))
+#define GET_BIT8(arr, i) (((arr)[(i) >> 3] & (1 << ((i) & 7))) != 0)
+
+// Morse lookup as a binary tree: the index in the char array is the morse code (0 = dot, 1 = dash) with a leading "1"
+// for example the second char is 'E' at index 2 (binary 10), discard the "1" -> 0 (dot)
+// Finding the Morse code for a character can be done by finding the index using strchr()
+// Tree structure: the char at index i has its "dot" child at 2i and its "dash" child at 2i+1
+static const char morseTree[] =
+  "  ETIANMSURWDKGO" "HVF L PJBXCYZQ  " "54 3   2& +    1" "6=/   ( 7   8 90" // note: 16-char block strings are concatenated at compile time
+  "            ?   " "     .    @   ' " " -         ! )  " "   ,    :";
+
+#define MORSE_MAX_LEN  1023
+#define MORSE_WORD_GAP 7    // 7 empty pixels in a row mark the end of a word
+
+struct MorseData {
+  uint16_t hash;                               // detects text / option changes
+  uint16_t length;                             // pattern length in pixels
+  uint8_t  words;                              // word count (for color spacing)
+  uint8_t  bits[(MORSE_MAX_LEN + 7) / 8];      // 1 bit per pixel
+};
+
+// Append 'count' pixels (lit or empty) to the pattern
+static void morse_put(MorseData &m, bool on, uint8_t count) {
+  while (count-- && m.length < MORSE_MAX_LEN) {
+    if (on) SET_BIT8(m.bits, m.length);
+    m.length++;
+  }
+}
+
+// Append one character; idx = index of the character in morseTree
+static void morse_addchar(MorseData &m, uint8_t idx) {
+  uint8_t bit = 0x40;
+  while (!(idx & bit)) bit >>= 1;               // skip to the leading 1 (marker bit)
+  while (bit >>= 1) {                           // one pass per dot/dash
+    morse_put(m, true, (idx & bit) ? 3 : 1);    // dot = 1 pixel, dash = 3 pixels
+    morse_put(m, false, 1);                     // 1 gap between elements
+  }
+  morse_put(m, false, 2);                       // +2 = 3 gaps between letters
+}
+
+static void mode_morsecode(void) {
+  if (SEGLEN < 1) FX_FALLBACK_STATIC;
+  if (!SEGENV.allocateData(sizeof(MorseData))) FX_FALLBACK_STATIC;
+  MorseData *m = reinterpret_cast<MorseData*>(SEGENV.data);
+
+  // Get the text to display
+  char text[WLED_MAX_SEGNAME_LEN+1];
+  if (SEGMENT.name && *SEGMENT.name) strlcpy(text, SEGMENT.name, sizeof(text));
+  else strcpy_P(text, PSTR("I Love WLED!"));
+
+  // 16-bit hash of text + option flags decides whether to rebuild the pattern
+  uint16_t hash = SEGMENT.check2 | (SEGMENT.check3 << 1);
+  for (const char *c = text; *c; c++) hash = hash * 33 + *c;
+
+  // ---- Build the pattern (first call, or text/options changed) ----
+  if (SEGENV.call == 0 || hash != m->hash) {
+    m->hash = hash;
+    m->length = 0;
+    memset(m->bits, 0, sizeof(m->bits));
+    uint8_t words = 1;
+
+    for (const char *c = text; *c && m->length <= MORSE_MAX_LEN - 24; c++) {
+      char ch = toupper(*c);
+      if (ch == ' ') {                                  // 3 gaps after the letter + 4 = 7 between words
+        words++;
+        morse_put(*m, false, 4);
+        continue;
+      }
+      if (!isalnum(ch) && !SEGMENT.check2) continue;    // punctuation is optional
+      const char *p = strchr(morseTree, ch);
+      if (!p) continue;                                 // skip characters not in the morseTree
+      uint8_t idx = p - morseTree;                      // index of the character in morseTree = char morse code in binary
+      morse_addchar(*m, idx);
+    }
+
+    if (SEGMENT.check3) morse_addchar(*m, 42);          // end of message ".-.-."
+    morse_put(*m, false, MORSE_WORD_GAP+4);             // double word gap at end of message
+    m->words = words;
+    SEGENV.aux0 = 0;                                    // restart
+  }
+
+  // Timing: advance one step per tick
+  uint32_t it = strip.now / (50 + (255 - SEGMENT.speed) * 3);
+  if (SEGENV.step != it) { SEGENV.aux0++; SEGENV.step = it; }
+
+  const uint16_t length = m->length;                  // length of the Morse code pattern in pixels
+  const uint16_t scroll      = SEGENV.aux0 % length;  // pattern index currently shown on pixel 0
+  const uint8_t  wordSpacing = 255 / m->words;        // spread word colors evenly
+  const uint8_t  hueStep     = SEGMENT.custom3;       // hue change per pixel, 0 = color by word
+  const bool     useWheel    = SEGMENT.palette > 0;   // otherwise use the selected palette
+
+  // Flash mode: whole strip blinks the message
+  if (SEGMENT.check1) {
+    for (int i = 0; i < SEGLEN; i++) {
+      uint8_t colorPos;
+      colorPos = i * hueStep;
+      bool lightUp = GET_BIT8(m->bits, SEGENV.aux0 % length);
+      SEGMENT.setPixelColor(i, lightUp ? SEGMENT.color_wheel(colorPos) : BLACK);
+    }
+    return;
+  }
+  // Scroll mode: paint the message onto the strip with scrolling
+  SEGMENT.fill(BLACK);
+  int word = 0;
+  int emptyRun = 0;
+
+  for (uint16_t index = 0; index < length; index++) {
+    if (!GET_BIT8(m->bits, index)) {
+      emptyRun++;
+      if (emptyRun == MORSE_WORD_GAP) word++; // word gap detected, count word (for coloring below)
+      continue; // skip non-lit pixels
+    }
+    emptyRun = 0;
+
+    // Scrolling means pattern index N is shown on pixel (N - scroll), wrapped around.
+    // If the strip is longer than the pattern, the pattern repeats every 'length' pixels.
+    int firstPixel = (index + length - scroll) % length;
+
+    for (int pixel = firstPixel; pixel < SEGLEN; pixel += length) {
+      uint8_t colorPos;
+
+      if (hueStep == 0) {                           // color by word: each word gets its own color
+        colorPos = word * wordSpacing;
+        if (useWheel) colorPos += SEGENV.aux0 / 4;  // slowly cycle the hue
+      } else {                                      // gradient along the strip, hueStep per pixel
+        colorPos = pixel * hueStep;
+        if (useWheel) colorPos += SEGENV.aux0;      // cycle the hue as it scrolls
+      }
+
+      SEGMENT.setPixelColor(pixel, SEGMENT.color_wheel(colorPos)); // uses HSV color if pal=0, use palette otherwise
+    }
+  }
+}
+static const char _data_FX_MODE_MORSECODE[] PROGMEM = "Morse Code@!,,,,Color,Flash,Punctuation,EndOfMessage;;!;1;sx=192,c3=0,o2=1";
+
+#undef SET_BIT8
+#undef GET_BIT8
 
 /*
   Shimmer effect: moves a gradient with optional modulators across the strip at a given interval, up to 60 seconds
@@ -6160,14 +6326,14 @@ void mode_2Dspaceships(void) {    //// Space ships by stepko (c)05.02.21 [https:
   const int cols = SEG_W;
   const int rows = SEG_H;
 
-  uint32_t tb = strip.now >> 12;  // every ~4s
-  if (tb > SEGENV.step) {
+  uint32_t tb = strip.now >> 12;  // every ~4s (2^12 is ~4096 ms)
+  if (((SEGENV.step - tb) & 0xFFFFF) > 3) {
     int dir = ++SEGENV.aux0;
     dir  += (int)hw_random8(3)-1;
     if      (dir > 7) SEGENV.aux0 = 0;
     else if (dir < 0) SEGENV.aux0 = 7;
     else              SEGENV.aux0 = dir;
-    SEGENV.step = tb + hw_random8(4);
+    SEGENV.step = (tb + hw_random8(4)) & 0xFFFFF;
   }
 
   SEGMENT.fadeToBlackBy(map(SEGMENT.speed, 0, 255, 248, 16));
@@ -6396,10 +6562,11 @@ void mode_2Dfloatingblobs(void) {
   }
 
   SEGMENT.fadeToBlackBy((SEGMENT.custom2>>3)+1);
+  bool colorTick = (SEGENV.step - strip.now) > 2000;  // true = timer expired or stale
 
   // Bounce balls around
   for (size_t i = 0; i < Amount; i++) {
-    if (SEGENV.step < strip.now) blob->color[i] += 4; // slowly change color
+    if (colorTick) blob->color[i] += 4; // slowly change color
     // change radius if needed
     if (blob->grow[i]) {
       // enlarge radius until it is >= 4
@@ -6446,7 +6613,7 @@ void mode_2Dfloatingblobs(void) {
   }
   SEGMENT.blur(SEGMENT.custom1>>2);
 
-  if (SEGENV.step < strip.now) SEGENV.step = strip.now + 2000; // change colors every 2 seconds
+  if (colorTick) SEGENV.step = strip.now + 2000; // change colors every 2 seconds
 }
 static const char _data_FX_MODE_2DBLOBS[] PROGMEM = "Blobs@!,# blobs,Blur,Trail;!;!;2;c1=8";
 #undef MAX_BLOBS
@@ -6569,6 +6736,8 @@ void mode_2Dscrollingtext(void) {
     }
   }
   totalTextWidth -= letterSpacing; // remove spacing after last character
+  const uint32_t scrollInterval = map(SEGMENT.speed, 0, 255, 250, 50);
+  const bool scrollStepDue = strip.now - SEGENV.step >= scrollInterval;
 
   // y-offset calculation
   int yoffset = map(SEGMENT.intensity, 0, 255, -rows / 2, rows / 2);
@@ -6585,7 +6754,7 @@ void mode_2Dscrollingtext(void) {
   }
 
   // scroll step (AUX0 is current scrolling offset)
-  if (SEGENV.step < strip.now) {
+  if (scrollStepDue) {
     if (totalTextWidth > cols) {
       if (SEGMENT.check3) { // reverse direction
         if (SEGENV.aux0 == 0) SEGENV.aux0 = totalTextWidth + cols - 1;
@@ -6597,7 +6766,7 @@ void mode_2Dscrollingtext(void) {
       SEGENV.aux0 = (cols + totalTextWidth) / 2; // text fits, position it at the center
     }
     ++SEGENV.aux1 &= 0xFF; // color shift
-    SEGENV.step = strip.now + map(SEGMENT.speed, 0, 255, 250, 50);
+    SEGENV.step = strip.now;
   }
 
   SEGMENT.fade_out(255 - (SEGMENT.custom1>>4));  // trail
@@ -6914,7 +7083,7 @@ void mode_gravcenter_base(unsigned mode) {
   if(mode == 2) offset = 0;  // Gravimeter
   if (tempsamp >= gravcen->topLED + offset) gravcen->topLED = tempsamp-offset;
   else if (gravcen->gravityCounter % gravity == 0) gravcen->topLED--;
-  
+
   if(mode == 1) {  //Gravcentric
     for (int i=0; i<tempsamp; i++) {
       uint8_t index = segmentSampleAvg*24+strip.now/200;
@@ -6929,7 +7098,15 @@ void mode_gravcenter_base(unsigned mode) {
   else if(mode == 2) { //Gravimeter
     for (int i=0; i<tempsamp; i++) {
       uint8_t index = perlin8(i*segmentSampleAvg+strip.now, 5000+i*segmentSampleAvg);
-      SEGMENT.setPixelColor(i, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(index, false, PALETTE_SOLID_WRAP, 0), uint8_t(segmentSampleAvg*8)));
+      int16_t blend = int16_t(segmentSampleAvg * 8.0f);
+      int16_t overflow = 0;
+      if (blend > 255) { overflow = blend - 255; blend = 255; }
+      CRGBW color = color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(index, false, PALETTE_SOLID_WRAP, 0), uint8_t(blend));
+      if (overflow > 0) {
+        CRGBW addColor = fast_color_scale(color, overflow);
+        color.r += addColor.r; color.g += addColor.g; color.b += addColor.b; color.w += addColor.w; // note: we want colors to overflow so cant use color_add()
+      }
+      SEGMENT.setPixelColor(i, color);
     }
     if (gravcen->topLED > 0) {
       SEGMENT.setPixelColor(gravcen->topLED, SEGMENT.color_from_palette(strip.now, false, PALETTE_SOLID_WRAP, 0));
@@ -7731,7 +7908,7 @@ static const char _data_FX_MODE_2DFUNKYPLANK[] PROGMEM = "Funky Plank@Scroll spe
 /////////////////////////
 //     2D Akemi        //
 /////////////////////////
-static uint8_t akemi[] PROGMEM = {
+static const uint8_t akemi[] PROGMEM = {
   0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
   0,0,0,0,0,0,0,0,0,0,0,0,0,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,
   0,0,0,0,0,0,0,0,0,0,0,2,2,3,3,3,3,3,3,2,2,0,0,0,0,0,0,0,0,0,0,0,
@@ -10048,14 +10225,15 @@ void mode_particleHourglass(void) {
   PartSys->updateSystem(); // update system properties (dimensions and data pointers)
   settingTracker = reinterpret_cast<uint32_t *>(PartSys->PSdataEnd);  //assign data pointer
   direction = reinterpret_cast<bool *>(PartSys->PSdataEnd + 4);  //assign data pointer
-  PartSys->setUsedParticles(1 + ((SEGMENT.intensity * 255) >> 8));
+  const bool fillMode = SEGMENT.intensity == 0; // fill mode drops the particle from outside, filling up the strip
+  PartSys->setUsedParticles(fillMode ? 255 : 1 + ((SEGMENT.intensity * 255) >> 8));
   PartSys->setMotionBlur(SEGMENT.custom2); // anable motion blur
   PartSys->setGravity(map(SEGMENT.custom3, 0, 31, 1, 30));
   PartSys->enableParticleCollisions(true, 64); // hardness value (found by experimentation on different settings)
 
   uint32_t colormode = SEGMENT.custom1 >> 5; // 0-7
 
-  if (SEGMENT.intensity != *settingTracker) { // initialize
+  if (SEGMENT.call == 0 || SEGMENT.intensity != *settingTracker) { // initialize
     *settingTracker = SEGMENT.intensity;
     for (uint32_t i = 0; i < PartSys->usedParticles; i++) {
       PartSys->particleFlags[i].reversegrav = true; // resting particles dont fall
@@ -10113,13 +10291,17 @@ void mode_particleHourglass(void) {
       PartSys->particleFlags[i].collide = true;
       PartSys->particleFlags[i].perpetual = true;
       PartSys->particles[i].ttl = 260;
-      PartSys->particles[i].x = calcTargetPos(i);
+      if (fillMode)
+        PartSys->particles[i].x = PartSys->maxX << 2; // place far outside, we bring them in when dropped
+      else
+        PartSys->particles[i].x = calcTargetPos(i);
       PartSys->particleFlags[i].fixed = true;
     }
   }
 
   if (SEGENV.aux1 == 0) { // countdown passed, run
-    if (strip.now >= SEGENV.step) { // drop a particle
+    const uint32_t remaining = SEGENV.step - strip.now;  // wrap-safe
+    if (remaining == 0 || remaining > 25500) {           // timer expired or stale; 25500 = max delay (speed: 255 * 100)
       // set next drop time
       if (SEGMENT.check3 && *direction) // fast reset
         SEGENV.step = strip.now + 100; // drop one particle every 100ms
@@ -10128,8 +10310,12 @@ void mode_particleHourglass(void) {
       if (SEGENV.aux0 < PartSys->usedParticles) {
         PartSys->particleFlags[SEGENV.aux0].reversegrav = *direction; // let this particle fall or rise
         PartSys->particleFlags[SEGENV.aux0].fixed = false; // unpin
+        if (fillMode) {
+          int dropPosition = PartSys->particleFlags[SEGENV.aux0].reversegrav ? -5 * PS_P_RADIUS_1D : PartSys->maxX + 5 * PS_P_RADIUS_1D;
+          PartSys->particles[SEGENV.aux0].x = dropPosition; // place just outside the strip so particle moves into view
+        }
       }
-      else { // overflow
+      else { // last particle has been dropped
         *direction = !(*direction); // flip direction
         SEGENV.aux1 = (SEGMENT.check2) * SEGMENT.vLength() + 100; // set restart countdown, make it short if auto start is unchecked
       }
@@ -10865,9 +11051,10 @@ void mode_particleSpringy(void) {
   }
   else{
     if (SEGMENT.custom3 <= 10) { // periodic pulse: 0-5 apply at start, 6-10 apply at center
-      if (strip.now > SEGMENT.step) {
-        int speed = (SEGMENT.custom3 > 5) ? (SEGMENT.custom3 - 6) : SEGMENT.custom3;
-        SEGMENT.step = strip.now + 7500 - ((SEGMENT.speed << 3) + (speed << 10));
+      int speed = (SEGMENT.custom3 > 5) ? (SEGMENT.custom3 - 6) : SEGMENT.custom3;
+      uint32_t interval = 7500 - ((SEGMENT.speed << 3) + (speed << 10));
+      if (strip.now - SEGMENT.step >= interval) {
+        SEGMENT.step = strip.now;
         int amplitude = 40 + (SEGMENT.custom1 >> 2);
         int index = (SEGMENT.custom3 > 5) ? (PartSys->usedParticles / 2) : 0; // center or start particle
         PartSys->particles[index].vx += amplitude;
@@ -11220,6 +11407,7 @@ void WS2812FX::setupEffectData() {
   addEffect(FX_MODE_WAVESINS, &mode_wavesins, _data_FX_MODE_WAVESINS);
   addEffect(FX_MODE_ROCKTAVES, &mode_rocktaves, _data_FX_MODE_ROCKTAVES);
   addEffect(FX_MODE_SHIMMER, &mode_shimmer, _data_FX_MODE_SHIMMER);
+  addEffect(FX_MODE_MORSECODE, &mode_morsecode, _data_FX_MODE_MORSECODE);
 
   // --- 2D  effects ---
 #ifndef WLED_DISABLE_2D

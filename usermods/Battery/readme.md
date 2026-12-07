@@ -174,7 +174,7 @@ Specification from: [Molicel INR18650-M35A, 3500mAh 10A Lithium-ion battery, 3.6
 
 ## 📝 Change Log
 
-2026-11-03 (discharge curves)
+2026-12-07 (#5948 - discharge curves)
 
 - Battery level comes from per-type discharge lookup tables instead of linear / piecewise mapping
 - Added LiFePO4 battery type
@@ -182,19 +182,24 @@ Specification from: [Molicel INR18650-M35A, 3500mAh 10A Lithium-ion battery, 3.6
 - Configured min/max voltage range is mapped onto the 1S table, multi-cell packs keep working
 - Readme: multi-cell wiring guide and step-by-step guide for custom battery types
 
-2026-11-03
+2026-12-07 (#5947 - cleanup and robustness)
 
 - Code cleanup: removed dead code, template comments and unused getters/setters
 - Battery type selection moved into a `createBattery()` factory, base class got a virtual destructor
 - `calculateAndSetLevel()` moved into the base class, battery types only implement `mapVoltage()`
 - Config reading consolidated into `readFromConfig()`, `override` added to all overridden methods
 - MQTT sensor registration moved into a `registerMqttSensor()` helper
-- Out-of-range voltage readings are rejected: voltage and level become `invalid` instead of poisoning the smoothing filter
+- Out-of-range voltage readings (below 50 % of min or above 110 % of max voltage) are rejected: voltage and level become `invalid` instead of poisoning the smoothing filter
+- Voltage starts as invalid, so a re-created battery object (e.g. after a pin change) re-seeds the filter instead of using an uninitialized value
 - Auto-off and low power indicator wait for the first valid reading instead of acting on the initial level
+- The first reading after the initial delay goes through the regular validation and level calculation, so readings start one interval earlier
 - Low power indication always finishes its duration, also when the level recovers or becomes invalid meanwhile
 - Low power thresholds are clamped to 0-100 %, reactivation threshold stays reachable
+- Auto-off and low power indicator thresholds only constrain each other when both features are enabled
 - `addToConfig()` no longer reads the ADC as a side effect, `addToJsonState()` is guarded during boot
 - "Next update" in the info panel no longer wraps when a reading is overdue
+- Reading interval timing survives the `millis()` rollover after ~49.7 days, the interval is capped at 10 minutes so auto-off stays effective
+- Home Assistant discovery: sensor type is passed to `snprintf_P()` as a C string, buffers are size-checked
 - `batteryType` enum has a fixed `uint8_t` base, `batteryConfig` is seeded with `USERMOD_BATTERY_DEFAULT_TYPE`
 
 2024-08-19

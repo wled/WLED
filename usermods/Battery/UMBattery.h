@@ -21,7 +21,7 @@ class UMBattery
     protected:
         float minVoltage;
         float maxVoltage;
-        float voltage;
+        float voltage = -1.0f;
         int8_t level = 100;
         float calibration; // offset or calibration value to fine tune the calculated voltage
         float voltageMultiplier; // ratio for the voltage divider
@@ -139,11 +139,13 @@ class UMBattery
         }
 
         /**
-         * check if voltage is within specified voltage range, allow 15% under / 10% over voltage
+         * check if voltage is within specified voltage range, allow 50% under / 10% over voltage
+         * the low bound stays below any voltage a real cell shows under load or at its protection cut-off,
+         * so deep discharge still counts as valid (level 0, triggers auto-off); lower readings indicate a sensor fault
          */
         bool isValidVoltage(float newVoltage)
         {
-            return newVoltage >= this->getMinVoltage() * 0.85f && newVoltage <= this->getMaxVoltage() * 1.1f;
+            return newVoltage >= this->getMinVoltage() * 0.5f && newVoltage <= this->getMaxVoltage() * 1.1f;
         }
 
         // out-of-range readings are stored as -1 (invalid)

@@ -1,4 +1,5 @@
 #include "wled.h"
+#include "bus_wrapper.h" // resolveBusConfigLayout()
 
 /*
  * Receives client input
@@ -106,6 +107,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     }
 
     strlcpy(cmDNS, request->arg(F("CM")).c_str(), 33);
+    trimString(cmDNS); // remove leading/trailing spaces (fixes #5999)
 
     apBehavior = request->arg(F("AB")).toInt();
     char oldSSID[33]; strcpy(oldSSID, apSSID);
@@ -227,6 +229,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       char aw[4] = "AW"; aw[2] = offset+s; aw[3] = 0; //auto white mode
       char wo[4] = "WO"; wo[2] = offset+s; wo[3] = 0; //channel swap
       char sp[4] = "SP"; sp[2] = offset+s; sp[3] = 0; //bus clock speed (DotStar & PWM)
+      char sf[4] = "SF"; sf[2] = offset+s; sf[3] = 0; //bus speed factor (Fast/Default/Slow)
       char la[4] = "LA"; la[2] = offset+s; la[3] = 0; //LED mA
       char ma[4] = "MA"; ma[2] = offset+s; ma[3] = 0; //max mA
       char ld[4] = "LD"; ld[2] = offset+s; ld[3] = 0; //driver type (RMT=0, I2S=1)
@@ -280,12 +283,54 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         maPerLed = request->arg(la).toInt();
         maMax = request->arg(ma).toInt() * request->hasArg(F("PPL")); // if PP-ABL is disabled maMax (per bus) must be 0
       }
-      type |= request->hasArg(rf) << 7; // off refresh override
       driverType = request->arg(ld).toInt(); // 0=RMT (default), 1=I2S
       text = request->arg(hs).substring(0,31);
       // actual finalization is done in WLED::loop() (removing old busses and adding new)
       // this may happen even before this loop is finished so we do "doInitBusses" after the loop
-      busConfigs.emplace_back(type, pins, start, length, colorOrder | (channelSwap<<4), request->hasArg(cv), skip, awmode, freq, maPerLed, maMax, driverType, text);
+      uint8_t bsf = request->hasArg(sf) ? (uint8_t)request->arg(sf).toInt() : 100;
+      busConfigs.emplace_back(type, pins, start, length);
+      BusConfig& bc = busConfigs.back();
+      bc.colorOrder = colorOrder | (channelSwap<<4);
+      bc.reversed = request->hasArg(cv);
+      bc.skipAmount = skip;
+      bc.refreshReq = request->hasArg(rf); // off refresh override
+      bc.autoWhite = awmode;
+      bc.frequency = freq;
+      bc.milliAmpsPerLed = maPerLed;
+      bc.milliAmpsMax = maMax;
+      bc.driverType = driverType;
+      bc.text = text;
+      bc.busSpeedFactor = bsf;
+      // Customized channel map/timing override: parsed for any digital LED type when the "customize" checkbox (CBen) is submitted.
+      char cben[7] = "CBen"; cben[4] = offset+s; cben[5] = 0;
+      bc.channels.custom = request->hasArg(cben);
+      if (bc.channels.custom) {
+        char cbch[7]  = "CBch";  cbch[4]  = offset+s; cbch[5]  = 0;
+        char cbio[7]  = "CBio";  cbio[4]  = offset+s; cbio[5]  = 0;
+        char cbb[6]   = "CBb";   cbb[3]   = offset+s; cbb[4]   = 0;
+        char cbt0h[7] = "CBt0h"; cbt0h[5] = offset+s; cbt0h[6] = 0;
+        char cbt0l[7] = "CBt0l"; cbt0l[5] = offset+s; cbt0l[6] = 0;
+        char cbt1h[7] = "CBt1h"; cbt1h[5] = offset+s; cbt1h[6] = 0;
+        char cbt1l[7] = "CBt1l"; cbt1l[5] = offset+s; cbt1l[6] = 0;
+        char cbrst[7] = "CBrst"; cbrst[5] = offset+s; cbrst[6] = 0;
+        bc.channels.numChannels  = (uint8_t)constrain(request->arg(cbch).toInt(), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
+        bc.channels.invertOutput = request->hasArg(cbio);
+        bc.channels.is16bit      = request->hasArg(cbb);
+        bc.channels.t0h  = request->arg(cbt0h).toInt();
+        bc.channels.t0l  = request->arg(cbt0l).toInt();
+        bc.channels.t1h  = request->arg(cbt1h).toInt();
+        bc.channels.t1l  = request->arg(cbt1l).toInt();
+        bc.channels.trst = request->arg(cbrst).toInt();
+        bc.channels.invertMask   = 0;
+        for (uint8_t ci = 0; ci < 6; ci++) {
+          char cbc[7] = "CBc"; cbc[3] = '0'+ci; cbc[4] = offset+s; cbc[5] = 0;
+          char cbi[7] = "CBi"; cbi[3] = '0'+ci; cbi[4] = offset+s; cbi[5] = 0;
+          bc.channels.channelMap[ci] = (uint8_t)constrain(request->arg(cbc).toInt(), 0, 6);
+          if (request->hasArg(cbi)) bc.channels.invertMask |= (1u << ci);
+        }
+      }
+      if (bc.channels.numChannels == 0) bc.channels.custom = false; // no channels entered: fall back to type defaults
+      resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       busesChanged = true;
     }
     //doInitBusses = busesChanged; // we will do that below to ensure all input data is processed
@@ -403,7 +448,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       gammaCorrectBri = false;
       gammaCorrectCol = false;
     }
-    NeoGammaWLEDMethod::calcGammaTable(gammaCorrectVal); // fill look-up tables
+    BusManager::updateGammaUse(true);
 
     t = request->arg(F("TD")).toInt();
     if (t >= 0) transitionDelayDefault = t;
@@ -504,6 +549,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     #ifndef WLED_DISABLE_ALEXA
     alexaEnabled = request->hasArg(F("AL"));
     strlcpy(alexaInvocationName, request->arg(F("AI")).c_str(), 33);
+    trimString(alexaInvocationName);
     t = request->arg(F("AP")).toInt();
     if (t >= 0 && t <= 9) alexaNumPresets = t;
     #endif
@@ -649,19 +695,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       doReboot = true; // may reboot immediately on dual-core system (race condition) which is desireable in this case
     }
 
-    if (request->hasArg(F("PIN"))) {
-      const char *pin = request->arg(F("PIN")).c_str();
-      unsigned pinLen = strlen(pin);
-      if (pinLen == 4 || pinLen == 0) {
-        unsigned numZeros = 0;
-        for (unsigned i = 0; i < pinLen; i++) numZeros += (pin[i] == '0');
-        if (numZeros < pinLen || pinLen == 0) { // ignore 0000 input (placeholder)
-          strlcpy(settingsPIN, pin, 5);
-        }
-        settingsPIN[4] = 0;
-      }
-    }
-
+    // Check OTA password validation FIRST before processing any other changes
     bool pwdCorrect = !otaLock; //always allow access if ota not locked
     if (request->hasArg(F("OP")))
     {
@@ -673,6 +707,35 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       if (!otaLock && request->arg(F("OP")).length() > 0)
       {
         strlcpy(otaPass,request->arg(F("OP")).c_str(), 33); // set new OTA password
+      }
+    }
+
+    // Check if any OTA-related settings are being changed
+    bool otaSettingsChanged = (request->hasArg(F("NO")) != otaLock) ||
+                               (request->hasArg(F("OW")) != wifiLock) ||
+                               #ifndef WLED_DISABLE_OTA
+                               (request->hasArg(F("AO")) != aOtaEnabled) ||
+                               #endif
+                               (request->hasArg(F("SU")) != otaSameSubnet);
+
+    // If OTA is locked and password is incorrect AND user tried to change OTA settings, return error immediately
+    // This must be checked BEFORE any other operations to avoid partial saves
+    if (otaLock && !pwdCorrect && otaSettingsChanged) {
+      serveMessage(request, 401, F("Error"), F("Password incorrect"), 254);
+      return;
+    }
+
+    // Now process other settings changes
+    if (request->hasArg(F("PIN"))) {
+      const char *pin = request->arg(F("PIN")).c_str();
+      unsigned pinLen = strlen(pin);
+      if (pinLen == 4 || pinLen == 0) {
+        unsigned numZeros = 0;
+        for (unsigned i = 0; i < pinLen; i++) numZeros += (pin[i] == '0');
+        if (numZeros < pinLen || pinLen == 0) { // ignore 0000 input (placeholder)
+          strlcpy(settingsPIN, pin, 5);
+        }
+        settingsPIN[4] = 0;
       }
     }
 

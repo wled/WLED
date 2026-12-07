@@ -178,7 +178,7 @@ static void changeEffectIntensity(int8_t amount)
     int32_t new_val = (int32_t)prim_hsv.s + amount;
     prim_hsv.s = (byte)constrain(new_val,0,255);  // constrain to 0-255
     CRGBW newcolor = prim_hsv;
-    newcolor.w = W(sseg.colors[0]);
+    newcolor.w = W(sseg.colors[0]); // add white channel
     if (irApplyToAllSelected) {
       for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
         Segment& seg = strip.getSegment(i);
@@ -555,7 +555,7 @@ Sample:
 */
 static void decodeIRJson(uint32_t code)
 {
-  char objKey[10];
+  char objKey[16];
   char fileName[16];
   String cmdStr;
   JsonObject fdo;
@@ -563,7 +563,7 @@ static void decodeIRJson(uint32_t code)
 
   if (!requestJSONBufferLock(JSON_LOCK_IR)) return;
 
-  sprintf_P(objKey, PSTR("\"0x%lX\":"), (unsigned long)code);
+  snprintf_P(objKey, sizeof(objKey), PSTR("\"0x%lX\":"), (unsigned long)code);
   strcpy_P(fileName, PSTR("/ir.json")); // for FS.exists()
 
   // attempt to read command from ir.json
@@ -725,6 +725,9 @@ void handleIR()
     if (irrecv->decode(&results)) {
       if (results.value != 0 && serialCanTX) { // only print results if anything is received ( != 0 )
         Serial.printf_P(PSTR("IR recv: 0x%lX\n"), (unsigned long)results.value);
+      }
+      if (results.value != 0 && results.value != 0xFFFFFFFF) { // 0xFFFFFFFF = key held down (repeat)
+        lastIRCode = results.value;
       }
       decodeIR(results.value);
       irrecv->resume();
