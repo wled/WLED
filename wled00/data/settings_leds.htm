@@ -881,6 +881,9 @@ Swap: <select id="xw${s}" name="XW${s}">
 			// intentionally NOT using .disabled here, so the displayed values still get submitted/saved
 			d.Sf.PSO.style.opacity = ignore ? 0.5 : "";
 			d.Sf.PSM.style.opacity = ignore ? 0.5 : "";
+			// drop "required" while ignored, so an emptied field cannot block saving the rest of the settings page
+			d.Sf.PSO.required = !ignore;
+			d.Sf.PSM.required = !ignore;
 		}
 		function checkSi() { //on load, checks whether there are custom start fields
 			var cs = false;
