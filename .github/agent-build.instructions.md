@@ -5,6 +5,8 @@ applyTo: "**"
 
 Detailed build workflow, timeouts, and troubleshooting for making code changes in agent mode. Always reference these instructions first when running builds or validating changes.
 
+For repository-wide coding and review guidance, see [AGENTS.md](../AGENTS.md), the main source of truth for this repository.
+
 ## Build Timing and Timeouts
 
 Use these timeout values when running builds:
@@ -14,7 +16,7 @@ Use these timeout values when running builds:
 | `npm run build` | ~3 s | 30 s | Web UI → `wled00/html_*.h` `wled00/js_*.h` headers |
 | `npm test` | ~40 s | 2 min | Validates build system |
 | `npm run dev` | continuous | — | Watch mode, auto-rebuilds on changes |
-| `pio run -e <env>` | 15–20 min | 30 min | First build downloads toolchains; subsequent builds are faster |
+| `pio run -e <env>` | ~5-10 min per buildenv | 15 min | First build downloads toolchains; subsequent builds are faster. Hybrid idf/arduino builds can take longer |
 
 **NEVER cancel long-running builds.** PlatformIO downloads and compilation require patience.
 
@@ -36,7 +38,7 @@ Use these timeout values when running builds:
 
 1. Edit files in `wled00/` (but **never** `html_*.h` and `js_*.h` files)
 2. Ensure web UI is built first: `npm run build`
-3. Build firmware: `pio run -e esp32dev` (set timeout ≥ 30 min)
+3. Build firmware: `pio run -e esp32dev`
 4. Flash to device: `pio run -e [target] --target upload`
 
 ### Combined Web + Firmware Changes
@@ -45,14 +47,13 @@ Use these timeout values when running builds:
 2. Test web interface manually
 3. Then build and test firmware
 
-
 ## Before Finishing Work - Testing and Review
 
 **You MUST complete ALL of these before marking work as done:**
 
 1. **Run tests**: `npm test` — must pass
 2. **Build firmware**: `pio run -e esp32dev` — must succeed after source code changes, **never skip this step**.
-   - Set timeout to 30+ minutes, **never cancel**
+   - Set timeout to 15+ minutes, **never cancel**
    - Choose `esp32dev` as a common, representative environment
    - If the build fails, fix the issue before proceeding
 3. **For web UI changes**: manually test the interface (see below)
