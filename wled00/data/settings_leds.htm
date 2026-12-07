@@ -877,9 +877,10 @@ Swap: <select id="xw${s}" name="XW${s}">
 			if (!customStarts) startsDirty = []; //set all starts to clean
 			UI();
 		}
-		function tglPotOff(ignore) { // enable/disable the off-state deadband fields depending on "ignore pot while off"
-			d.Sf.PSO.disabled = ignore;
-			d.Sf.PSM.disabled = ignore;
+		function tglPotOff(ignore) { // visually hint that the off-state deadband has no effect while pot is fully ignored;
+			// intentionally NOT using .disabled here, so the displayed values still get submitted/saved
+			d.Sf.PSO.style.opacity = ignore ? 0.5 : "";
+			d.Sf.PSM.style.opacity = ignore ? 0.5 : "";
 		}
 		function checkSi() { //on load, checks whether there are custom start fields
 			var cs = false;
@@ -973,8 +974,10 @@ Swap: <select id="xw${s}" name="XW${s}">
 						d.getElementsByName("TT")[0].value = b.tt;
 						if (b.pso !== undefined) d.getElementsByName("PSO")[0].value = b.pso;
 						if (b.psm !== undefined) d.getElementsByName("PSM")[0].value = b.psm;
-						d.getElementsByName("PIO")[0].checked = !!b.pio;
-						tglPotOff(!!b.pio);
+						if (b.pio !== undefined) {
+							d.getElementsByName("PIO")[0].checked = !!b.pio;
+							tglPotOff(!!b.pio);
+						}
 					}
 					let ir = c.hw.ir;
 					if (ir) {
