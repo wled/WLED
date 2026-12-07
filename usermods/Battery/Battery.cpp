@@ -66,6 +66,11 @@ class UsermodBattery : public Usermod {
       return roundf(x * 100.0f) / 100.0f;
     }
 
+    // true once millis() has reached the given deadline; the signed difference stays correct across the millis() rollover after ~49.7 days
+    static bool timeReached(unsigned long deadline) {
+      return (long)(millis() - deadline) >= 0;
+    }
+
     void turnOff() {
       bri = 0;
       stateUpdated(CALL_MODE_DIRECT_CHANGE);
@@ -115,7 +120,7 @@ class UsermodBattery : public Usermod {
       doc[F("stat_t")] = topic;
       String nameLower = name;
       nameLower.toLowerCase();
-      sprintf_P(uid, PSTR("%s_%s_%s"), escapedMac.c_str(), nameLower.c_str(), type);
+      snprintf_P(uid, sizeof(uid), PSTR("%s_%s_%s"), escapedMac.c_str(), nameLower.c_str(), type.c_str());
       doc[F("uniq_id")] = uid;
       doc[F("dev_cla")] = deviceClass;
       doc[F("exp_aft")] = 1800;
@@ -138,7 +143,7 @@ class UsermodBattery : public Usermod {
       device[F("mdl")]  = F(WLED_PRODUCT_NAME);
       device[F("sw")]   = versionString;
 
-      sprintf_P(buf, PSTR("homeassistant/%s/%s/%s/config"), type, mqttClientID, uid);
+      snprintf_P(buf, sizeof(buf), PSTR("homeassistant/%s/%s/%s/config"), type.c_str(), mqttClientID, uid);
       DEBUG_PRINTLN(buf);
       size_t payload_size = serializeJson(doc, json_str);
       DEBUG_PRINTLN(json_str);
@@ -207,7 +212,7 @@ class UsermodBattery : public Usermod {
       lowPowerIndicator();
 
       // Handling the initial delay
-      if (!initialDelayComplete && millis() < nextReadTime) return;
+      if (!initialDelayComplete && !timeReached(nextReadTime)) return;
 
       if (!initialDelayComplete) {
         initialDelayComplete = true;
@@ -229,7 +234,7 @@ class UsermodBattery : public Usermod {
       }
 
       // check the battery level every USERMOD_BATTERY_MEASUREMENT_INTERVAL (ms)
-      if (millis() < nextReadTime) return;
+      if (!timeReached(nextReadTime)) return;
       nextReadTime = millis() + readingInterval;
 
       initializing = false;
@@ -283,8 +288,8 @@ class UsermodBattery : public Usermod {
       JsonArray infoVoltage = user.createNestedArray(F("Battery voltage"));
       JsonArray infoNextUpdate = user.createNestedArray(F("Next update"));
 
-      unsigned long now = millis();
-      infoNextUpdate.add(nextReadTime > now ? (nextReadTime - now) / 1000 : 0);
+      long remaining = (long)(nextReadTime - millis());
+      infoNextUpdate.add(remaining > 0 ? remaining / 1000 : 0);
       infoNextUpdate.add(F(" sec"));
 
       if (initializing) {
