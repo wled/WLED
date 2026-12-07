@@ -52,25 +52,27 @@ In `platformio_override.ini` (or `platformio.ini`)<br>Under: `custom_usermods =`
 
 ### Multi-cell packs (2S, 3S, ...)
 
-Packs with cells in series work too. Set `min-voltage` / `max-voltage` to the **whole-pack** values (per-cell voltage × cell count) — the usermod maps the pack range onto the battery type's discharge curve. Pick the voltage divider (R1 from battery + to the tap, R2 from the tap to GND, tap to the ADC pin) so the tapped voltage stays below 3.3 V at full charge:
+Packs with cells in series work too. Set `min-voltage` / `max-voltage` to the **whole-pack** values (per-cell voltage × cell count) — the usermod maps the pack range onto the battery type's discharge curve. Pick the voltage divider (R1 from battery + to the tap, R2 from the tap to GND, tap to the ADC pin) so the tapped voltage stays inside the ADC's accurate range at full charge. On ESP32 that is about 2.45 V at the default attenuation; above it, readings become nonlinear and clip near 3.1 V. The steps below use 2.4 V as target:
 
 ```text
-1. voltage-multiplier ≥ max-voltage / 3.3 V     (round up for safety margin)
+1. voltage-multiplier ≥ max-voltage / 2.4 V
 2. pick R2                                      (100 kΩ is a good default)
-3. R1 = R2 × (voltage-multiplier − 1)
-4. check: max-voltage / voltage-multiplier < 3.3 V
-
-where: voltage-multiplier = (R1 + R2) / R2
+3. R1 = R2 × (voltage-multiplier − 1)           (round up to the next standard resistor value)
+4. voltage-multiplier = (R1 + R2) / R2          (recompute with the chosen R1)
+5. check: max-voltage / voltage-multiplier ≤ 2.4 V
 ```
 
 Example — 3S Li-Ion (18650), 7.8 – 12.6 V:
 
-1. 12.6 V / 3.3 V = 3.8 → round up: `voltage-multiplier` = **4.0**
+1. 12.6 V / 2.4 V = 5.25
 2. R2 = 100 kΩ
-3. R1 = 100 kΩ × (4.0 − 1) = **300 kΩ**
-4. tap at full charge: 12.6 V / 4.0 = 3.15 V ✔
+3. R1 = 100 kΩ × (5.25 − 1) = 425 kΩ → round up to **470 kΩ**
+4. `voltage-multiplier` = (470 kΩ + 100 kΩ) / 100 kΩ = **5.7**
+5. tap at full charge: 12.6 V / 5.7 ≈ 2.21 V ✔ (empty pack: 7.8 V / 5.7 ≈ 1.37 V)
 
-Settings: type `Li-Ion`, `min-voltage` = **7.8**, `max-voltage` = **12.6**, `voltage-multiplier` = **4.0**
+Settings: type `Li-Ion`, `min-voltage` = **7.8**, `max-voltage` = **12.6**, `voltage-multiplier` = **5.7**
+
+On ESP8266 the usable A0 range depends on the board: about 1 V on a bare module, about 3.2 V on boards with an onboard divider (e.g. NodeMCU, D1 mini). Size the divider for your board's A0 range instead of 2.4 V; the `voltage-multiplier` then has to include the onboard divider as well.
 
 Use 1 % resistors and fine-tune with the `calibration` offset against a multimeter reading. Power the ESP through a buck converter; the divider is for measurement only.
 
@@ -180,7 +182,11 @@ Specification from: [Molicel INR18650-M35A, 3500mAh 10A Lithium-ion battery, 3.6
 - Added LiFePO4 battery type
 - Removed the "Unknown" battery type, existing configs fall back to LiPo
 - Configured min/max voltage range is mapped onto the 1S table, multi-cell packs keep working
-- Readme: multi-cell wiring guide and step-by-step guide for custom battery types
+- Battery level is capped at 100 %, also while charging (previously up to 110 %)
+- Changing the battery type takes effect immediately, no reboot needed; the voltage range is checked against the new type's limits
+- One fixed battery object per type instead of heap allocation: changing the type or pin at runtime can no longer access a deleted object
+- Readme: multi-cell wiring guide (divider sized for the ESP32 ADC's accurate range) and step-by-step guide for custom battery types
+- Low power indication finishes and restores the previous preset also when the indicator or the pin is changed meanwhile
 
 2026-12-07 (#5947 - cleanup and robustness)
 

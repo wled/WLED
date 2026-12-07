@@ -160,13 +160,12 @@ class UMBattery
         }
 
         /*
-         * The 110% upper bound is headroom for charging / USB charger voltage above
-         * the discharge curve's 100% point. Values above 100 are a voltage-derived
-         * indication, not physical state of charge.
+         * level in percent, capped at 0-100; voltages above the discharge curve's 100% point
+         * (e.g. while charging) also report 100
          */
         void setLevel(float newLevel)
         {
-            this->level = (int8_t)constrain(newLevel, 0.0f, 110.0f);
+            this->level = (int8_t)constrain(newLevel, 0.0f, 100.0f);
         }
 
         // mark level as unknown (-1), e.g. after an out-of-range voltage reading
