@@ -175,10 +175,12 @@ function showToast(text, error = false) {
 // checkbox -> bool, select value "true"/"false" -> bool, number/range input or numeric select -> number, otherwise string.
 // Only named, enabled fields inside container e are used: give non-config helper inputs no name (use id).
 // Optional data-s="n" on a number field: the form shows the stored value multiplied by n (e.g. ms in form, 1/10 s in cfg).
+// Password fields: secrets are never sent to the client, only their length as "pskl" in the same object. jF() fills a
+// placeholder of that length, and fJ() leaves the field out while it still holds the placeholder (stored secret is kept).
 function fJ(r, e=d.Sf, o={}) { // form to JSON: builds into (and returns) o
 	e.querySelectorAll("[name]").forEach(i => {
 		let t = i.type, v = i.value;
-		if (i.disabled || !t || /^(button|submit|reset|file)$/.test(t)) return;
+		if (i.disabled || !t || /^(button|submit|reset|file)$/.test(t) || (t == "password" && v === (i.dataset.p ?? ""))) return;
 		if (t == "checkbox") v = i.checked;
 		else if (i.tagName == "SELECT" && /^(true|false)$/.test(v)) v = v == "true";
 		else if (t == "number" || t == "range" || (i.tagName == "SELECT" && isN(v))) { if (v === "") return; v = i.dataset.s ? Math.round(v / i.dataset.s) : +v; }
@@ -191,8 +193,10 @@ function fJ(r, e=d.Sf, o={}) { // form to JSON: builds into (and returns) o
 function jF(o, r, e=d.Sf) { // JSON to form: fills fields in e from object o (path r)
 	if (r) for (let k of r.split(":")) o = o?.[k];
 	e.querySelectorAll("[name]").forEach(i => {
-		let v = o;
-		for (let k of i.name.split(":")) v = v?.[k];
+		let k = i.name.split(":"), p = o, v;
+		for (let j = 0; j < k.length-1; j++) p = p?.[k[j]];
+		if (i.type == "password") { if (p?.pskl !== undefined) i.value = i.dataset.p = "*".repeat(p.pskl); return; }
+		v = p?.[k[k.length-1]];
 		if (v === undefined || v === null) return;
 		if (i.type == "checkbox") i.checked = !!v; else i.value = i.dataset.s ? v * i.dataset.s : v;
 	});
