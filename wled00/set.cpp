@@ -377,8 +377,11 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     disablePullUp = (bool)request->hasArg(F("IP"));
     touchThreshold = request->arg(F("TT")).toInt();
-    potSensitivityOff = (byte)constrain(request->arg(F("PSO")).toInt(), 0, 127);
-    potSmoothingOff   = (byte)constrain(request->arg(F("PSM")).toInt(), 1, 100);
+    // PSO/PSM inputs are disabled client-side when PIO ("ignore pot while off") is checked,
+    // so the browser omits them from the submission - only update when actually submitted,
+    // to avoid silently resetting the tuning to its minimum (0/1) in that case
+    if (request->hasArg(F("PSO"))) potSensitivityOff = (byte)constrain(request->arg(F("PSO")).toInt(), 0, 127);
+    if (request->hasArg(F("PSM"))) potSmoothingOff   = (byte)constrain(request->arg(F("PSM")).toInt(), 1, 100);
     potIgnoreOff      = (bool)request->hasArg(F("PIO"));
     for (int i = 0; i < WLED_MAX_BUTTONS; i++) {
       int offset = i < 10 ? '0' : 'A' - 10;

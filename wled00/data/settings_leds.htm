@@ -971,8 +971,8 @@ Swap: <select id="xw${s}" name="XW${s}">
 							addBtn(i,v.pin[0],v.type);
 						});
 						d.getElementsByName("TT")[0].value = b.tt;
-						d.getElementsByName("PSO")[0].value = b.pso;
-						d.getElementsByName("PSM")[0].value = b.psm;
+						if (b.pso !== undefined) d.getElementsByName("PSO")[0].value = b.pso;
+						if (b.psm !== undefined) d.getElementsByName("PSM")[0].value = b.psm;
 						d.getElementsByName("PIO")[0].checked = !!b.pio;
 						tglPotOff(!!b.pio);
 					}

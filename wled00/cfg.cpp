@@ -400,6 +400,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(touchThreshold, btn_obj[F("tt")]);
   CJSON(potSensitivityOff, btn_obj[F("pso")]);
   CJSON(potSmoothingOff, btn_obj[F("psm")]);
+  potSensitivityOff = constrain(potSensitivityOff, 0, 127); // guard against out-of-range values in a hand-edited/old cfg.json
+  potSmoothingOff   = constrain(potSmoothingOff, 1, 100);
   CJSON(potIgnoreOff, btn_obj[F("pio")]);
   bool pull = btn_obj[F("pull")] | (!disablePullUp); // if true, pullup is enabled
   disablePullUp = !pull;
