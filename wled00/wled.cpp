@@ -246,6 +246,13 @@ void WLED::loop()
     BusManager::setBrightness16(scaledBri16(bri<<8)); // fix re-initialised bus' brightness #4005 and #4824
     configNeedsWrite = true;
   }
+  #ifndef WLED_DISABLE_2D
+  if (doInit2D) { // matrix geometry changed via /json/cfg; effects can't be running here (loop context)
+    doInit2D = false;
+    strip.deserializeMap();       // (re)load default ledmap (will also setUpMatrix() if ledmap does not exist)
+    strip.makeAutoSegments(true); // geometry changed: force re-creation of segments
+  }
+  #endif
   if (loadLedmap >= 0) {
     strip.deserializeMap(loadLedmap);
     loadLedmap = -1;

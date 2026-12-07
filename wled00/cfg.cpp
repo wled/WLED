@@ -196,13 +196,13 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   // 2D Matrix Settings
   JsonObject matrix = hw_led[F("matrix")];
   if (!matrix.isNull()) {
-    strip.isMatrix = true;
     unsigned numPanels = matrix[F("mpc")] | 1;
+    strip.isMatrix = numPanels > 0; // "mpc":0 switches back to 1D
     numPanels = constrain(numPanels, 1, WLED_MAX_PANELS);
     strip.panel.clear();
     JsonArray panels = matrix[F("panels")];
     unsigned s = 0;
-    if (!panels.isNull()) {
+    if (strip.isMatrix && !panels.isNull()) {
       strip.panel.reserve(numPanels);  // pre-allocate default 8x8 panels
       for (JsonObject pnl : panels) {
         WS2812FX::Panel p;
@@ -219,8 +219,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       }
     }
     strip.panel.shrink_to_fit();  // release unused memory (just in case)
-    // cannot call strip.deserializeLedmap()/strip.setUpMatrix() here due to already locked JSON buffer
-    //if (!fromFS) doInit2D = true; // if called at boot (fromFS==true), WLED::beginStrip() will take care of setting up matrix
+    // cannot call strip.deserializeMap()/strip.setUpMatrix() here due to already locked JSON buffer: done in WLED::loop()
+    if (!fromFS) doInit2D = true; // if called at boot (fromFS==true), WLED::beginStrip() will take care of setting up matrix
   }
   #endif
 

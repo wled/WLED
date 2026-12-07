@@ -19,8 +19,8 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     return;
   }
 
-  //0: menu 1: wifi 2: leds 3: ui 4: sync 5: time 6: sec 7: DMX 8: usermods 9: N/A 10: 2D
-  if (subPage < 1 || subPage > 10 || !correctPIN) return;
+  //0: menu 1: wifi 2: leds 3: ui 4: sync 5: time 6: sec 7: DMX 8: usermods (9: update, 10: 2D use /json/cfg)
+  if (subPage < 1 || subPage > 8 || !correctPIN) return;
 
   switch (subPage) {
   //WIFI SETTINGS
@@ -913,43 +913,6 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     releaseJSONBufferLock();
   } break;
 
-  #ifndef WLED_DISABLE_2D
-  //2D panels
-  case SUBPAGE_2D: {
-    strip.isMatrix = request->arg(F("SOMP")).toInt();
-    strip.panel.clear();
-    if (strip.isMatrix) {
-      unsigned panels = constrain(request->arg(F("MPC")).toInt(), 1, WLED_MAX_PANELS);
-      strip.panel.reserve(panels); // pre-allocate memory
-      for (unsigned i=0; i<panels; i++) {
-        WS2812FX::Panel p;
-        char pO[8] = { '\0' };
-        snprintf_P(pO, 7, PSTR("P%d"), i);       // WLED_MAX_PANELS is less than 100 so pO will always only be 4 characters or less
-        pO[7] = '\0';
-        unsigned l = strlen(pO);
-        // create P0B, P1B, ..., P63B, etc for other PxxX
-        pO[l] = 'B'; if (!request->hasArg(pO)) break;
-        pO[l] = 'B'; p.bottomStart = request->arg(pO).toInt();
-        pO[l] = 'R'; p.rightStart  = request->arg(pO).toInt();
-        pO[l] = 'V'; p.vertical    = request->arg(pO).toInt();
-        pO[l] = 'S'; p.serpentine  = request->hasArg(pO);
-        pO[l] = 'X'; p.xOffset     = request->arg(pO).toInt();
-        pO[l] = 'Y'; p.yOffset     = request->arg(pO).toInt();
-        pO[l] = 'W'; p.width       = request->arg(pO).toInt();
-        pO[l] = 'H'; p.height      = request->arg(pO).toInt();
-        strip.panel.push_back(p);
-      }
-    }
-    strip.panel.shrink_to_fit();  // release unused memory
-    // we are changing matrix/ledmap geometry which *will* affect existing segments
-    // since we are not in loop() context we must make sure that effects are not running. credit @blazonchek for properly fixing #4911
-    strip.suspend();
-    strip.waitForIt();
-    strip.deserializeMap(); // (re)load default ledmap (will also setUpMatrix() if ledmap does not exist)
-    strip.makeAutoSegments(true); // force re-creation of segments
-    strip.resume();
-  } break;
-  #endif
   default:
     break;
   }
