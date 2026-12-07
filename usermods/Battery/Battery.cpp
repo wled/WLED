@@ -22,6 +22,10 @@ class UsermodBattery : public Usermod {
     float alpha = USERMOD_BATTERY_AVERAGING_ALPHA;
 
     // --- Timing ---
+    // longer intervals would let the battery drain past the auto-off threshold between two readings
+    static constexpr unsigned long MAX_READING_INTERVAL = 10UL * 60 * 1000; // 10 minutes
+    static_assert(USERMOD_BATTERY_INITIAL_DELAY <= MAX_READING_INTERVAL, "USERMOD_BATTERY_INITIAL_DELAY must not exceed 10 minutes");
+    static_assert(USERMOD_BATTERY_MEASUREMENT_INTERVAL <= MAX_READING_INTERVAL, "USERMOD_BATTERY_MEASUREMENT_INTERVAL must not exceed 10 minutes");
     unsigned long initialDelay = USERMOD_BATTERY_INITIAL_DELAY;
     bool initialDelayComplete = false;
     bool isFirstVoltageReading = true;
@@ -66,7 +70,8 @@ class UsermodBattery : public Usermod {
       return roundf(x * 100.0f) / 100.0f;
     }
 
-    // true once millis() has reached the given deadline; the signed difference stays correct across the millis() rollover after ~49.7 days
+    // true once millis() has reached the given deadline; the signed difference stays correct across the millis() rollover after ~49.7 days,
+    // but only for deadlines less than 2^31 ms (~24.8 days) ahead - delays are capped far below that at MAX_READING_INTERVAL
     static bool timeReached(unsigned long deadline) {
       return (long)(millis() - deadline) >= 0;
     }
@@ -473,9 +478,9 @@ class UsermodBattery : public Usermod {
     //  Validated setters
     // =============================================
 
-    // minimum repetition is 3000ms (3s)
+    // repetition between 3000 ms (3 s) and MAX_READING_INTERVAL (10 min)
     void setReadingInterval(unsigned long newReadingInterval) {
-      readingInterval = max((unsigned long)3000, newReadingInterval);
+      readingInterval = constrain(newReadingInterval, 3000UL, (unsigned long)MAX_READING_INTERVAL);
     }
 
     // auto-off threshold in percent (0-100); cannot be above the indicator threshold while the indicator is enabled

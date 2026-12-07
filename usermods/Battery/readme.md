@@ -144,7 +144,7 @@ Specification from: [Molicel INR18650-M35A, 3500mAh 10A Lithium-ion battery, 3.6
 - Auto-off and low power indicator thresholds only constrain each other when both features are enabled
 - `addToConfig()` no longer reads the ADC as a side effect, `addToJsonState()` is guarded during boot
 - "Next update" in the info panel no longer wraps when a reading is overdue
-- Reading interval timing survives the `millis()` rollover after ~49.7 days
+- Reading interval timing survives the `millis()` rollover after ~49.7 days, the interval is capped at 10 minutes so auto-off stays effective
 - Home Assistant discovery: sensor type is passed to `snprintf_P()` as a C string, buffers are size-checked
 - `batteryType` enum has a fixed `uint8_t` base, `batteryConfig` is seeded with `USERMOD_BATTERY_DEFAULT_TYPE`
 
