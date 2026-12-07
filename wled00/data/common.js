@@ -174,13 +174,14 @@ function showToast(text, error = false) {
 // Types must match what the firmware expects (CJSON ignores mismatched types):
 // checkbox -> bool, select value "true"/"false" -> bool, number/range input or numeric select -> number, otherwise string.
 // Only named, enabled fields inside container e are used: give non-config helper inputs no name (use id).
+// Optional data-s="n" on a number field: the form shows the stored value multiplied by n (e.g. ms in form, 1/10 s in cfg).
 function fJ(r, e=d.Sf, o={}) { // form to JSON: builds into (and returns) o
 	e.querySelectorAll("[name]").forEach(i => {
 		let t = i.type, v = i.value;
 		if (i.disabled || !t || /^(button|submit|reset|file)$/.test(t)) return;
 		if (t == "checkbox") v = i.checked;
 		else if (i.tagName == "SELECT" && /^(true|false)$/.test(v)) v = v == "true";
-		else if (t == "number" || t == "range" || (i.tagName == "SELECT" && isN(v))) { if (v === "") return; v = +v; }
+		else if (t == "number" || t == "range" || (i.tagName == "SELECT" && isN(v))) { if (v === "") return; v = i.dataset.s ? Math.round(v / i.dataset.s) : +v; }
 		let p = (r ? r + ":" : "") + i.name, k = p.split(":"), b = o;
 		for (let j = 0; j < k.length-1; j++) b = b[k[j]] ??= isN(k[j+1]) ? [] : {};
 		b[k[k.length-1]] = v;
@@ -193,7 +194,7 @@ function jF(o, r, e=d.Sf) { // JSON to form: fills fields in e from object o (pa
 		let v = o;
 		for (let k of i.name.split(":")) v = v?.[k];
 		if (v === undefined || v === null) return;
-		if (i.type == "checkbox") i.checked = !!v; else i.value = v;
+		if (i.type == "checkbox") i.checked = !!v; else i.value = i.dataset.s ? v * i.dataset.s : v;
 	});
 }
 function lJ(cb, u="/json/cfg") { // load JSON from u, pass parsed object to cb
