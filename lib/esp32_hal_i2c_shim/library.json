@@ -1,0 +1,5 @@
+{
+  "name": "esp32-hal-i2c-shim",
+  "platforms": ["espressif32"],
+  "build": { "libArchive": false }
+}
