@@ -247,11 +247,7 @@ void WLED::loop()
     configNeedsWrite = true;
   }
   #ifndef WLED_DISABLE_2D
-  if (doInit2D) { // matrix geometry changed via /json/cfg; effects can't be running here (loop context)
-    doInit2D = false;
-    strip.deserializeMap();       // (re)load default ledmap (will also setUpMatrix() if ledmap does not exist)
-    strip.makeAutoSegments(true); // geometry changed: force re-creation of segments
-  }
+  apply2DConfig(); // 2D settings received via /json/cfg; effects can't be running here (loop context)
   #endif
   if (loadLedmap >= 0) {
     strip.deserializeMap(loadLedmap);

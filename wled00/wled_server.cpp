@@ -459,6 +459,7 @@ void initServer()
         serveJsonError(request, 401, ERR_DENIED);
         return;
       }
+      lastEditTime = millis(); // authorized settings change: restart the PIN timeout, same as /settings POST
       verboseResponse = deserializeConfig(root); //use verboseResponse to determine whether cfg change should be saved immediately
     }
     releaseJSONBufferLock();
