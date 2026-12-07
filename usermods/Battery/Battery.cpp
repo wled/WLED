@@ -1,9 +1,9 @@
 #include "wled.h"
 #include "battery_defaults.h"
 #include "UMBattery.h"
-#include "types/UnkownUMBattery.h"
-#include "types/LionUMBattery.h"
 #include "types/LipoUMBattery.h"
+#include "types/LionUMBattery.h"
+#include "types/Lifepo4UMBattery.h"
 
 /*
  * Usermod by Maximilian Mewes
@@ -17,7 +17,12 @@ class UsermodBattery : public Usermod {
     int8_t batteryPin = USERMOD_BATTERY_MEASUREMENT_PIN;
 
     // --- Battery state ---
-    UMBattery* bat = new UnkownUMBattery();
+    // one fixed object per battery type: changing the type or pin at runtime only moves the pointer, so
+    // loop() and the web server task (settings save, JSON info) never access a deleted object
+    LipoUMBattery lipoBattery;
+    LionUMBattery lionBattery;
+    Lifepo4UMBattery lifepo4Battery;
+    UMBattery* bat = &lipoBattery;
     batteryConfig cfg;
     float alpha = USERMOD_BATTERY_AVERAGING_ALPHA;
 
@@ -82,9 +87,8 @@ class UsermodBattery : public Usermod {
     // Indicate low power by activating a configured preset for a given time,
     // then switch back to the preset that was active before
     void lowPowerIndicator() {
-      if (!lowPowerIndicatorEnabled) return;
-      if (batteryPin < 0) return;  // no measurement
-      // finish an active indication even if the level recovered or became invalid
+      // finish an active indication even if the level recovered or became invalid,
+      // or the indicator / pin was changed in the settings meanwhile
       if (lowPowerIndicatorActive) {
         if (millis() - lowPowerActivationTime >= (unsigned long)lowPowerIndicatorDuration * 1000) {
           lowPowerIndicationDone = true;
@@ -93,6 +97,8 @@ class UsermodBattery : public Usermod {
         }
         return;
       }
+      if (!lowPowerIndicatorEnabled) return;
+      if (batteryPin < 0) return;  // no measurement
       const int8_t level = bat->getLevel();
       if (level < 0) return; // wait for first valid reading
       if (lowPowerIndicationDone && lowPowerIndicatorReactivationThreshold <= level) lowPowerIndicationDone = false;
@@ -168,19 +174,24 @@ class UsermodBattery : public Usermod {
     //  Factory & Lifecycle
     // =============================================
 
-    static UMBattery* createBattery(batteryType type) {
+    // point bat at the object for the given type and restart its measurement (the filter re-seeds on
+    // the next reading, level is unknown until then); the object is reset before it becomes visible
+    void selectBattery(batteryType type) {
+      UMBattery* selected;
       switch (type) {
-        case lipo:    return new LipoUMBattery();
-        case lion:    return new LionUMBattery();
-        case unknown:
-        default:      return new UnkownUMBattery();
+        case lion:    selected = &lionBattery;    break;
+        case lifepo4: selected = &lifepo4Battery; break;
+        case lipo:
+        default:      selected = &lipoBattery;    break;  // also migrates the removed "Unknown" type (0)
       }
+      selected->setVoltage(-1.0f);
+      selected->invalidateLevel();
+      bat = selected;
     }
 
     void setup() override {
       // plug in the right battery type
-      delete bat;
-      bat = createBattery(cfg.type);
+      selectBattery(cfg.type);
       // update the chosen battery type with configured values
       bat->update(cfg);
 
@@ -353,10 +364,9 @@ class UsermodBattery : public Usermod {
 
     void appendConfigData() override {
       oappend(F("td=addDropdown('Battery','type');"));              // 34 Bytes
-      oappend(F("addOption(td,'Unkown','0');"));                    // 28 Bytes
       oappend(F("addOption(td,'LiPo','1');"));                      // 26 Bytes
       oappend(F("addOption(td,'LiOn','2');"));                      // 26 Bytes
-      oappend(F("addInfo('Battery:type',1,'<small style=\"color:orange\">requires reboot</small>');")); // 81 Bytes
+      oappend(F("addOption(td,'LiFePO4','3');"));                   // 29 Bytes
       oappend(F("addInfo('Battery:min-voltage',1,'v');"));          // 38 Bytes
       oappend(F("addInfo('Battery:max-voltage',1,'v');"));          // 38 Bytes
       oappend(F("addInfo('Battery:interval',1,'ms');"));            // 36 Bytes
@@ -383,6 +393,12 @@ class UsermodBattery : public Usermod {
         newBatteryPin = battery[F("pin")] | newBatteryPin;
       #endif
 
+      // a changed battery type takes effect right away: switch the object first, so the
+      // configured voltage range is validated against the new type's limits, not the old one's
+      const batteryType previousType = cfg.type;
+      getJsonValue(battery[F("type")], cfg.type);
+      if (initDone && cfg.type != previousType) selectBattery(cfg.type);
+
       // read directly into bat (handles zero values correctly, unlike bat->update)
       bat->setMinVoltage(battery[F("min-voltage")] | bat->getMinVoltage());
       bat->setMaxVoltage(battery[F("max-voltage")] | bat->getMaxVoltage());
@@ -390,7 +406,6 @@ class UsermodBattery : public Usermod {
       bat->setVoltageMultiplier(battery[F("voltage-multiplier")] | bat->getVoltageMultiplier());
 
       // read into cfg struct for bat->update()
-      getJsonValue(battery[F("type")], cfg.type);
       getJsonValue(battery[F("min-voltage")], cfg.minVoltage);
       getJsonValue(battery[F("max-voltage")], cfg.maxVoltage);
       getJsonValue(battery[F("calibration")], cfg.calibration);
