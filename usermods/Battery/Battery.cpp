@@ -27,8 +27,6 @@ class UsermodBattery : public Usermod {
     static_assert(USERMOD_BATTERY_INITIAL_DELAY <= MAX_READING_INTERVAL, "USERMOD_BATTERY_INITIAL_DELAY must not exceed 10 minutes");
     static_assert(USERMOD_BATTERY_MEASUREMENT_INTERVAL <= MAX_READING_INTERVAL, "USERMOD_BATTERY_MEASUREMENT_INTERVAL must not exceed 10 minutes");
     unsigned long initialDelay = USERMOD_BATTERY_INITIAL_DELAY;
-    bool initialDelayComplete = false;
-    bool isFirstVoltageReading = true;
     unsigned long readingInterval = USERMOD_BATTERY_MEASUREMENT_INTERVAL;
     unsigned long nextReadTime = 0;
 
@@ -216,14 +214,10 @@ class UsermodBattery : public Usermod {
 
       lowPowerIndicator();
 
-      // Handling the initial delay
-      if (!initialDelayComplete && !timeReached(nextReadTime)) return;
-
-      if (!initialDelayComplete) {
-        initialDelayComplete = true;
-        // Set the regular interval after initial delay
-        nextReadTime = millis() + readingInterval;
-      }
+      // first reading once the initial delay (set in setup()) has elapsed, then every readingInterval;
+      // the first reading uses the same validation as all others and seeds the filter via the invalid initial voltage
+      if (!timeReached(nextReadTime)) return;
+      nextReadTime = millis() + readingInterval;
 
       // nothing to read without a (successfully allocated) pin
       #ifdef ARDUINO_ARCH_ESP32
@@ -231,16 +225,6 @@ class UsermodBattery : public Usermod {
       #else
         if (batteryPin < 0) return;
       #endif
-
-      // Make the first voltage reading after the initial delay has elapsed
-      if (isFirstVoltageReading) {
-        bat->setVoltage(readVoltage());
-        isFirstVoltageReading = false;
-      }
-
-      // check the battery level every USERMOD_BATTERY_MEASUREMENT_INTERVAL (ms)
-      if (!timeReached(nextReadTime)) return;
-      nextReadTime = millis() + readingInterval;
 
       initializing = false;
       float rawValue = readVoltage();

@@ -139,6 +139,7 @@ Specification from: [Molicel INR18650-M35A, 3500mAh 10A Lithium-ion battery, 3.6
 - Out-of-range voltage readings (below 75 % of min or above 110 % of max voltage) are rejected: voltage and level become `invalid` instead of poisoning the smoothing filter
 - Voltage starts as invalid, so a re-created battery object (e.g. after a pin change) re-seeds the filter instead of using an uninitialized value
 - Auto-off and low power indicator wait for the first valid reading instead of acting on the initial level
+- The first reading after the initial delay goes through the regular validation and level calculation, so readings start one interval earlier
 - Low power indication always finishes its duration, also when the level recovers or becomes invalid meanwhile
 - Low power thresholds are clamped to 0-100 %, reactivation threshold stays reachable
 - Auto-off and low power indicator thresholds only constrain each other when both features are enabled
