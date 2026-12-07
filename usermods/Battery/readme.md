@@ -72,7 +72,17 @@ Example — 3S Li-Ion (18650), 7.8 – 12.6 V:
 
 Settings: type `Li-Ion`, `min-voltage` = **7.8**, `max-voltage` = **12.6**, `voltage-multiplier` = **5.7**
 
-On ESP8266 the usable A0 range depends on the board: about 1 V on a bare module, about 3.2 V on boards with an onboard divider (e.g. NodeMCU, D1 mini). Size the divider for your board's A0 range instead of 2.4 V; the `voltage-multiplier` then has to include the onboard divider as well.
+On ESP8266 the ADC covers 0 – 1 V at the chip, and `voltage-multiplier` is the ratio from the battery to that chip pin. Boards like the D1 mini and NodeMCU already have a divider on A0 (typically 220 kΩ from A0 to the chip, 100 kΩ to GND - check your board's schematic). An external R2 would be loaded by that onboard divider and the simple ratio would no longer apply, so use **no R2**: put a single resistor R1 from battery + to A0, in series with the onboard divider:
+
+```text
+1. R1 ≥ max-voltage × 100 kΩ / 1.0 V − 320 kΩ    (round up to the next standard resistor value)
+2. voltage-multiplier = (R1 + 320 kΩ) / 100 kΩ    (recompute with the chosen R1)
+3. check: max-voltage / voltage-multiplier ≤ 1.0 V
+```
+
+Example — 3S Li-Ion on a D1 mini: R1 ≥ 12.6 V × 100 kΩ / 1.0 V − 320 kΩ = 940 kΩ → **1 MΩ**, `voltage-multiplier` = (1000 kΩ + 320 kΩ) / 100 kΩ = **13.2**, ADC at full charge: 12.6 V / 13.2 ≈ 0.95 V ✔ (empty pack: 7.8 V / 13.2 ≈ 0.59 V). The ESP8266 default multiplier of 4.2 corresponds to R1 = 100 kΩ for a single cell. The total resistance is high, so check the reading against a multimeter and adjust `calibration`.
+
+On a bare ESP8266 module without an onboard divider, use the R1 / R2 steps above with a 1.0 V target instead of 2.4 V.
 
 Use 1 % resistors and fine-tune with the `calibration` offset against a multimeter reading. Power the ESP through a buck converter; the divider is for measurement only.
 
@@ -127,7 +137,7 @@ If none of the built-in battery types match your cell chemistry, you can add you
 
 3. **Register defaults** (optional) in [`battery_defaults.h`](battery_defaults.h): `USERMOD_BATTERY_MYBATTERY_MIN_VOLTAGE` / `_MAX_VOLTAGE` guarded with `#ifndef`, following the existing types.
 
-4. **Wire it up** in [`Battery.cpp`](Battery.cpp): add the `#include "types/MyBattery.h"`, a `case mybattery:` in `createBattery()`, and a dropdown option in `appendConfigData()` (`addOption(td,'My Battery','4')`).
+4. **Wire it up** in [`Battery.cpp`](Battery.cpp): add the `#include "types/MyBattery.h"`, a member object next to the built-in ones (`MyBattery myBattery;`), a `case mybattery: selected = &myBattery; break;` in `selectBattery()`, and a dropdown option in `appendConfigData()` (`addOption(td,'My Battery','4')`). Every type is a fixed member object, so switching types never allocates or frees memory (memory footprint: min. 28 bytes of RAM per type).
 
 5. **Compile and flash** — select your new type from the Battery settings page.
 
@@ -183,9 +193,9 @@ Specification from: [Molicel INR18650-M35A, 3500mAh 10A Lithium-ion battery, 3.6
 - Removed the "Unknown" battery type, existing configs fall back to LiPo
 - Configured min/max voltage range is mapped onto the 1S table, multi-cell packs keep working
 - Battery level is capped at 100 %, also while charging (previously up to 110 %)
-- Changing the battery type takes effect immediately, no reboot needed; the voltage range is checked against the new type's limits
+- Changing the battery type takes effect immediately, no reboot needed; the voltage range is checked against the new type's limits (only technical, NOT safe max. limits for the given chemistry)
 - One fixed battery object per type instead of heap allocation: changing the type or pin at runtime can no longer access a deleted object
-- Readme: multi-cell wiring guide (divider sized for the ESP32 ADC's accurate range) and step-by-step guide for custom battery types
+- Readme: multi-cell wiring guide (divider sized for the ESP32 ADC's accurate range, single series resistor on ESP8266 boards with an onboard divider) and step-by-step guide for custom battery types
 - Low power indication finishes and restores the previous preset also when the indicator or the pin is changed meanwhile
 
 2026-12-07 (#5947 - cleanup and robustness)
