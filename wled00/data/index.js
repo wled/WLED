@@ -769,11 +769,11 @@ function modPToSl(p, b) {
 }
 var segMods = {};
 
-function renderMods(s, isM2)
+function renderMods(s, isM2, segs)
 {
 	let ms = segMods[s] || [];
 	let used = ms.map(m => m.t);
-	let opts = MOD_DEF.filter(d => !used.includes(d.t) && (!d.d2 || isM2))
+	let opts = MOD_DEF.filter(d => !used.includes(d.t) && (!d.d2 || isM2) && (d.t !== 0 || segs.length > 1))
 		.map(d => `<option value="${d.t}">${d.n}</option>`).join('');
 	let h = `<div class="lbl-l">`;
 	if (opts) {
@@ -787,7 +787,9 @@ function renderMods(s, isM2)
 			stackControl+
 			`<button class="btn btn-xs" title="Remove" onclick="delMod(${s},${mi})">&#215;</button></span></div>`;
 		if (m.t === 0) {
-			h += `<div class="modr"><span>Source</span><input class="segn" type="number" min="0" max="${maxSeg-1}" value="${m.p[0]||0}" onchange="setModP(${s},${mi},0,this.value)"></div>`;
+			let sOpts = segs.filter(x => parseInt(x.id) !== s)
+				.map(x => { let id = parseInt(x.id); return `<option value="${id}" ${(m.p[0]||0)==id?'selected':''}>${x.n||('Segment '+id)}</option>`; }).join('');
+			h += `<div class="modr"><span>Source</span><select onchange="setModP(${s},${mi},0,this.value)">${sOpts||'<option value="">-</option>'}</select></div>`;
 			h += `<div class="modr">`+
 				(isM ? `<label><input type="checkbox" ${(m.f&4)?'checked':''} onchange="setModF(${s},${mi},4,this.checked)"> Swap axis</label>` : '')+
 				`<label><input type="checkbox" ${(m.f&8)?'checked':''} onchange="setModF(${s},${mi},8,this.checked)"> Align right</label>`+
@@ -815,7 +817,9 @@ function sendMods(s) { hideTooltip(); requestJson({"seg":{"id":s,"m":segMods[s]|
 function addMod(s, t) {
 	let d = MOD_DEF[t]; if (!d) return;
 	if (!segMods[s]) segMods[s] = [];
-	segMods[s].push({t:t, f:3, p:d.d.slice()});
+	let p = d.d.slice();
+	if (t === 0 && p[0] === s) p[0] = Object.keys(segMods).map(Number).find(id => id !== s) ?? 0;
+	segMods[s].push({t:t, f:3, p:p});
 	sendMods(s);
 }
 function delMod(s, mi) { segMods[s].splice(mi, 1); sendMods(s); }
@@ -840,6 +844,7 @@ function populateSegments(s)
 	let focusedModSlider = d.activeElement && d.activeElement.classList.contains('mod-sl') ? d.activeElement.id : '';
 	var cn = "";
 	let li = lastinfo;
+	segMods = {};
 	segCount = 0; lowestUnused = 0; lSeg = 0;
 
 	for (var inst of (s.seg||[])) {
@@ -966,7 +971,7 @@ function populateSegments(s)
 					`</tr>`+
 					`</table>`+
 					`<div class="h bp" id="seg${i}len"></div>`+
-					(li && (li.opt & 0x20) ? renderMods(i, isMSeg && stoY-staY>1 && stoX-staX>1) : '') +
+					(li && (li.opt & 0x20) ? renderMods(i, isMSeg && stoY-staY>1 && stoX-staX>1, s.seg||[]) : '') +
 					(!isMSeg ? rvXck : '') +
 					(isMSeg&&stoY-staY>1&&stoX-staX>1 ? map2D : '') +
 					(s.AudioReactive && s.AudioReactive.on ? "" : sndSim) +

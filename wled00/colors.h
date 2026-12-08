@@ -250,7 +250,7 @@ inline void  hsv2rgb(const CHSV32& hsv, uint32_t& rgb) { rgb = CRGBW(hsv).color3
  * note2: if only one hue change is needed, use CRGBW.adjust_hue() instead (much faster)
  */
 static inline __attribute__((always_inline)) void adjust_color(CRGBW& rgb, int32_t hueShift, int32_t satChange, int32_t valueChange) {
-  if (rgb.color32 == 0 && valueChange <= 0) return; // black and no value change -> return black
+  if ((rgb.color32 & 0x00FFFFFFu) == 0) return; // keep RGB black (don't lift black/W-only pixels to RGB white)
   CHSV32 hsv;
   rgb2hsv(rgb, hsv); // convert to HSV
   hsv.h += (hueShift << 8); // shift hue (hue is 16 bits)
