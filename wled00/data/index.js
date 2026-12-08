@@ -750,11 +750,23 @@ ${i.repo?inforow("GitHub","<a href=\"https://github.com/"+i.repo+"\" target=\"_b
 const MOD_DEF = [
 	{t:0, n:"Copy Segment",    d:[0]},
 	{t:1, n:"Color Adjust",    d:[128,0,128], p:[{i:"&#xe2a6;",t:"Brightness"},{l:"Hue"},{l:"Saturation"}]},
-	{t:2, n:"Rotate",          d:[0,0],       p:[{i:"&#xe325;",t:"Speed"},{l:"Angle"}], d2:1},
-	{t:3, n:"Zoom",            d:[0,128,128], p:[{i:"&#xe325;",t:"Speed"},{l:"Start"},{l:"End"}], d2:1},
-	{t:4, n:"Spatial Blur",    d:[16],        p:[{l:"Blur"}]},
-	{t:5, n:"Temporal Smooth", d:[2],         p:[{l:"Smooth"}]}
+	{t:2, n:"Rotate",          d:[0,0],       p:[{i:"&#xe325;",t:"Speed",e:30},{l:"Angle"}], d2:1},
+	{t:3, n:"Zoom",            d:[0,128,128], p:[{i:"&#xe325;",t:"Speed",e:30},{l:"Start"},{l:"End"}], d2:1},
+	{t:4, n:"Spatial Blur",    d:[16],        p:[{l:"Blur",e:30}]},
+	{t:5, n:"Temporal Smooth", d:[2],         p:[{l:"Smooth",e:30}]}
 ];
+// Map UI slider position (0..255) to linear 8-bit API parameter using a zero-anchored exponential curve (b > 0).
+function modSlToP(s, b) {
+	s = Math.max(0, Math.min(255, parseInt(s)||0));
+	if (!b) return s;
+	return s === 0 ? 0 : Math.max(1, Math.round(255 * (Math.pow(b, s / 255) - 1) / (b - 1)));
+}
+// Inverse of modSlToP: map linear 8-bit API parameter (0..255) back to curved UI slider position (0..255).
+function modPToSl(p, b) {
+	p = Math.max(0, Math.min(255, parseInt(p)||0));
+	if (!b || p === 0) return p;
+	return Math.round(255 * Math.log(1 + (b - 1) * (p / 255)) / Math.log(b));
+}
 var segMods = {};
 
 function renderMods(s, isM2)
@@ -784,7 +796,8 @@ function renderMods(s, isM2)
 		} else {
 			(d.p || []).forEach((pd, k) => {
 				let lbl = pd.i ? `<i class="icons mod-ico" title="${pd.t}">${pd.i}</i>` : `<span>${pd.l}</span>`;
-				h += `<div class="modr">${lbl}<div class="sliderwrap il" title="${pd.t||pd.l}"><input id="modsl${s}_${mi}_${k}" class="noslide mod-sl" max="255" min="0" type="range" value="${m.p[k]??d.d[k]}" oninput="updateTrail(this)" onchange="setModP(${s},${mi},${k},this.value)"/><div class="sliderdisplay"></div></div></div>`;
+				let v = modPToSl(m.p[k] ?? d.d[k], pd.e); // convert linear API value to curved slider position when pd.e is set
+				h += `<div class="modr">${lbl}<div class="sliderwrap il" title="${pd.t||pd.l}"><input id="modsl${s}_${mi}_${k}" class="noslide mod-sl" max="255" min="0" type="range" value="${v}" oninput="updateTrail(this)" onchange="setModP(${s},${mi},${k},this.value)"/><div class="sliderdisplay"></div></div></div>`;
 			});
 			if (m.t === 2 || m.t === 3) {
 				let ed = (m.f >> 2) & 3;
@@ -807,7 +820,18 @@ function addMod(s, t) {
 }
 function delMod(s, mi) { segMods[s].splice(mi, 1); sendMods(s); }
 function tglModEn(s, mi) { segMods[s][mi].f ^= 1; sendMods(s); }
-function setModP(s, mi, k, v) { segMods[s][mi].p[k] = Math.max(0, Math.min(255, parseInt(v)||0)); sendMods(s); }
+function setModP(s, mi, k, v) {
+	let m = segMods[s][mi], d = MOD_DEF[m.t], b = d && d.p && d.p[k] ? d.p[k].e : 0;
+	let sl = Math.max(0, Math.min(255, parseInt(v)||0));
+	let nv = modSlToP(sl, b); // convert curved slider position back to linear 8-bit API value
+	if (b) {
+		// Prevent small steps (e.g. keyboard arrows) from stalling on the same quantized value in the expanded low end
+		let ov = m.p[k] ?? d.d[k], osl = modPToSl(ov, b);
+		if (nv === ov && sl !== osl) nv = Math.max(0, Math.min(255, ov + Math.sign(sl - osl)));
+	}
+	m.p[k] = nv;
+	sendMods(s);
+}
 function setModF(s, mi, mask, on) { let m = segMods[s][mi]; m.f = on ? (m.f | mask) : (m.f & ~mask); sendMods(s); }
 function setModEdge(s, mi, e) { let m = segMods[s][mi]; m.f = (m.f & ~12) | ((parseInt(e)&3)<<2); sendMods(s); }
 // AI: end

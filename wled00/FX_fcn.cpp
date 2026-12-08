@@ -2547,10 +2547,11 @@ void WS2812FX::applyModifiers(Segment &seg, bool stack, size_t diff, uint32_t *b
           }
           break;
         }
-        const uint32_t tau = (uint32_t)m.p[0] * 4U; // time constant in ms (255*4=1020 max)
+        const uint32_t tau = (uint32_t)m.p[0] * 8U; // time constant in ms (255*8=2040 ~2s max)
         const uint8_t aT = dt ? (uint8_t)constrain((dt * 255U) / (tau + dt), 1U, 255U) : 1;
-        // Map linear EMA factor aT to sRGB: rise = aT^(1/γ), fall = 1 - (1 - aT)^(1/γ)
-        const uint8_t aUp   = max<uint8_t>(gamma8inv(aT), 1);
+        // Map linear EMA factor aT to sRGB: fall = 1 - (1 - aT)^(1/γ);
+        // rise blends aT with aT^(1/γ) (50/50) to soften the leading edge without dimming fast moving pixels too much
+        const uint8_t aUp   = max<uint8_t>((uint8_t)(((unsigned)aT + gamma8inv(aT)) >> 1), 1);
         const uint8_t aDown = max<uint8_t>(255 - gamma8inv(255 - aT), 1);
         m.state = (m.state + PHASE_GOLDEN_STEP) & 0xFFU;
         const uint32_t ph2 = m.state | ((uint32_t)m.state << 16);
