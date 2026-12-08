@@ -684,7 +684,7 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 
 #define TOUCH_THRESHOLD 32 // limit to recognize a touch, higher value means more sensitive
 
-// analog input (BTN_TYPE_ANALOG/_INVERTED) tuning - applies universally, not just to potentiometers.
+// analog input (BTN_TYPE_ANALOG/_INVERTED) tuning
 // overridable per-environment via build_flags, e.g. -D ANALOG_SENSITIVITY=10
 #ifndef ANALOG_SENSITIVITY
   #define ANALOG_SENSITIVITY 4   // changes below this amount (0-255 scale) are treated as noise
