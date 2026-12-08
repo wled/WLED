@@ -245,7 +245,7 @@ function isAlreadyBuilt(webUIPath, packageJsonPath = "package.json") {
     }
   }
 
-  return !isAnyFileInFolderNewerThan(webUIPath, lastBuildTime) && !isFileNewerThan("wled00/ledtypes.json", lastBuildTime) && !isFileNewerThan(packageJsonPath, lastBuildTime) && !isFileNewerThan(__filename, lastBuildTime);
+  return !isAnyFileInFolderNewerThan(webUIPath, lastBuildTime) && !isFileNewerThan("wled00/ledtypes.jsonc", lastBuildTime) && !isFileNewerThan(packageJsonPath, lastBuildTime) && !isFileNewerThan(__filename, lastBuildTime);
 }
 
 // Don't run this script if we're in a test environment
@@ -284,7 +284,7 @@ writeChunks(
   "wled00/",
   [
     {
-      file: "ledtypes.json",
+      file: "ledtypes.jsonc",
       name: "JSON_ledtypes",
       method: "gzip",
       filter: "jsonc-minify" // remove comments from JSON
