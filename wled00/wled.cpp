@@ -1045,7 +1045,7 @@ void WLED::handleConnection()
     // When the saved WiFi is not found, the core restarts the connection attempt (auto-reconnect), so the radio keeps
     // scanning all channels and an open AP is rarely on its own channel: clients can hardly find or join it.
     // Stop the search after WLED_STA_SEARCH_TIME, but only while the STA has not joined an AP, so a connection in progress
-    // (e.g. waiting for DHCP) is never cut. (WiFi.status() can't be used: the core's auto-reconnect overwrites WL_NO_SSID_AVAIL
+    // (e.g. waiting for DHCP) is never cut. isStaAssociated() asks the driver on ESP32, as network events can arrive late. (WiFi.status() can't be used: the core's auto-reconnect overwrites WL_NO_SSID_AVAIL
     // right away.) The core does not retry after WiFi.disconnect(); the next attempt starts after retryInterval
     // (same as when an AP client connects above).
     // millis(): initConnection() above may have set lastReconnectAttempt later than "now"
