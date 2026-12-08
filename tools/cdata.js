@@ -36,7 +36,7 @@ const packageJson = require("../package.json");
 // Export functions for testing
 module.exports = { isFileNewerThan, isAnyFileInFolderNewerThan };
 
-const output = ["wled00/html_ui.h", "wled00/html_pixart.h", "wled00/html_cpal.h", "wled00/html_edit.h", "wled00/html_pxmagic.h", "wled00/html_pixelforge.h", "wled00/html_settings.h", "wled00/html_other.h", "wled00/js_iro.h", "wled00/js_omggif.h"]
+const output = ["wled00/html_ui.h", "wled00/html_pixart.h", "wled00/html_cpal.h", "wled00/html_edit.h", "wled00/html_pxmagic.h", "wled00/html_pixelforge.h", "wled00/html_settings.h", "wled00/html_other.h", "wled00/js_iro.h", "wled00/js_omggif.h", "wled00/json_ledtypes.h"]
 
 // \x1b[34m is blue, \x1b[36m is cyan, \x1b[0m is reset
 const wledBanner = `
@@ -139,6 +139,15 @@ async function minify(str, type = "plain") {
     return js.replace(/<[\/]*script>/g, '');
   } else if (type == "html-minify") {
     return await minifyHtml(str, options);
+  } else if (type == "json-minify") {
+    return JSON.stringify(JSON.parse(str));
+  } else if (type == "jsonc-minify") {
+    // remove inline comments (// and /* */) from JSON string before minify
+    const jsonWithoutComments = str.replace(
+      /("(?:\\.|[^"\\])*")|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
+      (match, jsonString) => jsonString === undefined ? " " : jsonString
+    );
+    return JSON.stringify(JSON.parse(jsonWithoutComments));
   }
 
   throw new Error("Unknown filter: " + type);
@@ -246,7 +255,7 @@ function isAlreadyBuilt(webUIPath, packageJsonPath = "package.json") {
     }
   }
 
-  return !isAnyFileInFolderNewerThan(webUIPath, lastBuildTime) && !isFileNewerThan(packageJsonPath, lastBuildTime) && !isFileNewerThan(__filename, lastBuildTime);
+  return !isAnyFileInFolderNewerThan(webUIPath, lastBuildTime) && !isFileNewerThan("wled00/ledtypes.jsonc", lastBuildTime) && !isFileNewerThan(packageJsonPath, lastBuildTime) && !isFileNewerThan(__filename, lastBuildTime);
 }
 
 // Don't run this script if we're in a test environment
@@ -279,6 +288,19 @@ writeChunks(
     }
   ],
   "wled00/js_iro.h"
+);
+
+writeChunks(
+  "wled00/",
+  [
+    {
+      file: "ledtypes.jsonc",
+      name: "JSON_ledtypes",
+      method: "gzip",
+      filter: "jsonc-minify" // remove comments from JSON
+    }
+  ],
+  "wled00/json_ledtypes.h"
 );
 
 writeChunks(

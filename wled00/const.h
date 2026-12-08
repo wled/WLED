@@ -365,8 +365,9 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 
 #define TYPE_NONE                 0            //light is not configured
 #define TYPE_RESERVED             1            //unused. Might indicate a "virtual" light
-//Digital types (data pin only) (16-39)
-#define TYPE_DIGITAL_MIN         16            // first usable digital type
+//Digital types (data pin only) (8-39)
+#define TYPE_DIGITAL_MIN         8             // first usable digital type
+// 10 slots available for future use
 #define TYPE_WS2812_1CH          18            //white-only chips (1 channel per IC) (unused)
 #define TYPE_WS2812_1CH_X3       19            //white-only chips (3 channels per IC)
 //#define TYPE_WS2812_2CH_X3       20            // use FW1906
@@ -385,8 +386,7 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define TYPE_TM1914              33            //RGB
 #define TYPE_SM16825             34            //RGB + WW + CW
 #define TYPE_TM1815              35            //RGBW (half speed TM1814)
-#define TYPE_UCS7604             36            //RGBW (16-bit)
-//TODO add support for SM16714, see https://wled.discourse.group/t/sm16714-pixel-ic/9794
+#define TYPE_CUSTOM              39            //custom digital type defined via JSON / BusProperties
 #define TYPE_DIGITAL_MAX         39            // last usable digital type
 //"Analog" types (40-47)
 #define TYPE_ONOFF               40            //binary output (relays etc.; NOT PWM)

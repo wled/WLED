@@ -110,18 +110,14 @@ static constexpr uint8_t NCHF_INVERT = 0x20; // output inversion
 static constexpr uint8_t NCHF_CUSTOM = 0x40; // custom channel map: _channelMap[] drives encoding
 // 0x80 reserved
 
-// Maximum number of color channels in custom channel map (ColorEncoder::_channelMap[]).
-static constexpr uint8_t MAX_CUSTOM_CHANNELS = 6; // note: changing this wont propagate, currently ICs with more than 6 channels are not supported
+static constexpr uint8_t MAX_CUSTOM_CHANNELS = 16; // channels per custom bus; each one costs RAM in BusDigital (max supported is 31 due to flags but 16 is more than enough for any existing chips)
 
-// Chip-specific prefix/suffix bytes, note: 256bytes max
+static constexpr uint8_t MAX_PREFIX_BYTES = 16;    // this limit is also in the UI, if more than 128 bits are needed the UI must also be updated (max I ever saw for exiting chips is 80bits)
+static constexpr uint8_t MAX_SUFFIX_BYTES = 16;
+// Chip-specific prefix/suffix bytes
 static constexpr uint8_t TM1814_PREFIX_LEN  = 8; // C1+C2 current-config prefix
 static constexpr uint8_t TM1914_PREFIX_LEN  = 6; // mode-setting prefix
-static constexpr uint8_t UCS7604_PREFIX_LEN = 15;
 static constexpr uint8_t SM16825_SUFFIX_LEN = 4; // per-frame configuration suffix
-// UCS7604 prefix contains the mode (800kHz, 16bit) and the 5 current scale settings (set to max), see datasheet and fastled issue #2088 for details
-static constexpr uint8_t UCS7604_PREFIX[UCS7604_PREFIX_LEN] = {
-  0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x03, 0x8B, 0x0F, 0x0F, 0x0F, 0x0F, 0x00, 0x00
-};
 // TM1914 mode-setting prefix: 6 bytes (3 data + 3 inverted)
 //static constexpr uint8_t TM1914_PREFIX[6] = { 0xFF, 0xFF, 0xFA, 0x00, 0x00, 0x05 }; // DIN only
 //static constexpr uint8_t TM1914_PREFIX[6] = { 0xFF, 0xFF, 0xF5, 0x00, 0x00, 0x0A }; // FDIN only
@@ -163,18 +159,22 @@ enum WireBytes : uint8_t {
   WB_CCT16  = 10,
 };
 
-// Hardware properties of a one-wire digital bus. Note: clocked 2-pin LEDs have no custom channel support (no known hardware exists that uses that)
+// Configuration and wire properties of a one-wire digital bus. Clocked 2-pin buses use a separate path.
+// TODO: pack the bools and make the arrays dynamic to save RAM
 struct BusProperties {
-  uint8_t  numChannels = 3; // logical channels; is16bit doubles wire bytes
-  uint8_t  channelMap[MAX_CUSTOM_CHANNELS] = {2, 1, 3, 0, 0, 0};
-  uint8_t  invertMask = 0;
+  uint8_t  numChannels = 0; // logical channels; is16bit doubles wire bytes
+  uint8_t  channelMap[MAX_CUSTOM_CHANNELS] = {2, 1, 3};
+  uint32_t invertMask = 0;
   bool     is16bit = false;
   bool     invertOutput = false;
+  bool     custom = false;       // user-entered channel/timing override
+  bool     prefixCustom = false; // custom prefix overrides chip-type framing
+  bool     suffixCustom = false; // custom suffix overrides chip-type framing
   LedTiming timing = LedTiming(300, 900, 700, 500, 300);
   uint8_t  prefixLen = 0;
-  const uint8_t* prefixData = nullptr;
+  uint8_t  prefixData[MAX_PREFIX_BYTES] = {};
   uint8_t  suffixLen = 0;
-  const uint8_t* suffixData = nullptr;
+  uint8_t  suffixData[MAX_SUFFIX_BYTES] = {};
 };
 
 enum class DriverState : uint8_t {
@@ -187,8 +187,8 @@ using ::CctPixel;
 // Pixel color encoder: maps RGBW uint32_t to a per-LED byte stream according to color order (fast) or custom color map (slow, generic)
 class ColorEncoder {
 public:
-  ColorEncoder() : _pixelFormat(0x03), _invertMask(0), _idxR(0), _idxG(1), _idxB(2), _idxW(3), _idxCW(4) { memset(_channelMap, 0, sizeof(_channelMap)); }
-  ColorEncoder(const uint8_t channelMap[MAX_CUSTOM_CHANNELS], uint8_t numChannels, uint8_t invertMask, bool is16bit);
+  ColorEncoder() : _pixelFormat(0x03), _bytesPerPixel(3), _idxR(0), _idxG(1), _idxB(2), _idxW(3), _idxCW(4), _invertMask(0), _channelMap{} {}
+  ColorEncoder(const uint8_t* channelMap, uint8_t numChannels, uint32_t invertMask, bool is16bit);
 
   // Fast encode — standard 8-bit
   inline void encodeRGB(uint32_t c, uint8_t* out) const {
@@ -249,7 +249,7 @@ public:
 
   // pixel color scaling functions, respect color inverted channels, split 8/16 bit for faster for-loops
   inline void scalePixel8Bit(uint8_t* pixel, uint8_t scale) const {
-    const uint8_t logicalChannels = _pixelFormat & 0x0F;
+    const uint8_t logicalChannels = _bytesPerPixel;
     for (uint8_t i = 0; i < logicalChannels; ++i) {
       const uint8_t inverted = (uint8_t)(0u - ((_invertMask >> i) & 1u));
       uint8_t value = pixel[i] ^ inverted;
@@ -259,7 +259,7 @@ public:
   }
 
   inline void scalePixel16Bit(uint8_t* pixel, uint8_t scale) const {
-    const uint8_t logicalChannels = (_pixelFormat & 0x0F) / 2;
+    const uint8_t logicalChannels = _bytesPerPixel >> 1;
     for (uint8_t i = 0; i < logicalChannels; ++i) {
       uint8_t* channel = pixel + (size_t)i * 2;
       const uint16_t inverted = (uint16_t)(0u - ((_invertMask >> i) & 1u));
@@ -279,19 +279,20 @@ public:
   }
 
   // Accessors
-  uint8_t getPixelFormat()      const { return _pixelFormat; }   // lower nibble=wire bytes, upper=NCHF_* flags
-  uint8_t getLogicalChannels()  const { return (_pixelFormat & NCHF_16BIT) ? (_pixelFormat & 0x0F) / 2 : (_pixelFormat & 0x0F); } // logical color channels
-  uint8_t getBytesPerPixel()    const { return _pixelFormat & 0x0F; } // wire bytes per pixel
+  uint8_t getPixelFormat()      const { return _pixelFormat; }   // fast-path selector or NCHF_CUSTOM(|NCHF_16BIT|NCHF_INVERT)
+  uint8_t getLogicalChannels()  const { return (_pixelFormat & NCHF_16BIT) ? (_bytesPerPixel >> 1) : _bytesPerPixel; } // logical color channels
+  uint8_t getBytesPerPixel()    const { return _bytesPerPixel; } // wire bytes per pixel
   bool    is16Bit()             const { return (_pixelFormat & NCHF_16BIT) != 0; } // true for UCS8903/8904/7604/SM16825
   bool    hasInvertedChannels() const { return _invertMask != 0; } // bus with at least one inverted color channel
   bool    isCustom()            const { return (_pixelFormat & NCHF_CUSTOM) != 0; } // true for non-permutation custom channel maps
 
 private:
-  uint8_t _pixelFormat; // lower nibble = bytes per pixel, upper nibble = NCHF_ flags (16-bit, custom)
-  uint8_t _invertMask;  // bitmask: bit i = invert color channel i (applies when hasInvertedChannels())
+  uint8_t  _pixelFormat;   // fast-path selector or NCHF_CUSTOM(|NCHF_16BIT)
+  uint8_t  _bytesPerPixel; // wire bytes per pixel (logicalChannels * (is16Bit ? 2 : 1))
   uint8_t _idxR, _idxG, _idxB;  // wire byte index for R, G, B
   uint8_t _idxW, _idxCW;        // wire byte index for W (or WW) and CW (CCT types)
-  uint8_t _channelMap[MAX_CUSTOM_CHANNELS]; // custom channel map: _channelMap[i] = ChannelSource for wire byte i
+  uint32_t _invertMask;    // bitmask: bit i = invert color channel i (applies when hasInvertedChannels())
+  uint8_t  _channelMap[MAX_CUSTOM_CHANNELS]; // used when isCustom(), first getLogicalChannels() entries
 
   // 16bit pixel helper functions
   static inline void writeU16(uint8_t* out, uint8_t idx, uint8_t val8, uint16_t bri) {
@@ -389,7 +390,7 @@ public:
 
   virtual void setInverted(bool inv) { _inverted = inv; }
   bool isInverted() const { return _inverted; }
-  void setEncoder(const ColorEncoder& enc) { _encoder = enc; } // must be called after construction but before begin().
+  void setEncoder(const ColorEncoder& enc) { _encoder = enc; }
 
   virtual bool begin() = 0;
   virtual void end() = 0;
@@ -415,7 +416,7 @@ public:
       case (3*2) | NCHF_16BIT:   _encoder.encodeRGB16(c, out, _encBri);        break; // 16-bit RGB (6 bytes per pixel)
       case (4*2) | NCHF_16BIT:   _encoder.encodeRGBW16(c, out, _encBri);       break; // 16-bit RGBW (8bytes per pixel)
       case (5*2) | NCHF_16BIT:   _encoder.encodeCCT16(c, cct, out, _encBri);   break; // 16-bit CCT (10 bytes per pixel)
-      default:                   _encoder.encodeGeneric(c, cct, out, _encBri); break; // inverted / special cases up to 6 channels per physical pixel
+      default:                   _encoder.encodeGeneric(c, cct, out, _encBri); break; // inverted / special cases up to MAX_CUSTOM_CHANNELS per physical pixel
     }
     return true;
   }
