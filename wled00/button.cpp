@@ -197,8 +197,11 @@ void handleAnalog(uint8_t b)
 
   if (buttons[b].type == BTN_TYPE_ANALOG_INVERTED) aRead = 255 - aRead;
 
-  // remove noise & reduce frequency of UI updates
-  if (abs(int(aRead) - int(oldRead[b])) <= sensitivity) return;  // no significant change in reading
+  // remove noise & reduce frequency of UI updates, but always let a reading that just snapped to a true
+  // endpoint (0/255) through if it differs from the last one - otherwise, raising the sensitivity setting
+  // at runtime could permanently trap the reading just short of the true minimum/maximum
+  const bool endpointReached = (aRead == 0 || aRead == 255) && aRead != oldRead[b];
+  if (!endpointReached && abs(int(aRead) - int(oldRead[b])) <= sensitivity) return;  // no significant change in reading
 
   DEBUG_PRINTF_P(PSTR("Analog: Raw = %u\n"), rawReading);
   DEBUG_PRINTF_P(PSTR(" Filtered = %u\n"), aRead);
