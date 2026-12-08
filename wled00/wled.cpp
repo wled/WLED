@@ -1034,12 +1034,12 @@ void WLED::handleConnection()
       return;
     }
     //send improv failed 6 seconds after second init attempt (24 sec. after provisioning)
-    if (improvActive > 2 && now - lastReconnectAttempt > 6000) {
-      sendImprovStateResponse(0x03, true);
-      improvActive = 2;
+    if (improvActive == IMPROV_PROVISIONING_RETRY && now - lastReconnectAttempt > 6000) {
+      sendImprovErrorResponse(ImprovError::UnableToConnect);
+      improvActive = IMPROV_PROVISIONING;
     }
     if (now - lastReconnectAttempt > ((stac) ? 300000 : 18000) && wifiConfigured) {
-      if (improvActive == 2) improvActive = 3;
+      if (improvActive == IMPROV_PROVISIONING) improvActive = IMPROV_PROVISIONING_RETRY;
       DEBUG_PRINTF_P(PSTR("Last reconnect (%lus) too old (@ %lus).\n"), lastReconnectAttempt/1000, nowS);
       if (++selectedWiFi >= multiWiFi.size()) selectedWiFi = 0; // we couldn't connect, try with another network from the list
       initConnection();
@@ -1094,9 +1094,9 @@ void WLED::handleConnection()
   #endif
 
     if (improvActive) {
-      if (improvError == 3) sendImprovStateResponse(0x00, true);
-      sendImprovStateResponse(0x04);
-      if (improvActive > 1) sendImprovIPRPCResult(ImprovRPCType::Command_Wifi);
+      if (improvError == ImprovError::UnableToConnect) sendImprovErrorResponse(ImprovError::None);
+      sendImprovStateResponse(ImprovState::Provisioned);
+      if (improvActive >= IMPROV_PROVISIONING) sendImprovIPRPCResult(ImprovRPCType::Command_Wifi);
     }
     initInterfaces();
     userConnected();
