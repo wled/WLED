@@ -110,9 +110,9 @@ static constexpr uint8_t NCHF_INVERT = 0x20; // output inversion
 static constexpr uint8_t NCHF_CUSTOM = 0x40; // custom channel map: _channelMap[] drives encoding
 // 0x80 reserved
 
-static constexpr uint8_t MAX_CUSTOM_CHANNELS = 16; // channels per custom bus; each one costs RAM in BusDigital
+static constexpr uint8_t MAX_CUSTOM_CHANNELS = 16; // channels per custom bus; each one costs RAM in BusDigital (max supported is 31 due to flags but 16 is more than enough for any existing chips)
 
-static constexpr uint8_t MAX_PREFIX_BYTES = 16;
+static constexpr uint8_t MAX_PREFIX_BYTES = 16;    // this limit is also in the UI, if more than 128 bits are needed the UI must also be updated (max I ever saw for exiting chips is 80bits)
 static constexpr uint8_t MAX_SUFFIX_BYTES = 16;
 // Chip-specific prefix/suffix bytes
 static constexpr uint8_t TM1814_PREFIX_LEN  = 8; // C1+C2 current-config prefix
