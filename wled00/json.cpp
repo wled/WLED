@@ -1266,7 +1266,7 @@ static size_t writeJSONString(uint8_t* dest, size_t maxLen, const char* src) {
   if (!emit('"')) return 0;
 
   for (const char* p = src; *p; ++p) {
-    char esc = ARDUINOJSON_NAMESPACE::EscapeSequence::escapeChar(*p);
+    char esc = ArduinoJson::detail::EscapeSequence::escapeChar(*p);
     if (esc) {
       if (!emit('\\') || !emit(esc)) return 0;
     } else {

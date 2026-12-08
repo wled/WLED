@@ -157,7 +157,7 @@ static void validateGzippedOTA(UpdateContext* context) {
   const size_t roundedSize = (updateSize + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
   const uintptr_t fsPhysAddr = (uintptr_t)&_FS_start - 0x40200000;
   const uint32_t flashBase = (fsPhysAddr > roundedSize) ? (fsPhysAddr - roundedSize) : 0;
-  uint8_t* compressionBuf = static_cast<uint8_t*>(pDoc->memoryPool().buffer()); // borrow JSON buffer
+  uint8_t* compressionBuf = gDoc.rawBuffer(); // borrow JSON buffer
 
   char errorMessage[128];
   bool ok = unzipFlash(flashBase, compressionBuf, errorMessage, sizeof(errorMessage));
