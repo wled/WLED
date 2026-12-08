@@ -175,7 +175,7 @@ void handleAnalog(uint8_t b)
   static float filteredReading[WLED_MAX_BUTTONS] = {0.0f};
   unsigned rawReading;    // raw value from analogRead, scaled to 12bit
 
-  if (analogIgnoreOff && bri == 0) return; // user opted to fully ignore analog input while the strip is off
+  if (analogBtnIgnoreOff && bri == 0) return; // user opted to fully ignore analog button input while the strip is off
 
   DEBUG_PRINTF_P(PSTR("Analog: Reading button %u\n"), b);
 
@@ -187,24 +187,24 @@ void handleAnalog(uint8_t b)
   #endif
   yield();                            // keep WiFi task running - analog read may take several millis on ESP8266
 
-  const float smoothing = float(analogSmoothing) / 100.0f;
-  const unsigned sensitivity = analogSensitivity;
+  const float smoothing = float(analogBtnSmoothing) / 100.0f;
+  const unsigned threshold = analogBtnThreshold;
 
   filteredReading[b] += smoothing * ((float(rawReading) / 16.0f) - filteredReading[b]); // filter raw input, and scale to [0..255]
   unsigned aRead = max(min(int(filteredReading[b]), 255), 0);                           // squash into 8bit
-  if (aRead <= sensitivity) aRead = 0;                                                  // make sure that 0 and 255 are used
-  if (aRead >= 255-sensitivity) aRead = 255;
+  if (aRead <= threshold) aRead = 0;                                                    // make sure that 0 and 255 are used
+  if (aRead >= 255-threshold) aRead = 255;
 
   if (buttons[b].type == BTN_TYPE_ANALOG_INVERTED) aRead = 255 - aRead;
 
   // remove noise & reduce frequency of UI updates, but always let a reading that just snapped to a true
   // endpoint (0/255) through if it differs from the last one and the strip is already on - otherwise,
-  // raising the sensitivity setting at runtime could permanently trap the reading just short of the true
+  // raising the threshold setting at runtime could permanently trap the reading just short of the true
   // minimum/maximum. Only applies while on: if the strip is already off, there is nothing to "unstick",
   // and bypassing the deadband here could wake the strip or corrupt the stored brightness purely from a
   // settings change, without any actual input movement.
   const bool endpointReached = bri != 0 && (aRead == 0 || aRead == 255) && aRead != oldRead[b];
-  if (!endpointReached && abs(int(aRead) - int(oldRead[b])) <= sensitivity) return;  // no significant change in reading
+  if (!endpointReached && abs(int(aRead) - int(oldRead[b])) <= threshold) return;  // no significant change in reading
 
   DEBUG_PRINTF_P(PSTR("Analog: Raw = %u\n"), rawReading);
   DEBUG_PRINTF_P(PSTR(" Filtered = %u\n"), aRead);

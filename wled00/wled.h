@@ -643,9 +643,9 @@ WLED_GLOBAL std::vector<Button> buttons; // vector of button structs
 WLED_GLOBAL bool buttonPublishMqtt                            _INIT(false);
 WLED_GLOBAL bool disablePullUp                                _INIT(false);
 WLED_GLOBAL byte touchThreshold                               _INIT(TOUCH_THRESHOLD);
-WLED_GLOBAL byte analogSensitivity                            _INIT(ANALOG_SENSITIVITY);  // analog input deadband (0-255 scale)
-WLED_GLOBAL byte analogSmoothing                              _INIT(ANALOG_SMOOTHING);    // analog input smoothing, in % (1-100)
-WLED_GLOBAL bool analogIgnoreOff                              _INIT(ANALOG_IGNORE_OFF);   // if true, analog input is fully ignored while strip is off (bri==0)
+WLED_GLOBAL byte analogBtnThreshold                           _INIT(ANALOG_BTN_THRESHOLD);  // analog button deadband (0-255 scale); higher = less reactive
+WLED_GLOBAL byte analogBtnSmoothing                           _INIT(ANALOG_BTN_SMOOTHING);  // analog button smoothing, in % (1-100)
+WLED_GLOBAL bool analogBtnIgnoreOff                           _INIT(ANALOG_BTN_IGNORE_OFF); // if true, analog button input is fully ignored while strip is off (bri==0)
 
 // notifications
 WLED_GLOBAL bool sendNotifications    _INIT(false);           // master notification switch

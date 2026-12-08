@@ -377,9 +377,9 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     disablePullUp = (bool)request->hasArg(F("IP"));
     touchThreshold = request->arg(F("TT")).toInt();
-    analogSensitivity = (byte)constrain(request->arg(F("AT")).toInt(), 0, 127);
-    analogSmoothing   = (byte)constrain(request->arg(F("AF")).toInt(), 1, 100);
-    analogIgnoreOff   = (bool)request->hasArg(F("AO"));
+    analogBtnThreshold = (byte)constrain(request->arg(F("AT")).toInt(), 0, 127);
+    analogBtnSmoothing = (byte)constrain(request->arg(F("AF")).toInt(), 1, 100);
+    analogBtnIgnoreOff = (bool)request->hasArg(F("AO"));
     for (int i = 0; i < WLED_MAX_BUTTONS; i++) {
       int offset = i < 10 ? '0' : 'A' - 10;
       char bt[4] = "BT"; bt[2] = offset+i; bt[3] = 0; // button pin (use A,B,C,... if WLED_MAX_BUTTONS>10)

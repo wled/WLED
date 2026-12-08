@@ -496,9 +496,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     }
     printSetFormCheckbox(settingsScript,PSTR("IP"),disablePullUp);
     printSetFormValue(settingsScript,PSTR("TT"),touchThreshold);
-    printSetFormValue(settingsScript,PSTR("AT"),analogSensitivity);
-    printSetFormValue(settingsScript,PSTR("AF"),analogSmoothing);
-    printSetFormCheckbox(settingsScript,PSTR("AO"),analogIgnoreOff);
+    printSetFormValue(settingsScript,PSTR("AT"),analogBtnThreshold);
+    printSetFormValue(settingsScript,PSTR("AF"),analogBtnSmoothing);
+    printSetFormCheckbox(settingsScript,PSTR("AO"),analogBtnIgnoreOff);
 #ifndef WLED_DISABLE_INFRARED
     printSetFormValue(settingsScript,PSTR("IR"),irPin);
     printSetFormValue(settingsScript,PSTR("IT"),irEnabled);
