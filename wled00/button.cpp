@@ -168,8 +168,6 @@ void handleSwitch(uint8_t b)
 
 #define ANALOG_BTN_READ_CYCLE 250   // min time between two analog reading cycles
 #define STRIP_WAIT_TIME 6           // max wait time in case of strip.isUpdating()
-#define POT_SMOOTHING 0.25f         // smoothing factor for raw potentiometer readings
-#define POT_SENSITIVITY 4           // changes below this amount are noise (POT scratching, or ADC noise)
 
 void handleAnalog(uint8_t b)
 {
@@ -177,7 +175,7 @@ void handleAnalog(uint8_t b)
   static float filteredReading[WLED_MAX_BUTTONS] = {0.0f};
   unsigned rawReading;    // raw value from analogRead, scaled to 12bit
 
-  if (potIgnoreOff && bri == 0) return; // user opted to fully ignore analog pot input while the strip is off
+  if (analogIgnoreOff && bri == 0) return; // user opted to fully ignore analog input while the strip is off
 
   DEBUG_PRINTF_P(PSTR("Analog: Reading button %u\n"), b);
 
@@ -189,10 +187,8 @@ void handleAnalog(uint8_t b)
   #endif
   yield();                            // keep WiFi task running - analog read may take several millis on ESP8266
 
-  // while the strip is off, use a larger deadband (less sensitivity, more smoothing/inertia) so that pot
-  // drift or flicker cannot unexpectedly turn the strip back on (#analog-pot-deadband)
-  float smoothing = (bri == 0) ? (float(potSmoothingOff) / 100.0f) : POT_SMOOTHING;
-  unsigned sensitivity = (bri == 0) ? potSensitivityOff : POT_SENSITIVITY;
+  const float smoothing = float(analogSmoothing) / 100.0f;
+  const unsigned sensitivity = analogSensitivity;
 
   filteredReading[b] += smoothing * ((float(rawReading) / 16.0f) - filteredReading[b]); // filter raw input, and scale to [0..255]
   unsigned aRead = max(min(int(filteredReading[b]), 255), 0);                           // squash into 8bit

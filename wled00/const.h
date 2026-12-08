@@ -684,17 +684,16 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 
 #define TOUCH_THRESHOLD 32 // limit to recognize a touch, higher value means more sensitive
 
-// analog potentiometer (BTN_TYPE_ANALOG/_INVERTED) deadband applied while the strip is off (bri == 0),
-// to ignore pot drift/noise that would otherwise unexpectedly turn the strip back on.
-// all 3 defaults below can be overridden per-environment via build_flags, e.g. -D POT_SENSITIVITY_OFF=20
-#ifndef POT_SENSITIVITY_OFF
-  #define POT_SENSITIVITY_OFF 12  // changes below this amount (0-255 scale) are ignored while off; higher = less sensitive
+// analog input (BTN_TYPE_ANALOG/_INVERTED) tuning - applies universally, not just to potentiometers.
+// overridable per-environment via build_flags, e.g. -D ANALOG_SENSITIVITY=10
+#ifndef ANALOG_SENSITIVITY
+  #define ANALOG_SENSITIVITY 4   // changes below this amount (0-255 scale) are treated as noise
 #endif
-#ifndef POT_SMOOTHING_OFF
-  #define POT_SMOOTHING_OFF   18  // smoothing factor in % (1-100) while off; lower = more inertia/stability, higher = more responsive
+#ifndef ANALOG_SMOOTHING
+  #define ANALOG_SMOOTHING   25  // smoothing factor in % (1-100); lower = more inertia, higher = more responsive
 #endif
-#ifndef POT_IGNORE_OFF
-  #define POT_IGNORE_OFF      0   // if 1, analog pot input is fully ignored while strip is off (bri==0), regardless of the deadband above
+#ifndef ANALOG_IGNORE_OFF
+  #define ANALOG_IGNORE_OFF  0   // if 1, analog input is fully ignored while strip is off (bri==0)
 #endif
 
 // Size of buffer for API JSON object (increase for more segments)

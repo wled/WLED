@@ -115,7 +115,6 @@
 			}, ()=>{
 				checkSi();
 				setABL();
-				tglPotOff(d.Sf.PIO.checked);
 				d.Sf.addEventListener("submit", trySubmit);
 				if (d.um_p[0]==-1) d.um_p.shift();
 				fetchPinInfo(pinDropdowns);
@@ -237,20 +236,12 @@
 			else {
 				if (bquot > 80) alert("Memory usage is high, reboot recommended!\n\rSet transitions to 0 to save memory.");
 				if (!d.Sf.ABL.checked || d.Sf.PPL.checked) d.Sf.MA.value = 0; // submit 0 as ABL (PPL will handle it)
-				// PSO/PSM may be disabled (see tglPotOff()); re-enable+submit only if they still hold a value,
-				// so an emptied field is never sent and cannot overwrite the stored tuning with an invalid default
-				if (d.Sf.PSO.value !== '') d.Sf.PSO.disabled = false;
-				if (d.Sf.PSM.value !== '') d.Sf.PSM.disabled = false;
 				if (d.Sf.checkValidity()) {
 					d.Sf.querySelectorAll("#mLC select[name^=LT]").forEach((s)=>{s.disabled=false;}); // just in case
 					d.Sf.querySelectorAll("#mLC select[name^=SF]").forEach((s)=>{s.disabled=false;}); // ensure SF values are submitted even if some are disabled
 					["CBt0h","CBt0l","CBt1h","CBt1l","CBrst"].forEach(fn => { d.Sf.querySelectorAll("#mLC input[name^="+fn+"]").forEach(el=>{el.disabled=false;}); }); // ensure custom bus timing values are submitted even if mirrored/disabled
 					d.Sf.querySelectorAll("#mLC input[name^=CBen]").forEach(el=>{el.disabled=false;}); // ensure locked customize checkboxes are submitted
 					d.Sf.submit(); //https://stackoverflow.com/q/37323914
-				} else if (d.Sf.PIO.checked) {
-					// re-enabling PSO/PSM above may have made one of them invalid (e.g. an out-of-range value) and
-					// blocked the whole save - restore their disabled state to match the still-checked PIO checkbox
-					tglPotOff(true);
 				}
 			}
 		}
@@ -885,13 +876,6 @@ Swap: <select id="xw${s}" name="XW${s}">
 			if (!customStarts) startsDirty = []; //set all starts to clean
 			UI();
 		}
-		function tglPotOff(ignore) { // disable (and thus bypass required-validation for) the off-state deadband fields
-			// while the pot is fully ignored; trySubmit() conditionally re-enables them just before the actual
-			// submit so any value they currently hold (e.g. from importing a template) is still saved, while an
-			// emptied field stays disabled and excluded from submission (keeps the previously stored tuning)
-			d.Sf.PSO.disabled = ignore;
-			d.Sf.PSM.disabled = ignore;
-		}
 		function checkSi() { //on load, checks whether there are custom start fields
 			var cs = false;
 			for (var i=1; i < gEBCN("iST").length; i++) {
@@ -982,12 +966,9 @@ Swap: <select id="xw${s}" name="XW${s}">
 							addBtn(i,v.pin[0],v.type);
 						});
 						d.getElementsByName("TT")[0].value = b.tt;
-						if (b.pso !== undefined) d.getElementsByName("PSO")[0].value = b.pso;
-						if (b.psm !== undefined) d.getElementsByName("PSM")[0].value = b.psm;
-						if (b.pio !== undefined) {
-							d.getElementsByName("PIO")[0].checked = !!b.pio;
-							tglPotOff(!!b.pio);
-						}
+						if (b.at !== undefined) d.getElementsByName("AT")[0].value = b.at;
+						if (b.af !== undefined) d.getElementsByName("AF")[0].value = b.af;
+						if (b.ao !== undefined) d.getElementsByName("AO")[0].checked = !!b.ao;
 					}
 					let ir = c.hw.ir;
 					if (ir) {
@@ -1356,12 +1337,9 @@ Swap: <select id="xw${s}" name="XW${s}">
 		</div>
 		Disable internal pull-up/down: <input type="checkbox" name="IP"><br>
 		Touch threshold: <input type="number" class="s" min="0" max="100" name="TT" required><br>
-		Ignore analog pot while off: <input type="checkbox" name="PIO" onchange="tglPotOff(this.checked)"><br>
-		<small>Fully ignores Analog/Analog inverted buttons while the strip is off (no reaction to drift, flicker, or movement until turned back on).<br></small>
-		Analog pot sensitivity while off: <input type="number" class="s" min="0" max="127" name="PSO" required><br>
-		<small>Deadband (0-127) applied to Analog/Analog inverted buttons while the strip is off, to ignore pot drift/flicker. Higher = less sensitive.<br></small>
-		Analog pot smoothing while off: <input type="number" class="s" min="1" max="100" name="PSM" required> %<br>
-		<small>Lower = more inertia/stability while off, higher = more responsive.<br></small><br>
+		Analog threshold: <input type="number" class="s" min="0" max="127" name="AT" required><br>
+		Analog smoothing: <input type="number" class="s" min="1" max="100" name="AF" required> %<br>
+		Ignore analog while off: <input type="checkbox" name="AO"><br><br>
 	</div>
 	<div class="sec">
 		<h3>IR Remote</h3>
