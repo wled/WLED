@@ -741,13 +741,13 @@ uint32_t WLEDGamma::inverseGamma32(uint32_t color)
   #define LED_B_Y 0.059853f
 #endif
 #ifndef LED_R_MCD
-  #define LED_R_MCD 640
+  #define LED_R_MCD 550
 #endif
 #ifndef LED_G_MCD
-  #define LED_G_MCD 1550
+  #define LED_G_MCD 1500
 #endif
 #ifndef LED_B_MCD
-  #define LED_B_MCD 250
+  #define LED_B_MCD 260
 #endif
 #ifndef LED_COOL_MCD
   #define LED_COOL_MCD 2000
