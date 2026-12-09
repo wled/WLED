@@ -6,8 +6,8 @@ UsermodINA2xx ina2xx_v2;
 REGISTER_USERMOD(ina2xx_v2);
 
 #ifdef ARDUINO_ARCH_ESP32
-	#define INA2XX_RESTORE_LOCK()   portENTER_CRITICAL(&restoreMux)
-	#define INA2XX_RESTORE_UNLOCK() portEXIT_CRITICAL(&restoreMux)
+	#define INA2XX_RESTORE_LOCK()   xSemaphoreTake(restoreMutex, portMAX_DELAY)
+	#define INA2XX_RESTORE_UNLOCK() xSemaphoreGive(restoreMutex)
 #else
 	#define INA2XX_RESTORE_LOCK()   do {} while (0)
 	#define INA2XX_RESTORE_UNLOCK() do {} while (0)
@@ -68,28 +68,29 @@ bool UsermodINA2xx::isTimeValid() const {
 
 void UsermodINA2xx::applyMqttRestoreIfReady() {
 	// No retained state with energy fields arrived (first boot, or it was deleted): count from the current values.
-	if (!mqttStateRestored && mqttRestoreWaiting &&
-			millis() - mqttRestoreWaitStart > INA2XX_RESTORE_TIMEOUT_MS) {
-		// Decided under the lock: either the callback handed over a state first (applied below),
-		// or it sees mqttStateRestored and drops a late one.
-		INA2XX_RESTORE_LOCK();
-		bool timedOut = !mqttRestorePending;
-		if (timedOut) mqttStateRestored = true;
-		INA2XX_RESTORE_UNLOCK();
-		if (timedOut) {
-			mqttRestoreWaiting = false;
-			mqttDataPublished = false; // publish (retained, with energy fields) on the next check, also with heartbeat 0
-			_logUsermodInaSensor("No retained energy state received, counting from current values");
-			return;
-		}
-		// otherwise a retained state arrived in time: apply it below
+	// Only loop() sets mqttStateRestored, and once it is set the callback hands over nothing more.
+	if (mqttStateRestored) {
+		return;
 	}
 
-	// Read under the lock so the restore data written by the callback is visible here.
+	// Decided under the lock: either the callback handed over a state first (applied below),
+	// or the timeout wins and the callback then drops a late message.
 	// While pending, the callback does not touch mqttRestoreData.
 	INA2XX_RESTORE_LOCK();
 	bool pending = mqttRestorePending;
+	bool timedOut = !pending && mqttRestoreWaiting &&
+		millis() - mqttRestoreWaitStart > INA2XX_RESTORE_TIMEOUT_MS;
+	if (timedOut) {
+		mqttStateRestored = true;
+		mqttRestoreWaiting = false;
+	}
 	INA2XX_RESTORE_UNLOCK();
+
+	if (timedOut) {
+		mqttDataPublished = false; // publish (retained, with energy fields) on the next check, also with heartbeat 0
+		_logUsermodInaSensor("No retained energy state received, counting from current values");
+		return;
+	}
 	if (!pending) {
 		return;
 	}
@@ -219,9 +220,9 @@ void UsermodINA2xx::applyMqttRestoreIfReady() {
 	INA2XX_RESTORE_LOCK();
 	mqttStateRestored = true;
 	mqttRestorePending = false;
+	mqttRestoreWaiting = false;
 	mqttRestoreData = MqttRestoreData{};
 	INA2XX_RESTORE_UNLOCK();
-	mqttRestoreWaiting = false;
 	mqttDataPublished = false; // publish (retained, with energy fields) on the next check, also with heartbeat 0
 	_logUsermodInaSensor("MQTT energy restore applied");
 }
@@ -679,7 +680,8 @@ bool UsermodINA2xx::onMqttMessage(char* topic, char* payload) {
 		// re-capturing would let our own echo wipe a restore still waiting for NTP.
 		// Messages without total_energy_kWh are our own pre-restore publishes; they must
 		// not end the restore, or the totals restart from zero.
-		if (!mqttStateRestored && !mqttRestorePending && jsonDoc.containsKey("total_energy_kWh")) {
+		// The restore flags are only checked under the lock below.
+		if (jsonDoc.containsKey("total_energy_kWh")) {
 			MqttRestoreData data; // filled here, handed over to loop() under the lock below
 
 			if (jsonDoc.containsKey("daily_energy_kWh")) {
@@ -763,10 +765,12 @@ void UsermodINA2xx::onMqttConnect(bool sessionPresent) {
 			snprintf_P(subuf, sizeof(subuf), PSTR("%s/sensor/ina2xx"), mqttDeviceTopic);
 			mqtt->subscribe(subuf, 0);
 			_logUsermodInaSensor("Subscribed to MQTT topic: %s", subuf);
+			INA2XX_RESTORE_LOCK();
 			if (!mqttStateRestored) {
 				mqttRestoreWaitStart = millis();
 				mqttRestoreWaiting = true;
 			}
+			INA2XX_RESTORE_UNLOCK();
 		}
 	}
 }
@@ -784,6 +788,9 @@ UsermodINA2xx::~UsermodINA2xx() {
 // Setup function called once on boot or restart
 void UsermodINA2xx::setup() {
 	_logUsermodInaSensor("Setting up INA2xx sensor usermod");
+#ifdef ARDUINO_ARCH_ESP32
+	restoreMutex = xSemaphoreCreateMutexStatic(&restoreMutexBuffer); // before MQTT can connect; never fails
+#endif
 	initDone = updateINA2xxSettings();  // Configure INA2xx settings
 	reinitPending = false; // readFromConfig() before setup() already set it; this init covers it
 #if INA_SENSOR_TYPE == 226

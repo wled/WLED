@@ -191,22 +191,24 @@ private:
   unsigned long dailyResetTimestamp = 0;
   unsigned long monthlyResetTimestamp = 0;
 
+  // Restore state shared by the MQTT callbacks (AsyncTCP task) and loop(). Except for loop()
+  // reading mqttStateRestored (only loop() writes it), every access holds the restore lock.
   bool mqttStateRestored = false;
-  // Written by the MQTT callback (AsyncTCP task), consumed only by loop().
-  volatile bool mqttRestorePending = false;
-  bool mqttRestoreDeferredLogged = false;
+  bool mqttRestorePending = false;
   // millis() of the MQTT connect we are waiting on for the retained state; only valid while mqttRestoreWaiting.
-  volatile unsigned long mqttRestoreWaitStart = 0;
-  volatile bool mqttRestoreWaiting = false;
+  unsigned long mqttRestoreWaitStart = 0;
+  bool mqttRestoreWaiting = false;
+  bool mqttRestoreDeferredLogged = false;
   // Set by readFromConfig() (web task); loop() re-creates the sensor, so it never uses a freed _ina2xx.
   volatile bool reinitPending = false;
   // Set when the usermod gets enabled at runtime; loop() then subscribes if MQTT is already connected.
   volatile bool mqttSetupPending = false;
 
   #ifdef ARDUINO_ARCH_ESP32
-  // Guards the hand-over of mqttRestoreData/mqttRestorePending/mqttStateRestored between
-  // the MQTT callback (AsyncTCP task) and loop(). ESP8266 runs both in the same context.
-  portMUX_TYPE restoreMux = portMUX_INITIALIZER_UNLOCKED;
+  // Restore lock (created in setup()). A mutex, not a critical section, so the LED output is
+  // never stalled. ESP8266 runs the MQTT callbacks and loop() in the same context.
+  SemaphoreHandle_t restoreMutex = nullptr;
+  StaticSemaphore_t restoreMutexBuffer;
   #endif
 
   struct MqttRestoreData {
