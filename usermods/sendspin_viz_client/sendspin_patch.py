@@ -18,6 +18,17 @@ WLED_DEBUG = re.search(r"-D\s*WLED_DEBUG\b", " ".join(env.GetProjectOption("buil
 # Source sets of cmake/sources.cmake that an ESP-IDF build with only the visualizer role compiles
 SOURCE_SETS = ["SENDSPIN_CORE_SOURCES", "SENDSPIN_ESP_SOURCES", "SENDSPIN_VISUALIZER_SOURCES"]
 
+# The upstream ESP server transport needs IDF httpd WebSocket support, which the prebuilt Arduino
+# core lacks (no mbedtls SHA1 for the handshake; CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT unset,
+# so the upgrade is never signalled; see docs/temp/sendspin_ws_diagnosis.md). It is replaced by an
+# ESPAsyncWebServer-backed transport: these upstream sources are dropped from the build, and the
+# files of async_transport/ are copied into src/esp_async/, whose include dir shadows src/esp for
+# "ws_server.h" / "server_connection.h" (the -I order below puts it first).
+HTTPD_SERVER_SOURCES = ["esp/ws_server.cpp", "esp/server_connection.cpp"]
+ASYNC_TRANSPORT_FILES = ["wled_transport_api.h", "ws_server.h", "ws_server.cpp",
+                         "server_connection.h", "server_connection.cpp"]
+ASYNC_TRANSPORT_SOURCES = ["esp_async/ws_server.cpp", "esp_async/server_connection.cpp"]
+
 # Outbound connections (SendspinClient::connect_to()) use esp_websocket_client, which always links the esp-tls SSL
 # transport. The Arduino core is built with CONFIG_MBEDTLS_TLS_DISABLED, so that does not link. WLED only accepts
 # inbound connections (a server connecting to the client), so esp/client_connection.cpp is replaced by this stub.
@@ -67,6 +78,7 @@ SsErr SendspinClientConnection::send_binary_message(const uint8_t* /*data*/, siz
 
 def write_if_changed(file: Path, text: str) -> None:
   if not file.exists() or file.read_text(encoding="utf-8") != text:
+    file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(text, encoding="utf-8")
 
 def write_manifest(lib_dir: Path, patch) -> None:
@@ -87,12 +99,19 @@ def sendspin_sources(lib_dir: Path) -> list:
     sources += re.findall(r"\$\{BASE_DIR\}/src/(\S+\.cpp)", m.group(1))
   if CLIENT_CONNECTION not in sources:
     raise RuntimeError(f"sendspin_patch.py: {CLIENT_CONNECTION} not found in {lib_dir}/cmake/sources.cmake")
-  return [CLIENT_CONNECTION_STUB if f == CLIENT_CONNECTION else f for f in sources]
+  for f in HTTPD_SERVER_SOURCES:
+    if f not in sources:
+      raise RuntimeError(f"sendspin_patch.py: {f} not found in {lib_dir}/cmake/sources.cmake")
+  sources = [f for f in sources if f not in HTTPD_SERVER_SOURCES]
+  return [CLIENT_CONNECTION_STUB if f == CLIENT_CONNECTION else f for f in sources] + ASYNC_TRANSPORT_SOURCES
 
 def patch_sendspin(manifest: dict) -> None:
   lib_dir = libdeps_dir / "sendspin-cpp"
   src_dir = (lib_dir / "src").as_posix()
   write_if_changed(lib_dir / "src" / CLIENT_CONNECTION_STUB, CLIENT_CONNECTION_STUB_TEXT)
+  for f in ASYNC_TRANSPORT_FILES:  # the WLED async transport, replacing the httpd one (see above)
+    write_if_changed(lib_dir / "src" / "esp_async" / f,
+                     (usermod_dir / "async_transport" / f).read_text(encoding="utf-8"))
   manifest["name"] = "sendspin-cpp"
   manifest["build"] = {
     "srcDir": "src",
@@ -101,7 +120,10 @@ def patch_sendspin(manifest: dict) -> None:
     # in sendspin-cpp references it, so the object would not be pulled from an archive
     "libArchive": False,
     "flags": [
+      f"-I{src_dir}/esp_async",  # before esp: shadows ws_server.h / server_connection.h with the async transport
       f"-I{src_dir}/esp",  # sources include e.g. "client_connection.h" without directory
+      f"-I{(libdeps_dir / 'ESPAsyncWebServerWLED' / 'src').as_posix()}",  # the async transport's WebSocket layer
+      f"-I{(libdeps_dir / 'AsyncTCP' / 'src').as_posix()}",  # included by ESPAsyncWebServer.h
       "-DSENDSPIN_ENABLE_VISUALIZER",
       "-DARDUINOJSON_ENABLE_STD_STRING=1",
       "-DARDUINOJSON_USE_LONG_LONG=1",

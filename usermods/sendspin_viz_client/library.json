@@ -1,6 +1,12 @@
 {
   "name": "sendspin_viz_client",
-  "build": {"libArchive": false},
+  "build": {
+    "libArchive": false,
+    "srcFilter": [
+      "+<*>",
+      "-<async_transport/>"
+    ]
+  },
   "dependencies": {
     "sendspin/sendspin-cpp": ">=0.10.0",
     "bblanchon/arduinojson": ">=7.4.2",
