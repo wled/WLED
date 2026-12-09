@@ -193,12 +193,14 @@ void stateUpdated(byte callMode) {
 
   handleBriChange(); // check if a global brightness changed and start/update transition if needed
 
+  if (bri == 0) BusManager::_gMilliAmpsUsed = 0; // no stale estimate after off
   stateChanged = false;
 }
 
 
 void updateInterfaces(uint8_t callMode) {
   if (!interfaceUpdateCallMode || millis() - lastInterfaceUpdate < INTERFACE_UPDATE_COOLDOWN) return;
+  if (transitionActive) return; // send after the fade, not its first frame
 
   sendDataWs();
   lastInterfaceUpdate = millis();
