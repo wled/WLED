@@ -315,20 +315,23 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       bc.driverType = driverType;
       bc.text = text;
       bc.busSpeedFactor = bsf;
-      // Customized channel map/timing override: parsed for any digital LED type when the "customize" checkbox (CBen) is submitted.
+      // Customized channel map/timing override: when "customize" (CBen) is submitted or the type is TYPE_CUSTOM.
+      // resolveBusConfigLayout() drops the override for types that cannot be customized (non-digital, 2-pin).
       char cben[7] = "CBen"; cben[4] = offset+s; cben[5] = 0;
-      bc.properties.custom = request->hasArg(cben);
+      bc.properties.custom = request->hasArg(cben) || type == TYPE_CUSTOM;
       if (bc.properties.custom) {
         char cbch[7]  = "CBch";  cbch[4]  = offset+s; cbch[5]  = 0;
-        char cbio[7]  = "CBio";  cbio[4]  = offset+s; cbio[5]  = 0;
+        char cbinv[7] = "CBinv"; cbinv[5] = offset+s; cbinv[6] = 0;
         char cbb[6]   = "CBb";   cbb[3]   = offset+s; cbb[4]   = 0;
         char cbt0h[7] = "CBt0h"; cbt0h[5] = offset+s; cbt0h[6] = 0;
         char cbt0l[7] = "CBt0l"; cbt0l[5] = offset+s; cbt0l[6] = 0;
         char cbt1h[7] = "CBt1h"; cbt1h[5] = offset+s; cbt1h[6] = 0;
         char cbt1l[7] = "CBt1l"; cbt1l[5] = offset+s; cbt1l[6] = 0;
         char cbrst[7] = "CBrst"; cbrst[5] = offset+s; cbrst[6] = 0;
+        char cbpre[7] = "CBpre"; cbpre[5] = offset+s; cbpre[6] = 0;
+        char cbsuf[7] = "CBsuf"; cbsuf[5] = offset+s; cbsuf[6] = 0;
         bc.properties.numChannels  = (uint8_t)constrain(request->arg(cbch).toInt(), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
-        bc.properties.invertOutput = request->hasArg(cbio);
+        bc.properties.invertOutput = request->hasArg(cbinv);
         bc.properties.is16bit      = request->hasArg(cbb);
         bc.properties.timing = WLEDpixelBus::LedTiming(
           (uint16_t)request->arg(cbt0h).toInt(),
@@ -348,6 +351,10 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
             bc.properties.channelMap[ci] = (uint8_t)constrain(request->arg(cbc).toInt(), WLEDpixelBus::CH_UNUSED, WLEDpixelBus::CH_CW);
           if (request->hasArg(cbi)) bc.properties.invertMask |= (1u << ci);
         }
+        bc.properties.prefixLen = parseHexBytes(request->arg(cbpre).c_str(), bc.properties.prefixData, WLEDpixelBus::MAX_PREFIX_BYTES);
+        bc.properties.prefixCustom = bc.properties.prefixLen > 0;
+        bc.properties.suffixLen = parseHexBytes(request->arg(cbsuf).c_str(), bc.properties.suffixData, WLEDpixelBus::MAX_SUFFIX_BYTES);
+        bc.properties.suffixCustom = bc.properties.suffixLen > 0;
       }
       if (bc.properties.numChannels == 0) bc.properties.custom = false; // no channels entered: fall back to type defaults
       char ccSuf[2] = { (char)(offset + s), 0 };

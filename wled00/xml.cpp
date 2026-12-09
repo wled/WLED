@@ -349,12 +349,8 @@ void getSettingsJS(byte subPage, Print& settingsScript)
   {
     appendGPIOinfo(settingsScript);
 
-    settingsScript.print(F("d.ledTypes="));
-    BusManager::printLEDTypesJSON(settingsScript);
-    settingsScript.print(';');
-
     // set limits
-    settingsScript.printf_P(PSTR("bLimits(%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d);"),
+    settingsScript.printf_P(PSTR("bLimits(%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d);"),
       WLED_PLATFORM_ID, // TODO: replace with a info json lookup
       MAX_LEDS_PER_BUS,
       MAX_LED_MEMORY,
@@ -367,7 +363,12 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       WLED_MAX_ANALOG_CHANNELS,
       WLED_MAX_BUTTONS,
       WLEDpixelBus::DEFAULT_DMA_BUFFER_SIZE,
-      WLEDpixelBus::MAX_CUSTOM_CHANNELS
+      WLEDpixelBus::MAX_CUSTOM_CHANNELS,
+      #ifdef WLED_ENABLE_HUB75MATRIX // show or hide hub75 bus type
+      1 // hub75 enabled
+      #else
+      0 // hub75 disabled
+      #endif
     );
 
     printSetFormCheckbox(settingsScript,PSTR("MS"),strip.autoSegments);
@@ -445,9 +446,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       if (bus->getBusProperties().custom) {
         const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
         char cben[7]  = "CBen";  cben[4]  = offset+s; cben[5]  = 0; // customize enabled
-        char cbch[7] = "CBch"; cbch[4] = offset+s; cbch[5] = 0; // channel count
-        char cbio[7] = "CBio"; cbio[4] = offset+s; cbio[5] = 0; // invert output
-        char cbb[6]  = "CBb";  cbb[3]  = offset+s; cbb[4]  = 0; // is16bit
+        char cbch[7]  = "CBch";  cbch[4]  = offset+s; cbch[5]  = 0; // channel count
+        char cbinv[7] = "CBinv"; cbinv[5] = offset+s; cbinv[6] = 0; // invert output
+        char cbb[6]   = "CBb";   cbb[3]   = offset+s; cbb[4]   = 0; // is16bit
         char cbt0h[7] = "CBt0h"; cbt0h[5] = offset+s; cbt0h[6] = 0;
         char cbt0l[7] = "CBt0l"; cbt0l[5] = offset+s; cbt0l[6] = 0;
         char cbt1h[7] = "CBt1h"; cbt1h[5] = offset+s; cbt1h[6] = 0;
@@ -455,7 +456,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
         char cbrst[7] = "CBrst"; cbrst[5] = offset+s; cbrst[6] = 0;
         printSetFormCheckbox(settingsScript, cben, true);
         printSetFormValue(settingsScript, cbch, cb.numChannels);
-        printSetFormCheckbox(settingsScript, cbio, cb.invertOutput);
+        printSetFormCheckbox(settingsScript, cbinv, cb.invertOutput);
         printSetFormCheckbox(settingsScript, cbb,  cb.is16bit);
         printSetFormValue(settingsScript, cbt0h, cb.timing.t0h_ns);
         printSetFormValue(settingsScript, cbt0l, cb.timing.t0l_ns);
@@ -469,6 +470,18 @@ void getSettingsJS(byte subPage, Print& settingsScript)
           char cbi[7] = "CBi"; cbi[3] = chChar; cbi[4] = offset+s; cbi[5] = 0; // invert bit
           printSetFormValue(settingsScript, cbc, cb.channelMap[ci]);
           printSetFormCheckbox(settingsScript, cbi, (cb.invertMask >> ci) & 1U);
+        }
+        if (cb.prefixCustom) {
+          char cbpre[7] = "CBpre"; cbpre[5] = offset+s; cbpre[6] = 0;
+          char hex[WLEDpixelBus::MAX_PREFIX_BYTES * 2 + 1];
+          formatHexBytes(cb.prefixData, cb.prefixLen, hex);
+          printSetFormValue(settingsScript, cbpre, hex);
+        }
+        if (cb.suffixCustom) {
+          char cbsuf[7] = "CBsuf"; cbsuf[5] = offset+s; cbsuf[6] = 0;
+          char hex[WLEDpixelBus::MAX_SUFFIX_BYTES * 2 + 1];
+          formatHexBytes(cb.suffixData, cb.suffixLen, hex);
+          printSetFormValue(settingsScript, cbsuf, hex);
         }
       }
       char ccSuf[2] = { (char)(offset + s), 0 };

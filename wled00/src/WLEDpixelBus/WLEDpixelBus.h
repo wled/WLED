@@ -110,19 +110,14 @@ static constexpr uint8_t NCHF_INVERT = 0x20; // output inversion
 static constexpr uint8_t NCHF_CUSTOM = 0x40; // custom channel map: _channelMap[] drives encoding
 // 0x80 reserved
 
-static constexpr uint8_t MAX_CUSTOM_CHANNELS = 16; // channels per custom bus; each one costs RAM in BusDigital
+static constexpr uint8_t MAX_CUSTOM_CHANNELS = 16; // channels per custom bus; each one costs RAM in BusDigital (max supported is 31 due to flags but 16 is more than enough for any existing chips)
 
-static constexpr uint8_t MAX_PREFIX_BYTES = 16;
+static constexpr uint8_t MAX_PREFIX_BYTES = 16;    // this limit is also in the UI, if more than 128 bits are needed the UI must also be updated (max I ever saw for exiting chips is 80bits)
 static constexpr uint8_t MAX_SUFFIX_BYTES = 16;
 // Chip-specific prefix/suffix bytes
 static constexpr uint8_t TM1814_PREFIX_LEN  = 8; // C1+C2 current-config prefix
 static constexpr uint8_t TM1914_PREFIX_LEN  = 6; // mode-setting prefix
-static constexpr uint8_t UCS7604_PREFIX_LEN = 15;
 static constexpr uint8_t SM16825_SUFFIX_LEN = 4; // per-frame configuration suffix
-// UCS7604 prefix contains the mode (800kHz, 16bit) and the 5 current scale settings (set to max), see datasheet and fastled issue #2088 for details
-static constexpr uint8_t UCS7604_PREFIX[UCS7604_PREFIX_LEN] = {
-  0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x03, 0x8B, 0x0F, 0x0F, 0x0F, 0x0F, 0x00, 0x00
-};
 // TM1914 mode-setting prefix: 6 bytes (3 data + 3 inverted)
 //static constexpr uint8_t TM1914_PREFIX[6] = { 0xFF, 0xFF, 0xFA, 0x00, 0x00, 0x05 }; // DIN only
 //static constexpr uint8_t TM1914_PREFIX[6] = { 0xFF, 0xFF, 0xF5, 0x00, 0x00, 0x0A }; // FDIN only
@@ -284,7 +279,7 @@ public:
   }
 
   // Accessors
-  uint8_t getPixelFormat()      const { return _pixelFormat; }   // fast-path selector or NCHF_CUSTOM(|NCHF_16BIT)
+  uint8_t getPixelFormat()      const { return _pixelFormat; }   // fast-path selector or NCHF_CUSTOM(|NCHF_16BIT|NCHF_INVERT)
   uint8_t getLogicalChannels()  const { return (_pixelFormat & NCHF_16BIT) ? (_bytesPerPixel >> 1) : _bytesPerPixel; } // logical color channels
   uint8_t getBytesPerPixel()    const { return _bytesPerPixel; } // wire bytes per pixel
   bool    is16Bit()             const { return (_pixelFormat & NCHF_16BIT) != 0; } // true for UCS8903/8904/7604/SM16825

@@ -98,9 +98,9 @@ ColorEncoder::ColorEncoder(const uint8_t* channelMap, uint8_t numChannels, uint3
   const uint32_t validInvertMask = (logicalChannels >= 32) ? 0xFFFFFFFFu : (1u << logicalChannels) - 1u;
   _invertMask = invertMask & validInvertMask;
 
-  // Try to detect a standard permutation usable on the fast inline encode/decode path
-  // Requirements: no inversion, each color source appears at most once, channel count {3,4,5}
-  bool isPermutation = (_invertMask == 0) && (logicalChannels >= 3) && (logicalChannels <= 5) && (channelMap != nullptr);
+  // Try to detect a standard permutation usable with direct index lookups
+  // Requirements: each color source appears at most once, channel count {3,4,5}
+  bool isPermutation = (logicalChannels >= 3) && (logicalChannels <= 5) && (channelMap != nullptr);
   uint8_t rIdx = 0, gIdx = 1, bIdx = 2, wIdx = 3, cwIdx = 4;
   bool hasR = false, hasG = false, hasB = false, hasW = false, hasCW = false;
 
@@ -135,6 +135,7 @@ ColorEncoder::ColorEncoder(const uint8_t* channelMap, uint8_t numChannels, uint3
   }
 
   uint8_t flags = is16bit ? NCHF_16BIT : 0;
+  if (_invertMask != 0) flags |= NCHF_INVERT; // forces default case switch in encodeGeneric()/decodeGeneric()
   _bytesPerPixel = is16bit ? (uint8_t)(logicalChannels * 2) : logicalChannels;
   if (isPermutation) {
     // Standard permutation: populate fast-path indices, skip NCHF_CUSTOM

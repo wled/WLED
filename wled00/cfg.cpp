@@ -290,10 +290,10 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
         bc.colorCalEn = cc["en"] | false;
         readColorCalFromJson(cc, bc.colorCalCfg);
       }
-      // Explicit channel-map/timing override. Absent or cch==0 means the type defaults build the bus.
+      // Wire channel-map/timing properties. Absent or cch==0 means legacy type defaults build the bus.
       bc.properties.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
-      bc.properties.custom = bc.properties.numChannels != 0;
-      if (bc.properties.custom) {
+      if (bc.properties.numChannels > 0) {
+        bc.properties.custom = (elm["cst"] | false) || ledType == TYPE_CUSTOM;
         JsonArrayConst cmap = elm["cmap"];
         if (!cmap.isNull()) {
           for (uint8_t ci = 0; ci < WLEDpixelBus::MAX_CUSTOM_CHANNELS && ci < cmap.size(); ci++)
@@ -309,6 +309,10 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
           (uint16_t)(elm["ct1l"] | 500),
           (uint16_t)(elm["crst"] | 300)
         );
+        bc.properties.prefixLen = parseHexBytes(elm["pre"], bc.properties.prefixData, WLEDpixelBus::MAX_PREFIX_BYTES);
+        bc.properties.prefixCustom = bc.properties.prefixLen > 0;
+        bc.properties.suffixLen = parseHexBytes(elm["suf"], bc.properties.suffixData, WLEDpixelBus::MAX_SUFFIX_BYTES);
+        bc.properties.suffixCustom = bc.properties.suffixLen > 0;
       }
       resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       doInitBusses = true;  // finalization done in beginStrip()
@@ -1097,19 +1101,30 @@ void serializeConfig(JsonObject root) {
       cc["en"] = bus->isColorCalEnabled();
       writeColorCalToJson(cc, bus->getColorCalConfig());
     }
-    if (bus->getBusProperties().custom) {
+    if (bus->isDigital() && !bus->is2Pin()) { // always store full wire layout & timings for single-wire digital buses
       const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+      if (cb.custom) setConfigValue(ins, "cst", true);
       setConfigValue(ins, "cch", cb.numChannels);
       JsonArray cmap = ins.createNestedArray("cmap");
       for (uint8_t i = 0; i < cb.numChannels; i++) cmap.add(cb.channelMap[i]); // emit only active channels; deserializer guards with cmap.size()
-      setConfigValue(ins, "cinv", cb.invertMask);
-      setConfigValue(ins, "c16", cb.is16bit);
-      setConfigValue(ins, "cio", cb.invertOutput);
+      if (cb.invertMask) setConfigValue(ins, "cinv", cb.invertMask);
+      if (cb.is16bit) setConfigValue(ins, "c16", true);
+      if (cb.invertOutput) setConfigValue(ins, "cio", true);
       setConfigValue(ins, "ct0h", cb.timing.t0h_ns);
       setConfigValue(ins, "ct0l", cb.timing.t0l_ns);
       setConfigValue(ins, "ct1h", cb.timing.t1h_ns);
       setConfigValue(ins, "ct1l", cb.timing.t1l_ns);
       setConfigValue(ins, "crst", cb.timing.reset_us);
+      if (cb.prefixLen > 0 && bus->getType() != TYPE_TM1814 && bus->getType() != TYPE_TM1815) {
+        char hex[WLEDpixelBus::MAX_PREFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.prefixData, cb.prefixLen, hex);
+        setConfigValue(ins, "pre", hex);
+      }
+      if (cb.suffixLen > 0) {
+        char hex[WLEDpixelBus::MAX_SUFFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.suffixData, cb.suffixLen, hex);
+        setConfigValue(ins, "suf", hex);
+      }
     }
   }
 

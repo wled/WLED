@@ -95,12 +95,6 @@ struct ColorOrderMap {
 };
 
 
-typedef struct {
-  uint8_t id;
-  const char *type;
-  const char *name;
-} LEDType;
-
 //parent class of BusDigital, BusPwm, and BusNetwork
 class Bus {
   public:
@@ -150,7 +144,7 @@ class Bus {
     inline  bool     isOnOff() const                            { return isOnOff(_type); }
     inline  bool     isPWM() const                              { return isPWM(_type); }
     inline  bool     isVirtual() const                          { return isVirtual(_type); }
-    inline  bool     is16bit() const                            { return is16bit(_type); }
+    inline  bool     is16bit() const                            { return getBusProperties().is16bit; }
     virtual bool     isPlaceholder() const                      { return false; }
     inline  bool     mustRefresh() const                        { return mustRefresh(_type); }
     inline  void     setReversed(bool reversed)                 { _reversed = reversed; }
@@ -166,7 +160,6 @@ class Bus {
     inline  uint8_t  getBusSpeedFactor() const                  { return _busSpeedFactor; }
     virtual const WLEDpixelBus::BusProperties& getBusProperties() const; // returns defaults for non-digital buses
 
-    static inline std::vector<LEDType> getLEDTypes()            { return {{TYPE_NONE, "", PSTR("None")}}; } // not used. just for reference for derived classes
     // Type traits delegate to the free functions in bus_config.h (single source of truth).
     static constexpr size_t getNumberOfPins(uint8_t type)       { return busTypeGetNumberOfPins(type); }
     static constexpr size_t getNumberOfChannels(uint8_t type)   { return busTypeGetNumberOfChannels(type); }
@@ -279,8 +272,6 @@ class BusDigital : public Bus {
     uint32_t restoreColorLossy(uint32_t c, uint8_t restoreBri) const;
     const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
 
-    static std::vector<LEDType> getLEDTypes();
-
   private:
     [[gnu::noinline]] uint32_t applyColorCal8(uint32_t c, CctPixel &cct);
     uint8_t  _skip;
@@ -314,8 +305,6 @@ class BusPwm : public Bus {
     void show() override;
     inline void cleanup() { deallocatePins(); }
 
-    static std::vector<LEDType> getLEDTypes();
-
   private:
     uint8_t _pins[OUTPUT_MAX_PINS];
     uint32_t _color = 0;
@@ -343,8 +332,6 @@ class BusOnOff : public Bus {
     void show() override;
     inline void cleanup() { PinManager::deallocatePin(_pin, PinOwner::BusOnOff); }
 
-    static std::vector<LEDType> getLEDTypes();
-
   private:
     uint8_t _pin = 255;
     uint8_t _data = 0;
@@ -367,8 +354,6 @@ class BusNetwork : public Bus {
     void   resolveHostname();
     const String getCustomText() const override { return _hostname; }
     #endif
-
-    static std::vector<LEDType> getLEDTypes();
 
   private:
     IPAddress _client;
@@ -435,8 +420,6 @@ class BusHub75Matrix : public Bus {
     ~BusHub75Matrix() {
       cleanup();
     }
-
-    static std::vector<LEDType> getLEDTypes(void);
 
   private:
     MatrixPanel_I2S_DMA *display = nullptr;
@@ -523,7 +506,6 @@ namespace BusManager {
     for (const auto &bus : busses) if (!(bus->isVirtual() && onlyPhysical)) len += bus->getLength();
     return len;
   }
-  void           printLEDTypesJSON(Print& dest);
   ColorOrderMap& getColorOrderMap();
   void           updateColorCal();
 };

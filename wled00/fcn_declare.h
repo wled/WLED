@@ -444,6 +444,8 @@ void userLoop();
 #define inoise8 perlin8   // fastled legacy alias
 #define inoise16 perlin16 // fastled legacy alias
 #define hex2int(a) (((a)>='0' && (a)<='9') ? (a)-'0' : ((a)>='A' && (a)<='F') ? (a)-'A'+10 : ((a)>='a' && (a)<='f') ? (a)-'a'+10 : 0)
+uint8_t parseHexBytes(const char* hex, uint8_t* out, uint8_t maxLen); // returns number of bytes written to out
+void formatHexBytes(const uint8_t* data, uint8_t len, char* out);     // out must hold len*2+1 chars
 [[gnu::pure]] int getNumVal(const String &req, uint16_t pos);
 void trimString(char* inOut); // removes leading and trailing spaces (in-place - do not use with PROGMEM or F() strings)
 void parseNumber(const char* str, byte &val, byte minv=0, byte maxv=255);
