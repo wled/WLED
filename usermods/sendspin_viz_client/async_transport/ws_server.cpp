@@ -23,6 +23,7 @@
 
 #include <ESPAsyncWebServer.h>
 
+#include <atomic>
 #include <memory>
 #include <utility>
 
@@ -42,8 +43,111 @@ static const char* const TAG = "sendspin.ws_server";
 /// before the client starts and read by start(), both outside the async_tcp task.
 static AsyncWebSocket* s_wled_ws = nullptr;
 
+/// @brief The server events route to; set by start(), cleared by stop(). The permanent event
+/// handler reads it on the async_tcp task; the mutex below orders the pending-list handover.
+static std::atomic<SendspinWsServer*> s_active{nullptr};
+
+/// @brief Usermod gate (sendspin_wled_set_accepting()): false closes every connect on arrival.
+static std::atomic<bool> s_accepting{false};
+
+/// @brief Connections upgraded while no server was active, held for adoption by the next
+/// start(). The dialing server waits silently meanwhile: the device sends the first Noise
+/// handshake message, so nothing is lost by holding. Guarded by s_pending_mutex.
+static std::mutex s_pending_mutex;
+static uint32_t s_pending_ids[SendspinWsServer::MAX_SESSIONS];
+static uint8_t s_pending_count = 0;
+
+/// @brief Removes @p client_id from the pending list. @return true when it was held.
+static bool pending_remove(uint32_t client_id) {
+    std::lock_guard<std::mutex> lock(s_pending_mutex);
+    for (uint8_t i = 0; i < s_pending_count; i++) {
+        if (s_pending_ids[i] == client_id) {
+            s_pending_ids[i] = s_pending_ids[--s_pending_count];
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief The permanent AsyncWebSocket event handler: routes to the active server, and holds
+/// or refuses connections while there is none. A free function with no captures, so a torn-down
+/// SendspinWsServer (lazy teardown destroys it with the client) leaves nothing dangling.
+static void wled_ws_event(AsyncWebSocket* ws, AsyncWebSocketClient* client, AwsEventType type,
+                          void* arg, uint8_t* data, size_t len) {
+    SendspinWsServer* srv = s_active.load(std::memory_order_acquire);
+    if (srv != nullptr) {
+        srv->on_ws_event(ws, client, static_cast<int>(type), arg, data, len);
+        return;
+    }
+    switch (type) {
+        case WS_EVT_CONNECT: {
+            if (!s_accepting.load(std::memory_order_relaxed)) {
+                client->close();
+                return;
+            }
+            {
+                std::lock_guard<std::mutex> lock(s_pending_mutex);
+                // Re-checked under the mutex: start() publishes s_active before draining the
+                // list under this mutex, so a connect racing the handover either lands in the
+                // drained snapshot or is delivered directly here - never lost in between.
+                srv = s_active.load(std::memory_order_acquire);
+                if (srv == nullptr) {
+                    if (s_pending_count < SendspinWsServer::MAX_SESSIONS) {
+                        s_pending_ids[s_pending_count++] = client->id();
+                        SS_LOGD(TAG, "Holding WebSocket client %u until a client is started",
+                                static_cast<unsigned>(client->id()));
+                    } else {
+                        client->close();
+                    }
+                    return;
+                }
+            }
+            srv->on_ws_event(ws, client, static_cast<int>(type), arg, data, len);
+            return;
+        }
+        case WS_EVT_DISCONNECT:
+            pending_remove(client->id());
+            return;
+        default:
+            // Data from a held connection: a conforming server sends nothing before the
+            // device's first handshake message, so this is dropped like pre-upgrade noise.
+            return;
+    }
+}
+
 void sendspin_wled_set_websocket(AsyncWebSocket* ws) {
     s_wled_ws = ws;
+    ws->onEvent(wled_ws_event);
+}
+
+void sendspin_wled_set_accepting(bool accepting) {
+    s_accepting.store(accepting, std::memory_order_relaxed);
+    if (!accepting && s_wled_ws != nullptr) {
+        // Close connections held for a client that will now not be created. Ids are snapshotted
+        // first: close() raises the disconnect event that takes s_pending_mutex.
+        uint32_t ids[SendspinWsServer::MAX_SESSIONS];
+        uint8_t count;
+        {
+            std::lock_guard<std::mutex> lock(s_pending_mutex);
+            count = s_pending_count;
+            for (uint8_t i = 0; i < count; i++) ids[i] = s_pending_ids[i];
+            s_pending_count = 0;
+        }
+        for (uint8_t i = 0; i < count; i++) s_wled_ws->close(ids[i]);
+    }
+}
+
+size_t sendspin_wled_connection_count() {
+    size_t count;
+    {
+        std::lock_guard<std::mutex> lock(s_pending_mutex);
+        count = s_pending_count;
+    }
+    SendspinWsServer* srv = s_active.load(std::memory_order_acquire);
+    if (srv != nullptr) {
+        count += srv->session_count();
+    }
+    return count;
 }
 
 SendspinWsServer::~SendspinWsServer() {
@@ -68,16 +172,31 @@ bool SendspinWsServer::start(SendspinClient* client, bool /*task_stack_in_psram*
     this->client_ = client;
     this->started_ = true;
 
-    // The lambda outlives neither this object in practice (WLED keeps the SendspinClient, and
-    // with it this server, for the process lifetime) nor the WebSocket (the usermod owns it);
-    // started_ gates events arriving between stop() and a later start().
-    s_wled_ws->onEvent([this](AsyncWebSocket* ws, AsyncWebSocketClient* c, AwsEventType type,
-                              void* arg, uint8_t* data, size_t len) {
-        this->on_ws_event(ws, c, static_cast<int>(type), arg, data, len);
-    });
+    // Publish before draining the pending list: the permanent handler re-checks s_active under
+    // s_pending_mutex, so a concurrent connect is either in the snapshot below or routed to
+    // this server directly (see wled_ws_event()).
+    s_active.store(this, std::memory_order_release);
+
+    uint32_t held[MAX_SESSIONS];
+    uint8_t held_count;
+    {
+        std::lock_guard<std::mutex> lock(s_pending_mutex);
+        held_count = s_pending_count;
+        for (uint8_t i = 0; i < held_count; i++) held[i] = s_pending_ids[i];
+        s_pending_count = 0;
+    }
 
     SS_LOGI(TAG, "Serving Sendspin connections on AsyncWebSocket %s (max connections: %d)",
             s_wled_ws->url(), this->max_connections_);
+
+    // Adopt connections upgraded before the client existed (the lazy-creation path). Runs on
+    // the caller's task rather than async_tcp; the delivery path is the thread-safe one the
+    // transport thread uses. A peer that disconnected since delivers into a dead id: sends
+    // no-op and the connection manager's handshake timeout reaps it.
+    for (uint8_t i = 0; i < held_count; i++) {
+        SS_LOGD(TAG, "Adopting held WebSocket client %u", static_cast<unsigned>(held[i]));
+        this->deliver_connection(s_wled_ws, held[i]);
+    }
     return true;
 }
 
@@ -87,6 +206,9 @@ void SendspinWsServer::stop() {
     }
     SS_LOGD(TAG, "Stopping server");
     this->started_ = false;
+    // Events from here route to the pending/refuse path; a disconnect for a session still in
+    // the table below is made up for by the close+notify drain.
+    s_active.store(nullptr, std::memory_order_release);
 
     // Close every tracked connection. One entry at a time, so each connection is notified and
     // released outside the leaf mutex; the disconnect events their closes raise find the table
@@ -164,6 +286,39 @@ uint8_t SendspinWsServer::session_count() {
     return count;
 }
 
+void SendspinWsServer::deliver_connection(AsyncWebSocket* ws, uint32_t client_id) {
+    if (!this->started_ || !this->new_connection_callback_) {
+        SS_LOGW(TAG, "Connection while not serving, closing socket %u",
+                static_cast<unsigned>(client_id));
+        ws->close(client_id);
+        return;
+    }
+    // Enforced here because AsyncWebServer accepts for the whole web server; surplus
+    // peers get a transport-level close, as they do from httpd's max_open_sockets.
+    if (this->session_count() >= this->max_connections_) {
+        SS_LOGW(TAG, "Connection limit (%u) reached, closing socket %u",
+                static_cast<unsigned>(this->max_connections_), static_cast<unsigned>(client_id));
+        ws->close(client_id);
+        return;
+    }
+
+    auto conn = std::make_shared<SendspinServerConnection>(ws, client_id);
+    if (!this->register_session(client_id, conn)) {
+        SS_LOGW(TAG, "No free session slot, closing socket %u", static_cast<unsigned>(client_id));
+        ws->close(client_id);
+        return;
+    }
+    SS_LOGD(TAG, "WebSocket client %u connected, delivering connection",
+            static_cast<unsigned>(client_id));
+    conn->mark_ws_upgraded();
+    if (!this->new_connection_callback_(conn)) {
+        // Refused: close the socket. The registry keeps the connection until the
+        // disconnect event, so frames in flight resolve to a detached connection
+        // instead of a missing one.
+        conn->trigger_close();
+    }
+}
+
 void SendspinWsServer::on_ws_event(AsyncWebSocket* ws, void* client_ptr, int event_type,
                                    void* arg, const uint8_t* data, size_t len) {
     auto* client = static_cast<AsyncWebSocketClient*>(client_ptr);
@@ -171,38 +326,7 @@ void SendspinWsServer::on_ws_event(AsyncWebSocket* ws, void* client_ptr, int eve
 
     switch (type) {
         case WS_EVT_CONNECT: {
-            if (!this->started_ || !this->new_connection_callback_) {
-                SS_LOGW(TAG, "Connection while not serving, closing socket %u",
-                        static_cast<unsigned>(client->id()));
-                client->close();
-                return;
-            }
-            // Enforced here because AsyncWebServer accepts for the whole web server; surplus
-            // peers get a transport-level close, as they do from httpd's max_open_sockets.
-            if (this->session_count() >= this->max_connections_) {
-                SS_LOGW(TAG, "Connection limit (%u) reached, closing socket %u",
-                        static_cast<unsigned>(this->max_connections_),
-                        static_cast<unsigned>(client->id()));
-                client->close();
-                return;
-            }
-
-            auto conn = std::make_shared<SendspinServerConnection>(ws, client->id());
-            if (!this->register_session(client->id(), conn)) {
-                SS_LOGW(TAG, "No free session slot, closing socket %u",
-                        static_cast<unsigned>(client->id()));
-                client->close();
-                return;
-            }
-            SS_LOGD(TAG, "WebSocket client %u connected, delivering connection",
-                    static_cast<unsigned>(client->id()));
-            conn->mark_ws_upgraded();
-            if (!this->new_connection_callback_(conn)) {
-                // Refused: close the socket. The registry keeps the connection until the
-                // disconnect event, so frames in flight resolve to a detached connection
-                // instead of a missing one.
-                conn->trigger_close();
-            }
+            this->deliver_connection(ws, client->id());
             return;
         }
 

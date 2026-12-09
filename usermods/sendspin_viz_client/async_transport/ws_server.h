@@ -62,6 +62,13 @@ class SendspinConnection;
  * Threading: WS_EVT_* callbacks run on the async_tcp task, which takes the role the httpd task
  * has upstream (the "transport thread"). start()/stop() run on the protocol task or main loop;
  * the connection registry is the only shared state and is guarded by a leaf mutex.
+ *
+ * Lifecycle: the AsyncWebSocket's event handler is NOT this object's. A permanent free-function
+ * handler (registered once by sendspin_wled_set_websocket()) routes events to the active server
+ * registered by start() and cleared by stop(), so tearing the client (and this server) down
+ * leaves no dangling handler behind. Connections arriving while no server is active are held in
+ * a pending list; start() adopts them, which is what makes the usermod's lazy client creation
+ * seamless for the dialing server (see wled_transport_api.h).
  */
 class SendspinWsServer {
 public:
@@ -129,6 +136,17 @@ public:
         return this->started_;
     }
 
+    /// @brief AsyncWebSocket event handler body, called by the permanent handler while this
+    /// server is the active one; runs on the async_tcp task (and on the protocol task for the
+    /// adoption pass inside start()).
+    /// @param client `AsyncWebSocketClient*`, and @param event_type `AwsEventType`, passed
+    /// untyped so this header does not pull ESPAsyncWebServer.h into the library build.
+    void on_ws_event(AsyncWebSocket* ws, void* client, int event_type, void* arg,
+                     const uint8_t* data, size_t len);
+
+    /// @brief Number of tracked connections; also read by sendspin_wled_connection_count()
+    uint8_t session_count();
+
 protected:
     /// @brief One tracked connection; id is AsyncWebSocketClient::id(), unique per socket
     struct Session {
@@ -136,11 +154,10 @@ protected:
         std::shared_ptr<SendspinServerConnection> conn;
     };
 
-    /// @brief AsyncWebSocket event handler body; registered by start(), runs on async_tcp task.
-    /// @param client `AsyncWebSocketClient*`, and @param event_type `AwsEventType`, passed
-    /// untyped so this header does not pull ESPAsyncWebServer.h into the library build.
-    void on_ws_event(AsyncWebSocket* ws, void* client, int event_type, void* arg,
-                     const uint8_t* data, size_t len);
+    /// @brief Creates, registers and delivers the connection for an upgraded WebSocket session,
+    /// or closes it (not serving, at the connection limit, table full, or refused by the
+    /// callback). The WS_EVT_CONNECT path and start()'s adoption of held connections share it.
+    void deliver_connection(AsyncWebSocket* ws, uint32_t client_id);
 
     /// @brief Registers @p conn under @p client_id. @return false when the table is full.
     bool register_session(uint32_t client_id, std::shared_ptr<SendspinServerConnection> conn);
@@ -150,9 +167,6 @@ protected:
 
     /// @brief Removes and returns the connection registered under @p client_id, or nullptr
     std::shared_ptr<SendspinServerConnection> pop_session(uint32_t client_id);
-
-    /// @brief Number of tracked connections
-    uint8_t session_count();
 
     // Struct fields
 

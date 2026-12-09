@@ -76,10 +76,11 @@ Music Assistant ──ws://device:80/sendspin──► AsyncWebSocket "/sendspin
   library's include paths.
 - **`ws_server.{h,cpp}`** — `SendspinWsServer`, API-compatible with the class
   `connection_manager.cpp` expects (`start`/`stop`/`tick`/
-  `set_new_connection_callback`/…). It registers an `onEvent` handler on the
-  `AsyncWebSocket` and keeps a small registry mapping client ids to live
-  connections (guarded by a leaf mutex). Port/ctrl-port/discard-capacity
-  setters are no-ops: listening is owned by the web server.
+  `set_new_connection_callback`/…). A permanent capture-free `onEvent`
+  handler (registered once by `sendspin_wled_set_websocket()`) routes events
+  to the active server instance; the instance keeps a small registry mapping
+  client ids to live connections (guarded by a leaf mutex). Port/ctrl-port/
+  discard-capacity setters are no-ops: listening is owned by the web server.
 - **`server_connection.{h,cpp}`** — `SendspinServerConnection`, modeled on the
   library's host (IXWebSocket) transport. Outbound frames go through the
   by-id send API (`ws->binary(id, …)`/`ws->text(id, …)`).
@@ -96,6 +97,29 @@ sendspin-cpp runs its own task. Two rules keep this safe:
 - The session registry mutex is a leaf lock: it is never held while calling
   into sendspin-cpp or ESPAsyncWebServer, so lock-ordering deadlocks are not
   possible.
+
+### Lazy client lifecycle
+
+The SendspinClient's buffers and tasks cost ~70 KB of heap, so the usermod
+only keeps the client alive while a server is actually around. The
+transport makes that invisible to the dialing server:
+
+- While no `SendspinWsServer` is active, the permanent handler **holds** an
+  upgraded connection in a pending list instead of serving it. Nothing is
+  lost by waiting: the device sends the first Noise handshake message, so a
+  conforming server just sits on the open socket.
+- The usermod polls `sendspin_wled_connection_count()` from `loop()`; when
+  it turns non-zero with no client, it creates and starts one. The
+  transport's `start()` then **adopts** the held connections and delivers
+  them, so the handshake proceeds on the original socket — no reconnect.
+- When the count stays zero for an idle period, the usermod destroys the
+  client again; the endpoint and mDNS advert remain, and the next server
+  that dials re-creates it. `sendspin_wled_set_accepting(false)` (the
+  disabled state) closes held connections and refuses new ones.
+
+Because the handler is a free function with no captures, destroying the
+client (and with it the `SendspinWsServer`) leaves no dangling callback on
+the `AsyncWebSocket`.
 
 ### Inbound data
 
@@ -128,10 +152,10 @@ endpoint lives:
 - **Port 80** — the `/sendspin` handler is attached to WLED's own web server.
   No extra listener, task or server object; overhead is one handler in the
   server's handler chain.
-- **Any other port** (e.g. 8928) — a dedicated `AsyncWebServer` is created on
+- **Any other port** (e.g. Sendspin recommended 8928) — a dedicated `AsyncWebServer` is created on
   that port, serving only `/sendspin`. Still no extra FreeRTOS task (all
   async servers share the `async_tcp` task), just an additional listening
-  socket and server object. This is the escape hatch for Sendspin servers
+  socket and server object. This is intended for Sendspin servers
   that cannot dial port 80.
 
 The mDNS advertisement follows the configured port, so discovery works either
@@ -147,4 +171,4 @@ the admitted slot.
 
 ---
 *This transport and document were written with AI assistance (Claude Fable 5,
-Claude Code) and reviewed by a human maintainer.*
+Claude Code) and reviewed by Aircoookie.*
