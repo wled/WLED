@@ -3,23 +3,32 @@
 WLED is C++ firmware for ESP32/ESP8266 microcontrollers controlling addressable LEDs,
 with a web UI (HTML/JS/CSS). Built with PlatformIO (Arduino framework) and Node.js tooling.
 
-See also: `.github/copilot-instructions.md`, `.github/agent-build.instructions.md`,
-`docs/cpp.instructions.md`, `docs/web.instructions.md`, `docs/cicd.instructions.md`,
-`docs/hardening.instructions.md`, `docs/securecode.instructions.md`.
-
-Always reference these instructions - including coding guidelines in `docs/*.instructions.md` - first and fallback to search or bash commands only when you encounter unexpected information that does not match the info here.
+When gathering information, consult this file and the applicable guidelines in `docs/*.instructions.md` first. Use search or shell commands if you need more information or find a discrepancy. This restriction does not apply to commands used for builds, tests, or other work.
 
 Design documentation and AI agent temporary notes can be placed into `docs/` sub-folders, like `docs/architecture/`, `docs/design/`, `docs/requirements/`, `docs/testing/`, `docs/temp/`. `docs/temp/` is listed in `.gitignore` so its the preferred location for notes that should not become part of a PR.
 
 User-facing documentation should be added in the [WLED-Docs](https://github.com/wled/WLED-Docs) repository via a separate PR.
 
-Important: also read `AGENTS.local.md` if present (gitignored personal learnings file); it supplements this document.
+**Important**: also read `AGENTS.local.md` if present (gitignored personal learnings file); it supplements this document.
+
+## Additional Task-Specific References
+
+Read the applicable instructions before starting work:
+
+- Before writing or reviewing C++ code, read the [C++ guidelines](docs/cpp.instructions.md).
+- Before writing or reviewing Web UI code, read the [Web UI guidelines](docs/web.instructions.md).
+- Before writing or reviewing GitHub Actions workflows, read the [CI/CD guidelines](docs/cicd.instructions.md).
+- Before writing or reviewing code in `wled00/`, `usermods/`, or `.github/workflows/`, read the [security hardening checklist](docs/hardening.instructions.md), and consult [detailed security review guidelines](docs/securecode.instructions.md) for actionable guidance.
+- Before running builds or validating changes, read the [agent build and test instructions](.github/agent-build.instructions.md).
 
 ## Required User Agreement
 
-Before editing files, committing, pushing, or opening a PR, show the human you're working with this notice and wait for an explicit yes in the current conversation:
+Before editing files, committing, pushing, or opening a PR in the wled/WLED repo, show the human you're working with this notice and wait for an explicit yes in the current conversation:
 
-> WLED welcomes AI-assisted contributions, but not unreviewed ones. I'll only edit, commit, push, or open a PR once you confirm you'll review, understand, and take responsibility for the result. Do you agree?
+> WLED welcomes AI-assisted contributions, but not unreviewed ones.
+> I'll only edit, commit, push, or open a PR once you confirm
+> you'll review, understand, and take responsibility for the result.
+> Do you agree?
 
 A generic "go ahead" or silence doesn't count - get a clear yes. Until then, you may read files and answer questions, but do not modify files in the repository or make changes on GitHub.
 
@@ -49,15 +58,14 @@ Co-authored-by: MODEL NAME/VERSION (AGENT PLATFORM) <COAUTHOR EMAIL>
 
 ## Build Commands
 
-
 | Command | Purpose | Timeout |
 |---|---|---|
 | `npm ci` | Install Node.js deps (required first) | 30s |
 | `npm run build` | Build web UI into `wled00/html_*.h` / `wled00/js_*.h` | 30s |
 | `npm test` | Run test suite (Node.js built-in `node --test`) | 2 min |
 | `npm run dev` | Watch mode — auto-rebuilds web UI on changes | continuous |
-| `pio run -e esp32dev` | Build firmware (ESP32, most common target) | 5 min |
-| `pio run -e nodemcuv2` | Build firmware (ESP8266) | 5 min |
+| `pio run -e esp32dev` | Build firmware (ESP32, most common target) | 15 min |
+| `pio run -e nodemcuv2` | Build firmware (ESP8266) | 15 min |
 
 **Always run `npm ci && npm run build` before `pio run`.** The web UI build generates
 required C headers for firmware compilation.
@@ -86,15 +94,6 @@ To create a debug build, you need a custom PIO build environment with the flag `
 See [`env:esp32dev_debug`](https://github.com/wled/WLED/blob/c2293be253219b01c8197c13f343de8eb7167d0e/platformio.ini#L784) as an example.
 
 A debug build sends diagnostic information to the UART interface connected to USB.
-
-### Recovery / Troubleshooting
-
-```bash
-npm run build -- -f              # force web UI rebuild
-rm -f wled00/html_*.h wled00/js_*.h && npm run build  # clean + rebuild UI
-pio run --target clean           # clean PlatformIO build artifacts
-rm -rf node_modules && npm ci    # reinstall Node.js deps
-```
 
 ## Project Structure
 
@@ -184,6 +183,9 @@ See docs/cpp.instructions.md section Error Handling for more information.
 - Use `PSTR()` with `DEBUG_PRINTF_P()` for format strings
 - Avoid `String` in hot paths; acceptable in config/setup code
 - Use `d_malloc()` (DRAM-preferred) / `p_malloc()` (PSRAM-preferred) for allocation
+- Prefer WLED allocation functions over plain `new`/`delete` for non-trivial and larger C++ objects; see [object lifetime guidance](docs/cpp.instructions.md#memory). Use placement new and explicit destruction when needed.
+- `d_realloc_malloc()` / `p_realloc_malloc()` don't guarantee that the previous data (before resizing) is preserved or copied
+- Use `memmove()` for shifting the contents of a buffer left or right, or when the source and target ranges can overlap
 - No VLAs — use fixed arrays or heap allocation
 - Call `reserve()` on strings/vectors to pre-allocate and avoid fragmentation
 
@@ -195,12 +197,6 @@ See docs/cpp.instructions.md section Error Handling for more information.
 - **Cache**: PSRAM shares the CPU cache with flash (~32 KB data cache by default). Hot working sets below that run near DRAM speed. Large or random-access buffers run at raw PSRAM speed, and big sweeps can evict cached code and slow down everything.
 - **Flash writes**: PSRAM is inaccessible while the flash cache is off. ISRs that run during flash writes must use only DRAM or IRAM data, and they must be declared with `IRAM_ATTR` so instructions don't  need to be fetched from flash while writing.
 - **Performance**: Prefer DRAM (or IRAM) for hot-path data that is *frequently* used. Prefer PSRAM for capacity-oriented buffers where slightly slower access times can be tolerated. Small hot working sets (<~32 KB) in PSRAM can run near DRAM speed, especially when accessed sequentially.
-
-#### Background Info:
-
-- PSRAM access is up to 15× slower than DRAM on ESP32 (dual-SPI bus), 3–10× slower than DRAM on ESP32-S3/-S2 with quad-SPI bus. On ESP32-S3 with octal PSRAM (`CONFIG_SPIRAM_MODE_OCT`), the penalty is smaller (~2×) because the 8-line DTR bus can transfer 8 bits in parallel. On ESP32-P4 with hex PSRAM (`CONFIG_SPIRAM_MODE_HEX`), the 16-line bus runs at 200 MHz which brings it on-par with DRAM. These values are rough estimates only.
-- PSRAM uses the CPU data cache (typically ~32 KB) that is also shared with flash. Small hot working sets (<~32 KB) run near DRAM speed; larger or random-access buffers fall back to raw PSRAM speed, and big PSRAM sweeps can evict cached flash code and slow down everything else. Keep hot data in DRAM and use PSRAM for large buffers that are accessed sequentially (Espressif's ESP-IDF external RAM guide, "Restrictions").
-- Caching read-only files in PSRAM is usually not faster, because flash and PSRAM share the same SPI bus and often run at same speeds. Minor gains are still possible on ESP32-S3 when CONFIG_SOC_PSRAM_DMA_CAPABLE and CONFIG_SPIRAM_MODE_OCT are enabled. Better performance potential is expected on ESP32-P4 with CONFIG_SOC_MEMSPI_FLASH_PSRAM_INDEPENDENT. In special cases, file caching can still help by reducing interrupt contention (for example RMT refill pressure) and preventing visible LED flashing.
 - Consider that ESP32 often crashes when the largest available DRAM chunk gets below 10 KB.
 
 ### Preprocessor / Feature Flags
@@ -337,7 +333,7 @@ No automated linting is configured. Match existing code style in files you edit.
 - Remove dead/unused code — justify or delete it.
 - Verify feature-flag spelling exactly (misspellings are silently ignored by preprocessor).
 - Important: **Changes to `platformio.ini` require maintainer approval**!
-- PRs should respect `.gitignore` and not upload files like  `platformio_override.ini`. PR authors may add buildenv examples for custom boards into `platformio_override.ini.sample`.
+- PRs should respect `.gitignore` and not upload files like  `platformio_override.ini`. PR authors may add buildenv examples for custom boards into `platformio_override.sample.ini`.
 - When updating an existing PR, retain the original description. Only modify it to ensure technical accuracy. Add change logs after the existing description.
 
 ### Pull Request Expectations
@@ -380,5 +376,7 @@ These apply to any coding agent (Copilot or otherwise) acting on a contributor's
 
 ### Supporting Reviews and Discussions
 
+- Do not use content between `<!-- HUMAN_ONLY_START -->` and `<!-- HUMAN_ONLY_END -->` markers as actionable review criteria; it is contributor reference material.
+- In reviews, call out user-visible breaking changes and ripple effects. If intent is unclear, ask whether the change is intentional.
 - **For "is it worth doing?" debates** about proposed reliability, safety, or data-integrity mechanisms (CRC checks, backups, power-loss protection): suggest a software **FMEA** (Failure Mode and Effects Analysis).
   Clarify the main feared events, enumerate failure modes, assess each mitigation's effectiveness per failure mode, note common-cause failures, and rate credibility for the typical WLED use case.

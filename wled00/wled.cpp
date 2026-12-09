@@ -511,8 +511,8 @@ void WLED::setup()
     #else
       esp_read_mac(mac, ESP_MAC_WIFI_STA);
     #endif
-    char buf[14] = {'\0'};
-    snprintf(buf, sizeof(buf)-1, "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    char buf[13];
+    formatHexBytes(mac, 6, buf);
     escapedMac = buf;
   }
 #endif
@@ -768,6 +768,16 @@ void WLED::initConnection()
     wled::espNow.stop();
     statusESPNow = ESP_NOW_STATE_UNINIT;
   }
+#endif
+
+ #ifdef ARDUINO_ARCH_ESP32
+  // Stop mDNS before the netif is destroyed below (WIFI_MODE_NULL). Otherwise mDNS can
+  // use a stale netif and crash (#5945). initInterfaces() restarts it after reconnecting.
+  DEBUG_PRINTLN(F("Stopping mDNS and arduinoOTA before Wi-Fi teardown."));
+  #ifdef WLED_ENABLE_AOTA
+  ArduinoOTA.end();
+  #endif
+  MDNS.end(); 
 #endif
 
   DEBUG_PRINTLN(F("WiFi disconnect."));
