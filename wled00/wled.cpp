@@ -154,7 +154,6 @@ void WLED::loop()
     else if (!noWifiSleep)
       delay(1); //required to make sure ESP enters modem sleep (see #1184)
     #endif
-    updateInterfaces(interfaceUpdateCallMode); // report after the frame is rendered
   }
   #ifdef WLED_DEBUG
   stripMillis = millis() - stripMillis;

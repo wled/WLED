@@ -153,6 +153,8 @@ void handleBriChange() {
 
 //called after every state changes, schedules interface updates, handles brightness transition and nightlight activation
 //unlike colorUpdated(), does NOT apply any colors or FX to segments
+static unsigned long interfaceUpdateShow = 0; // last rendered frame at state change
+
 void stateUpdated(byte callMode) {
   //call for notifier -> 0: init 1: direct change 2: button 3: notification 4: nightlight 5: other (No notification)
   //                     6: fx changed 7: hue 8: preset cycle 9: blynk 10: alexa 11: ws send only 12: button preset
@@ -194,6 +196,7 @@ void stateUpdated(byte callMode) {
   handleBriChange(); // check if a global brightness changed and start/update transition if needed
 
   if (bri == 0) BusManager::_gMilliAmpsUsed = 0; // no stale estimate after off
+  interfaceUpdateShow = strip.getLastShow();
   stateChanged = false;
 }
 
@@ -201,6 +204,7 @@ void stateUpdated(byte callMode) {
 void updateInterfaces(uint8_t callMode) {
   if (!interfaceUpdateCallMode || millis() - lastInterfaceUpdate < INTERFACE_UPDATE_COOLDOWN) return;
   if (transitionActive) return; // send after the fade, not its first frame
+  if (bri != 0 && interfaceUpdateShow == strip.getLastShow()) return; // wait for a newer frame
 
   sendDataWs();
   lastInterfaceUpdate = millis();
@@ -221,6 +225,9 @@ void updateInterfaces(uint8_t callMode) {
 
 // handle global transitions, for more details on transitions see Segment::startTransition()
 void handleTransitions() {
+  //handle still pending interface update
+  updateInterfaces(interfaceUpdateCallMode);
+
   // note: the !stateChanged is a workaround: bri is updated async, this code can run before stateUpdated() is called, causing a jump in the fade
   if (transitionActive && strip.getTransition() > 0 && !stateChanged) {
     int progress = millis() - transitionStartTime;
