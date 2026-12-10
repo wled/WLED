@@ -76,8 +76,9 @@ bool RmtBus::begin() {
 
   int left_channels = _expectedChannels - _allocatedCount - 1;
 
+  int8_t candidateChannel = -1;
   if (left_channels == 0) {
-    _channel = _currentChannelIndex;
+    candidateChannel = _currentChannelIndex;
     blocksToUse = totalBlocks - _usedBlocks;
   } else {
     int k = totalBlocks / _expectedChannels;
@@ -85,25 +86,30 @@ bool RmtBus::begin() {
     if (k > max_k_for_index) k = max_k_for_index;
     if (k < 1) k = 1;
 
-    _channel = _currentChannelIndex;
+    candidateChannel = _currentChannelIndex;
     blocksToUse = k;
   }
   #ifdef RMT_USE_SINGLE_MEM_BLOCK
   blocksToUse = 1;
   #endif
 
-  _currentChannelIndex += blocksToUse;
-  _usedBlocks += blocksToUse;
-  _allocatedCount++;
-
-  if (_channel >= (int8_t)maxTxChannels) {
-    //DEBUG_PRINTF_P(PSTR("[WPB] RMT channel %d >= max %u, FAIL\n"), _channel, maxTxChannels);
+  if (candidateChannel >= (int8_t)maxTxChannels) {
+    //DEBUG_PRINTF_P(PSTR("[WPB] RMT channel %d >= max %u, FAIL\n"), candidateChannel, maxTxChannels);
     return false;
   }
+  _channel = candidateChannel;
+  const bool isFirstBus = (_allocatedCount == 0);
 
-  //DEBUG_PRINTF_P(PSTR("[WPB] RMT channel %d using %u blocks (total allocated: %u/%u)\n"), _channel, blocksToUse, _allocatedCount, maxTxChannels);
-  // RMT clock: 40MHz -> 25ns per tick
-  const float tickNs = 25.0f;
+  // RMT clock: H2 uses 32 MHz XTAL (div=1 -> 31.25 ns/tick); all other targets use 80 MHz (div=2 -> 40 MHz, 25 ns/tick)
+  #if defined(CONFIG_IDF_TARGET_ESP32H2)
+  constexpr uint8_t rmtClkDiv = 1;
+  constexpr uint32_t rmtTicksPerUs = 32;
+  constexpr float tickNs = 31.25f;
+  #else
+  constexpr uint8_t rmtClkDiv = 2;
+  constexpr uint32_t rmtTicksPerUs = 40;
+  constexpr float tickNs = 25.0f;
+  #endif
 
   auto nsToTicks = [tickNs](uint16_t ns) -> uint16_t {
     uint16_t ticks = (uint16_t)((ns + tickNs / 2) / tickNs);
@@ -123,7 +129,7 @@ bool RmtBus::begin() {
   esp_err_t err;
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5,0,0)
   // The IDF RMT driver is bypassed entirely; configure the peripheral via rmt_ll register access.
-  if (_allocatedCount == 1) {
+  if (isFirstBus) {
     // first bus: enable and reset the peripheral (register reset is global to all channels)
     rmt_ll_enable_bus_clock(0, true);
     rmt_ll_reset_register(0);
@@ -135,16 +141,14 @@ bool RmtBus::begin() {
     esp_clk_tree_enable_src((soc_module_clk_t)RMT_CLK_SRC_DEFAULT, true); // required on C5, works without this on all other ESPs
   }
 
-  // The group clock source is shared by all channels. All buses use
-  // the same 80 MHz source and 40 MHz channel resolution.
   rmt_ll_set_group_clock_src(&RMT, _channel, RMT_CLK_SRC_DEFAULT, 1, 1, 0);
   rmt_ll_enable_group_clock(&RMT, true);
-  rmt_ll_tx_set_channel_clock_div(&RMT, _channel, 2);
+  rmt_ll_tx_set_channel_clock_div(&RMT, _channel, rmtClkDiv);
   rmt_ll_tx_reset_channels_clock_div(&RMT, 1 << _channel);
 
   #if SOC_RMT_TX_CANDIDATES_PER_GROUP < SOC_RMT_CHANNELS_PER_GROUP
-  // claim the memory blocks of the RX channels for TX use (layout is TX then RX, we only need to claim the RX ones)
-  for (int i = SOC_RMT_TX_CANDIDATES_PER_GROUP; i < SOC_RMT_CHANNELS_PER_GROUP; i++) {
+  // claim the memory blocks of the RX channels for TX use (rmt_ll_rx_* indexes RX channels starting at 0)
+  for (int i = 0; i < (SOC_RMT_CHANNELS_PER_GROUP - SOC_RMT_TX_CANDIDATES_PER_GROUP); i++) {
     rmt_ll_rx_set_mem_owner(&RMT, i, RMT_LL_MEM_OWNER_SW);
   }
   #endif
@@ -165,6 +169,7 @@ bool RmtBus::begin() {
 
   err = rmt_config(&config);
   if (err != ESP_OK) {
+    _channel = -1;
     return false;
   }
 
@@ -184,8 +189,9 @@ bool RmtBus::begin() {
 #endif
 
   const uint32_t resetUs = (_timing.reset_us > 0) ? _timing.reset_us : 300;
-  err = RmtHiDriver::Install(_channel, bit0.val, bit1.val, (resetUs * 1000 + 12) / 25, blocksToUse);
+  err = RmtHiDriver::Install(_channel, bit0.val, bit1.val, resetUs * rmtTicksPerUs, blocksToUse);
   if (err != ESP_OK) {
+    _channel = -1;
     return false;
   }
   _driverInstalled = true;
@@ -196,6 +202,11 @@ bool RmtBus::begin() {
 
   _initialized = true;
   if (!allocateEncodeBuffer(_numPixels, _encoder.getBytesPerPixel())) { end(); return false; }
+
+  // commit channel tracking only after hardware init and buffer allocation succeed
+  _currentChannelIndex += blocksToUse;
+  _usedBlocks += blocksToUse;
+  _allocatedCount++;
   return true;
 }
 
