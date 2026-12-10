@@ -100,11 +100,15 @@ bool BitBangBus::begin() {
   if (!_bitBangState) {
     _bitBangState = (BBstate*)calloc(1, sizeof(BBstate)); // Allocate shared state struct on first channel
     if (!_bitBangState) return false;
+#if defined(ARDUINO_ARCH_ESP32)
+    _bitBangState->mux = portMUX_INITIALIZER_UNLOCKED; // init spinlock
+#endif
   }
   if (_bitBangState->channelCount >= WLED_MAX_BB_CHANNELS) return false;
 
   // Configure idle level & hardware inversion before enabling GPIO output
 #if defined(ARDUINO_ARCH_ESP32)
+  esp_rom_gpio_pad_select_gpio(_pin); // make sure IO_MUX routes the pad to GPIO
   gpio_set_level((gpio_num_t)_pin, 0);
   esp_rom_gpio_connect_out_signal(_pin, SIG_GPIO_OUT_IDX, _inverted, false);  // route output pin, inverts signal in hardware if needed
   gpio_set_direction((gpio_num_t)_pin, GPIO_MODE_OUTPUT);
@@ -213,14 +217,13 @@ void BitBangBus::end() {
 #endif
       _bitBangState->stagedCount = 0;
     }
+#if defined(ARDUINO_ARCH_ESP32)
+    if (_pin >= 0) gpio_reset_pin((gpio_num_t)_pin); // reset all pin settings, including inversion
+#elif defined(ESP8266)
+    if (_pin >= 0) pinMode(_pin, INPUT);
+#endif
   }
   _initialized = false;
-
-#if defined(ARDUINO_ARCH_ESP32)
-  if (_pin >= 0) gpio_reset_pin((gpio_num_t)_pin); // reset all pin settings, including inversion
-#elif defined(ESP8266)
-  if (_pin >= 0) pinMode(_pin, INPUT);
-#endif
 
   // Release the encode buffer via base class helper.
   releaseEncodeBuffer();
@@ -246,14 +249,19 @@ bool BitBangBus::show() {
     if (outputParallel()) return true;
     // Let every strip latch the partial frame before restarting from pixel zero.
     const uint32_t resetStart = getCycleCount();
-    while ((getCycleCount() - resetStart) < _bitBangState->latchCycles) yield();
+    while ((getCycleCount() - resetStart) < (_bitBangState->latchCycles << 2)) yield();
   }
   return false;
 }
 
 // resetChannelTracking() — called by PixelBusAllocator::resetChannelTracking()
 void BitBangBus::resetChannelTracking() {
-  if (_bitBangState) memset(_bitBangState, 0, sizeof(BBstate));
+  if (_bitBangState) {
+    memset(_bitBangState, 0, sizeof(BBstate));
+#if defined(ARDUINO_ARCH_ESP32)
+    _bitBangState->mux = portMUX_INITIALIZER_UNLOCKED;
+#endif
+  }
 }
 
 // outputParallel() is the hot path and MUST remain in IRAM. Completed channels emit zero bits.
