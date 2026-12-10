@@ -29,6 +29,8 @@ P4 encodes the whole frame into one buffer and sends it with parlio_tx_unit_tran
   #ifndef PARLIO_LL_TX_MAX_BYTES_PER_FRAME
     #define PARLIO_LL_TX_MAX_BYTES_PER_FRAME (PARLIO_LL_TX_MAX_BITS_PER_FRAME / 8)
   #endif
+  // Align chunk cap down to a 4-byte boundary (1 LED bit = 4 DMA bytes) so multi-chunk frames never split a bit mid-pulse
+  static constexpr uint32_t WLEDPB_PARLIO_MAX_CHUNK_BYTES = PARLIO_LL_TX_MAX_BYTES_PER_FRAME & ~3u;
 
   // C5 MP (and future chips with AHB GDMA v2+) expose the DMA controller as AHB_DMA and use ahb_dma_ll_* helpers, while C6/H2 keep the legacy GDMA naming
   #if defined(SOC_AHB_GDMA_VERSION) && (SOC_AHB_GDMA_VERSION >= 2)
@@ -246,6 +248,7 @@ bool ParlioBusContext::_initDmaRing() {
 
   // borrow the unit's GDMA channel (see WledPbParlioTxUnitHead): already connected to the PARLIO trigger
   _dmaChan = WLEDPB_PARLIO_TX_DMA_CHAN(_txUnit);
+  if (!_dmaChan) return false;
 
   #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
   // IDF 5.5 configures the channel with owner_check=false / auto_update_desc=false, we need that changed for our seamless ring refill
@@ -259,7 +262,6 @@ bool ParlioBusContext::_initDmaRing() {
     return false;
   }
   #endif
-  if (!_dmaChan) return false;
 
   _dmaChanIdx = -1;
   int chanIdx = -1;
@@ -316,12 +318,17 @@ void IRAM_ATTR ParlioBusContext::_processChunkEof() {
     return;
   }
 
-  // Frame longer than the 16-bit tx_bytelen register: seamlessly chain the next chunk
-  const uint32_t chunk = _chunkBytesLeft > PARLIO_LL_TX_MAX_BYTES_PER_FRAME ? PARLIO_LL_TX_MAX_BYTES_PER_FRAME : _chunkBytesLeft;
+  // Frame longer than the 16-bit tx_bytelen register: seamlessly chain the next chunk (4-byte aligned)
+  const uint32_t chunk = _chunkBytesLeft > WLEDPB_PARLIO_MAX_CHUNK_BYTES ? WLEDPB_PARLIO_MAX_CHUNK_BYTES : _chunkBytesLeft;
   _chunkBytesLeft -= chunk;
   parlio_ll_tx_set_trans_bit_len(PARLIO_HW, chunk * 8);
   uint32_t wait = 100000; // FIFO still holds DMA'd data; bounded wait for safety
   while (!parlio_ll_tx_is_ready(PARLIO_HW) && --wait) {}
+  if (!wait) {
+    _chunkBytesLeft = 0;
+    _state = DriverState::Idle;
+    return;
+  }
   parlio_ll_tx_start(PARLIO_HW, true);
   parlio_ll_tx_enable_clock(PARLIO_HW, true);
 }
@@ -477,7 +484,7 @@ bool ParlioBusContext::startTransmit() {
 #if !WLEDPB_PARLIO_SEAMLESS_DMA
   _state = DriverState::Sending; // fallback: EOF callbacks do not gate on the state
 #endif
-  // seamless: _state is set to Sending at the end of hwStartTransfer(), after the ring/ is fully built and the engine is running - until then EOF callbacks stay disabled
+  // seamless: _state is set to Sending in hwStartTransfer() right before starting TX, after the ring is built and the FIFO is primed
 
   if (!hwStartTransfer()) {
     _state = DriverState::Idle;
@@ -496,15 +503,17 @@ bool ParlioBusContext::hwStartTransfer() {
 #if WLEDPB_PARLIO_SEAMLESS_DMA
   // one hardware transaction for the whole frame (data + reset period)
   const uint32_t totalBytes = (uint32_t)_maxDataLen * WLEDPB_PARLIO_DMABYTES + _calcResetBytes();
-  const uint32_t firstChunk = totalBytes > PARLIO_LL_TX_MAX_BYTES_PER_FRAME ? PARLIO_LL_TX_MAX_BYTES_PER_FRAME : totalBytes;
+  const uint32_t firstChunk = totalBytes > WLEDPB_PARLIO_MAX_CHUNK_BYTES ? WLEDPB_PARLIO_MAX_CHUNK_BYTES : totalBytes;
   _chunkBytesLeft = totalBytes - firstChunk;
 
-  // reset the ring: DMA stopped, all descriptors back to CPU, refill from scratch.
+  // reset the ring: DMA stopped, disarm ALL descriptors first so unused tail slots stay CPU-owned on short frames.
   // note: _state is still Idle here, so a stale pending GDMA/PARLIO EOF interrupt is ignored by the callbacks while we rebuild (see gdmaEofISR)
   gdma_stop(_dmaChan);
-  _fillHead = 0;
   for (int i = 0; i < WLEDPB_PARLIO_DMA_BUFFER_COUNT; i++) {
     _desc[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_CPU;
+  }
+  _fillHead = 0;
+  for (int i = 0; i < WLEDPB_PARLIO_DMA_BUFFER_COUNT; i++) {
     fillBuffer(i);
     _armDescriptor(i);
     _fillHead = (uint8_t)((i + 1) % WLEDPB_PARLIO_DMA_BUFFER_COUNT);
@@ -520,11 +529,14 @@ bool ParlioBusContext::hwStartTransfer() {
   // wait until the first DMA data reached the TX FIFO (same handshake as the IDF driver)
   uint32_t wait = 1000000;
   while (!parlio_ll_tx_is_ready(PARLIO_HW) && --wait) {}
-  if (!wait) return false;
+  if (!wait) {
+    gdma_stop(_dmaChan);
+    return false;
+  }
+  // open the refill window before starting TX so an immediate/preempted EOF cannot be dropped as stale
+  _state = DriverState::Sending;
   parlio_ll_tx_start(PARLIO_HW, true);
   parlio_ll_tx_enable_clock(PARLIO_HW, true);
-  // open the refill window only now: the first EOF can raise one buffer-duration from here at the earliest, and the ring is fully built
-  _state = DriverState::Sending;
   return true;
 #else
   // Single-buffer fallback: fill buffer 0 with the whole frame
