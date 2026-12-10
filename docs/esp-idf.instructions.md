@@ -221,7 +221,7 @@ The jump from GCC 8.4 to GCC 14.2 spans six major compiler releases. This sectio
 
 #### Features safe to use after migration
 
-These work in GCC 13+/14+ (IDF v5.x). In code shared with ESP8266 (GCC 10.x, C++17), guard C++20+ features with `#if __cplusplus > 201703L`.
+These work in GCC 13+/14+ (IDF v5.x). In code shared with ESP8266 (GCC 10.x, C++17) or older C++ modes, guard C++20 features with `#if __cplusplus >= 202002L` (or `#if __cplusplus > 201703L`), and guard C++23 features (such as `std::expected`, `if consteval`, `std::to_underlying`) with `#if __cplusplus >= 202302L` or the corresponding feature-test macro (e.g., `#if defined(__cpp_lib_expected)`).
 
 | Feature | Standard | Example | Benefit |
 |---|---|---|---|
@@ -268,7 +268,7 @@ These work on both IDF v4.4 and v5.x — prefer them now:
 <!-- HUMAN_ONLY_END -->
 #### Recommendations
 
-- **C++ standard**: ESP32 builds use IDF v5.x (GCC 13+/14+, C++20/23), while ESP8266 builds still use GCC 10.x (C++17). Use `#if __cplusplus > 201703L` to gate C++20 features in shared code.
+- **C++ standard**: ESP32 builds use IDF v5.x (GCC 13+/14+, C++20/23), while ESP8266 builds still use GCC 10.x (C++17). In shared code, gate C++20 features with `#if __cplusplus > 201703L` and C++23 features (e.g., `std::expected`) with `#if __cplusplus >= 202302L` or a feature-test macro (e.g., `#if defined(__cpp_lib_expected)`).
 - **Mark intentional fallthrough** with `[[fallthrough]]` — GCC 14 warns on unmarked fallthrough by default.
 <!-- HUMAN_ONLY_START -->
 - **Prefer `std::optional` over sentinel values** (e.g., `-1` for "no pin") in new code — it works on both compilers.
@@ -324,10 +324,7 @@ i2s_std_config_t std_cfg = {
 i2s_channel_init_std_mode(rx_handle, &std_cfg);
 i2s_channel_enable(rx_handle);
 ```
-<!-- HUMAN_ONLY_END -->
-**WLED impact**: The audioreactive usermod (`audio_source.h`) heavily uses legacy I2S. Migration requires rewriting the `I2SSource` class for channel-based API.
 
-<!-- HUMAN_ONLY_START -->
 #### ADC (Analog-to-Digital Converter)
 
 Legacy `adc1_get_raw()` and `esp_adc_cal_*` are deprecated:
