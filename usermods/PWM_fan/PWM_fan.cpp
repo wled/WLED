@@ -155,7 +155,7 @@ class PWMFanUsermod : public Usermod {
       #ifdef ESP8266
       analogWrite(pwmPin, outValue);
       #else
-      ledcWrite(pwmChannel, outValue);
+      ledcWriteChannel(pwmChannel, outValue);
       #endif
     }
 

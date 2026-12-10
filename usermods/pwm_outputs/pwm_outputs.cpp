@@ -60,7 +60,7 @@ class PwmOutput {
         return;
       duty_ = min(1.0f, max(0.0f, duty));
       const uint32_t value = static_cast<uint32_t>((1 << bit_depth_) * duty_);
-      ledcWrite(channel_, value);
+      ledcWriteChannel(channel_, value);
     }
 
     void setDuty(const uint16_t duty) {
