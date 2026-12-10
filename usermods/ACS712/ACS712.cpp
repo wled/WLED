@@ -34,7 +34,7 @@ class ACS712 : public Usermod {
   void _mqttInitialize() {
   	currentTopic = String(mqttDeviceTopic) + "/" + FPSTR(_name) + "/" + FPSTR(_current);
 
-    String ha = String("homeassistant/sensor/") + mqttClientID + "/" + FPSTR(_name) + "/" + FPSTR(_current) + "/config";
+    String ha = String("homeassistant/sensor/") + mqttClientID + "/" + FPSTR(_name) + "/config";
     StaticJsonDocument<512> json;
 
     json[F("name")] = serverDescription + String(" Current");
@@ -125,8 +125,8 @@ class ACS712 : public Usermod {
     configComplete &= getJsonValue(top[FPSTR(_ratio)], deviderRatio, deviderRatio);
     configComplete &= getJsonValue(top[FPSTR(_offset)], offset, offset);
 
-    if (currentRatio == 0) currentRatio = 100;
-    if (deviderRatio == 0) deviderRatio = 1.5;
+    if (currentRatio <= 0) currentRatio = 100;
+    if (deviderRatio <= 0) deviderRatio = 1.5;
 
     if (newPin != pin) {
       if (initPin) {
