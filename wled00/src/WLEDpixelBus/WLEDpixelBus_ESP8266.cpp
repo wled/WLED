@@ -53,9 +53,11 @@ Esp8266UartBus::~Esp8266UartBus() {
 void IRAM_ATTR Esp8266UartBus::uartISR(void* arg, void* exceptionFrame) {
   for (uint8_t uartNum = 0; uartNum < 2; uartNum++) {
     Esp8266UartBus* instance = _uartInstances[uartNum];
+    const uint32_t usis = USIS(uartNum);
+    if (!usis) continue;
 
     // Check if this UART triggered a TX FIFO Empty interrupt
-    if (instance && (USIS(uartNum) & (1 << UIFE))) {
+    if (instance && (usis & (1 << UIFE))) {
       // Logic for bit expansion (Replaces the LUT)
       const uint8_t uartData[4] = {0b110111, 0b000111, 0b110100, 0b000100};
 
@@ -78,6 +80,14 @@ void IRAM_ATTR Esp8266UartBus::uartISR(void* arg, void* exceptionFrame) {
 
       // Clear all interrupt flags for this UART
       USIC(uartNum) = 0xffff;
+    } else if (!instance) {
+      // Unowned UART (e.g. Serial on UART0 while UART1 drives LEDs): drain RX FIFO and clear status to prevent an infinite ISR storm (Serial RX data is discarded while this bus is active)
+      while ((USS(uartNum) >> USRXC) & 0xff) {
+        (void)USF(uartNum);
+      }
+      USIC(uartNum) = usis;
+    } else {
+      USIC(uartNum) = usis;
     }
   }
 }
@@ -115,9 +125,13 @@ void Esp8266UartBus::end() {
   USIE(uartNum) = 0;
   _uartInstances[uartNum] = nullptr;
 
-  // If no buses are left, detach ISR
+  // If no buses are left, detach ISR and restore Arduino Serial ISR on UART0 if this was UART1
   if (_uartInstances[0] == nullptr && _uartInstances[1] == nullptr) {
     ETS_UART_INTR_ATTACH(nullptr, nullptr);
+    if (_pin == 2 && Serial) {
+      int baud = Serial.baudRate();
+      if (baud > 0) Serial.begin(baud);
+    }
   } else {
     ETS_UART_INTR_ENABLE();
   }
@@ -159,6 +173,8 @@ bool Esp8266UartBus::show() {
   _asyncBuf = _encodeBuffer;
   _asyncBufEnd = _encodeBuffer + _encodeBufferSize;
   _txStartMillis = millis();
+  _sending = true;
+  _fifoEmptySeen = false;
 
   // note: no initial fill required, the ISR will fire and fill the FIFO
   // Enable the "TX FIFO Empty" interrupt to trigger the ISR
@@ -168,9 +184,20 @@ bool Esp8266UartBus::show() {
 }
 
 bool Esp8266UartBus::isIdle() const {
+  if (!_sending) return true;
   if (_asyncBuf < _asyncBufEnd) return false;
   const uint8_t uartNum = (_pin == 2) ? 1 : 0;
-  return ((USS(uartNum) >> USTXC) & 0xff) == 0;
+  if (((USS(uartNum) >> USTXC) & 0xff) != 0) return false;
+  // Wait for the final byte to finish shifting out of the TX shift register plus the strip reset/latch time
+  if (!_fifoEmptySeen) {
+    _fifoEmptyMicros = micros();
+    _fifoEmptySeen = true;
+    return false;
+  }
+  const uint32_t latchUs = ((_timing.reset_us > 0) ? _timing.reset_us : 300u) + 10u;
+  if ((uint32_t)(micros() - _fifoEmptyMicros) < latchUs) return false;
+  _sending = false;
+  return true;
 }
 
 void Esp8266UartBus::abortTransmit() const {
@@ -179,6 +206,8 @@ void Esp8266UartBus::abortTransmit() const {
   USIE(uartNum) &= ~(1 << UIFE);
   _asyncBuf = nullptr;
   _asyncBufEnd = nullptr;
+  _sending = false;
+  _fifoEmptySeen = false;
   ETS_UART_INTR_ENABLE();
 }
 
@@ -264,7 +293,8 @@ void Esp8266DmaBus::buildDescriptorChain() {
   uint32_t bitPeriod = _timing.bitPeriod();
   if (bitPeriod == 0) bitPeriod = 1250;
   uint32_t resetUs = (_timing.reset_us > 300) ? _timing.reset_us : 300;
-  size_t resetBytes = (size_t)((4000.0f / (float)bitPeriod) * (float)resetUs + 0.5f);
+  // 4 I2S bits (= 0.5 I2S bytes) per LED bit -> 500.0f / bitPeriod_ns I2S bytes per microsecond
+  size_t resetBytes = (size_t)((500.0f / (float)bitPeriod) * (float)resetUs + 0.5f);
   resetBytes = (resetBytes + 3) & ~3u; // round up to 4-byte boundary
   if (resetBytes < 4) resetBytes = 4;
 
@@ -415,7 +445,7 @@ bool Esp8266DmaBus::begin() {
   uint32_t bitPeriod = _timing.bitPeriod(); // in nanoseconds, for example 1250=1.25us for WS2812
   uint64_t target = (uint64_t)I2SBASEFREQ * bitPeriod;
 
-  for (uint8_t bck = 2; bck <= 64; bck += 2) {
+  for (uint8_t bck = 2; bck <= 62; bck += 2) { // I2SBD is a 6-bit field (max 63; 64 would overflow into I2S_SIG_LOOPBACK)
       uint64_t den = (uint64_t)4000000000ULL * bck; // denominator of clkdiv = I2SBASEFREQ * bitPeriod / (4e9 * baseclkdiv)
 
       uint64_t clk = (target + den / 2) / den;

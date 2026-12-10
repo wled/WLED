@@ -38,6 +38,9 @@ private:
   mutable volatile uint8_t* _asyncBuf = nullptr;
   mutable volatile uint8_t* _asyncBufEnd = nullptr;
   mutable uint32_t _txStartMillis = 0;
+  mutable uint32_t _fifoEmptyMicros = 0;
+  mutable bool _sending = false;
+  mutable bool _fifoEmptySeen = false;
 
   void updateUartTiming();
   bool isIdle() const;
@@ -86,7 +89,7 @@ public:
   static Esp8266DmaBus* _dmaInstance;
 
 private:
-  static const uint16_t c_maxDmaBlockSize = 4095;
+  static const uint16_t c_maxDmaBlockSize = 4092; // max 12-bit SLC block size aligned to 4 bytes
   static const uint8_t  c_stateBlockCount = 2;
   static const uint16_t c_idleBufSize     = 256; // size of idle/reset zero buffer
 
