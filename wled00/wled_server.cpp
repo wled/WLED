@@ -22,6 +22,7 @@
 #include "html_cpal.h"
 #include "html_edit.h"
 #include "json_ledtypes.h"
+#include "json_colorprofiles.h"
 
 // forward declarations
 static void createEditHandler();
@@ -52,6 +53,7 @@ static const char s_expires[]        PROGMEM = "Expires";
 static const char _common_js[]       PROGMEM = "/common.js";
 static const char _iro_js[]          PROGMEM = "/iro.js";
 static const char _ledtypes_json[]   PROGMEM = "/ledtypes.json";
+static const char _colorprofiles_json[] PROGMEM = "/colorprofiles.json";
 #ifdef WLED_ENABLE_GIF
 static const char _omggif_js[]       PROGMEM = "/omggif.js";
 #endif
@@ -376,6 +378,10 @@ void initServer()
 
   server.on(_ledtypes_json, HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, FPSTR(_ledtypes_json), 200, FPSTR(CONTENT_TYPE_JSON), JSON_ledtypes, JSON_ledtypes_length);
+  });
+
+  server.on(_colorprofiles_json, HTTP_GET, [](AsyncWebServerRequest *request) {
+    handleStaticContent(request, FPSTR(_colorprofiles_json), 200, FPSTR(CONTENT_TYPE_JSON), JSON_colorprofiles, JSON_colorprofiles_length);
   });
 
 #ifdef WLED_ENABLE_GIF

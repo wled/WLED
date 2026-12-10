@@ -104,14 +104,77 @@
 			document.head.appendChild(l);
 		})();
 
+		const ccKeys = ["gr","gg","gb","tr","tg","tb","vv"];
+		const ccWKeys = ["kc","kw","tc","tw"];
+		const ccLast = {};
+		function ccVisW(s) {
+			const w = gId("cc_wh"+s);
+			return !w || w.style.display === "none" ? [] : w.classList.contains("cc1") ? ["kc","tc"] : ccWKeys;
+		}
+		function ccPop(s) {
+			const sel = gId("cc_p"+s);
+			if (!sel || !d.ccProf) return;
+			sel.innerHTML = "";
+			const add = (v, t, hid) => { const o = cE("option"); o.value = v; o.textContent = t; if (hid) o.hidden = true; sel.appendChild(o); };
+			d.ccProf.forEach((p, i) => add(i, p.n));
+			add(-1, "Custom", 1);
+		}
+		function ccApply(s, v) {
+			const p = d.ccProf?.[v];
+			if (!p) return;
+			ccLast[s] = Number(v) >= d.ccBaseN ? Number(v) : -1;
+			ccKeys.concat(ccWKeys).forEach(k => { if (p[k] !== undefined && d.Sf["CC"+k+s]) d.Sf["CC"+k+s].value = p[k]; });
+			ccSync(s);
+		}
+		function ccSync(s) {
+			const sel = gId("cc_p"+s);
+			if (!sel || !d.ccProf) return;
+			if (!sel.options.length) ccPop(s);
+			const visW = ccVisW(s);
+			const match = (p, k) => { const v = d.Sf["CC"+k+s]?.value; return v !== "" && Number(v) === Number(p[k]); };
+			const idx = d.ccProf.findLastIndex(p => ccKeys.every(k => match(p, k)) && visW.every(k => p[k] === undefined || match(p, k)));
+			sel.value = idx;
+			if (idx >= 0) ccLast[s] = idx >= d.ccBaseN ? idx : -1;
+			const sav = gId("cc_s"+s), del = gId("cc_d"+s);
+			if (sav) sav.style.display = idx < 0 ? "inline" : "none";
+			if (del) del.style.display = idx >= d.ccBaseN ? "inline" : "none";
+		}
+		async function ccEdit(s, del) {
+			const prev = d.ccProf.slice();
+			if (del) {
+				const i = Number(gId("cc_p"+s)?.value);
+				if (i < d.ccBaseN || !confirm(`Delete "${d.ccProf[i].n}"?`)) return;
+				d.ccProf.splice(i, 1);
+			} else {
+				const e = {};
+				for (const k of ccKeys.concat(ccVisW(s))) { const v = d.Sf["CC"+k+s]?.value; if (v === "" || !Number.isFinite(Number(v))) return; e[k] = Number(v); }
+				const def = ccLast[s] >= d.ccBaseN && d.ccProf[ccLast[s]] ? d.ccProf[ccLast[s]].n : "";
+				let n = prompt("Profile name:", def);
+				if (!n || !(n = n.trim())) return;
+				const ei = d.ccProf.findIndex(p => p.n.toLowerCase() === n.toLowerCase());
+				if (ei >= 0 && ei < d.ccBaseN) { alert("Cannot overwrite built-in profile"); return; }
+				e.n = n;
+				if (ei >= 0) d.ccProf[ei] = e; else d.ccProf.push(e);
+			}
+			try {
+				const fd = new FormData();
+				fd.append("data", new Blob([JSON.stringify(d.ccProf.slice(d.ccBaseN))], {type: "application/json"}), "/colorcal.json");
+				if (!(await fetch(getURL("/upload"), {method: "POST", body: fd})).ok) throw 0;
+				ccPop(""); ccSync(""); forEachBus(n => { ccPop(n); ccSync(n); });
+			} catch { d.ccProf = prev; alert("Failed to save custom profiles"); }
+		}
 		function ccFields(s) {
+			const ev = ` oninput="ccSync('${s}')" onchange="ccSync('${s}')"`;
 			return `<div id="cc_w${s}" style="display:none;margin-top:4px">` +
-				`Color Correction R/G/B (%): <input type="number" class="s" name="CCgr${s}" min="0" max="100" value="0"> <input type="number" class="s" name="CCgg${s}" min="0" max="100" value="0"> <input type="number" class="s" name="CCgb${s}" min="0" max="100" value="0"><br>` +
-				`Vividness (%): <input type="number" class="s" name="CCvv${s}" min="0" max="100" value="70"><br>` +
-				`Trim R/G/B (%): <input type="number" class="s" name="CCtr${s}" min="0" max="100" value="100"> <input type="number" class="s" name="CCtg${s}" min="0" max="100" value="100"> <input type="number" class="s" name="CCtb${s}" min="0" max="100" value="100">` +
+				`Color profile: <select id="cc_p${s}" onchange="ccApply('${s}',this.value)"></select>` +
+				` <button type="button" class="sml" id="cc_s${s}" style="display:none" onclick="ccEdit('${s}')">Save</button>` +
+				`<button type="button" class="sml" id="cc_d${s}" title="Delete custom profile" style="display:none" onclick="ccEdit('${s}',1)">&times;</button><br>` +
+				`Color Correction R/G/B (%): <input type="number" class="s" name="CCgr${s}" min="0" max="100" value="30"${ev}> <input type="number" class="s" name="CCgg${s}" min="0" max="100" value="60"${ev}> <input type="number" class="s" name="CCgb${s}" min="0" max="100" value="10"${ev}><br>` +
+				`Vividness (%): <input type="number" class="s" name="CCvv${s}" min="0" max="100" value="60"${ev}><br>` +
+				`Trim R/G/B (%): <input type="number" class="s" name="CCtr${s}" min="0" max="100" value="100"${ev}> <input type="number" class="s" name="CCtg${s}" min="0" max="100" value="100"${ev}> <input type="number" class="s" name="CCtb${s}" min="0" max="100" value="100"${ev}>` +
 				`<div id="cc_wh${s}">` +
-				`White K<span class="cc2"> (Cool/Warm)</span>: <input type="number" class="l" name="CCkc${s}" min="2500" max="8000" value="6000"><span class="cc2"> / <input type="number" class="l" name="CCkw${s}" min="2500" max="8000" value="3000"></span><br>` +
-				`Trim <span class="cc2">C</span>W<span class="cc2">/WW</span> (%): <input type="number" class="s" name="CCtc${s}" min="0" max="100" value="100"><span class="cc2"> <input type="number" class="s" name="CCtw${s}" min="0" max="100" value="100"></span>` +
+				`White K<span class="cc2"> (Warm/Cool)</span>: <span class="cc2"><input type="number" class="l" name="CCkw${s}" min="2200" max="8000" value="3000"${ev}> / </span><input type="number" class="l" name="CCkc${s}" min="2200" max="8000" value="6000"${ev}><br>` +
+				`Trim <span class="cc2">WW/C</span>W (%): <span class="cc2"><input type="number" class="s" name="CCtw${s}" min="0" max="100" value="90"${ev}> </span><input type="number" class="s" name="CCtc${s}" min="0" max="100" value="90"${ev}>` +
 				`</div></div>`;
 		}
 		function setCcW(s, n) {
@@ -129,10 +192,20 @@
 				.catch(() => {});
 			Promise.all([
 				fetch(getURL('/ledtypes.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
-				fetch(getURL('/customledtypes.json')).then(r => r.ok ? r.json() : null).catch(() => null)
-			]).catch(() => { setTimeout(S, 1000); return null; }).then(res => { // retry if ledtypes.json failed to load (like common.js in loadFiles())
+				fetch(getURL('/customledtypes.json')).then(r => r.ok ? r.json() : null).catch(() => null),
+				fetch(getURL('/colorprofiles.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+				fetch(getURL('/colorcal.json')).then(r => r.ok ? r.json() : null).catch(() => null)
+			]).catch(() => { setTimeout(S, 1000); return null; }).then(res => { // retry if base json failed to load (like common.js in loadFiles())
 				if (!res) return;
-				const [baseTypes, customTypes] = res;
+				const [baseTypes, customTypes, baseProfiles, customProfiles] = res;
+				const ccOk = p => p && typeof p.n === "string" && p.n.trim() && ccKeys.every(k => Number.isFinite(Number(p[k]))) && ccWKeys.every(k => p[k] === undefined || Number.isFinite(Number(p[k])));
+				d.ccProf = Array.isArray(baseProfiles) ? baseProfiles.filter(ccOk) : [];
+				d.ccBaseN = d.ccProf.length;
+				if (customProfiles) {
+					if (Array.isArray(customProfiles) && customProfiles.every(ccOk)) d.ccProf.push(...customProfiles);
+					else alert("Invalid colorcal.json");
+				}
+				ccPop("");
 				d.ledTypes = baseTypes;
 				let nextId = 1000; // ids >= 1000 are assigned to non-legacy LED types, submitted as TYPE_CUSTOM (39)
 				d.ledTypes.forEach(tp => { if (tp.i == null) tp.i = nextId++; }); // assign ids to non-legacy types
@@ -540,10 +613,12 @@
 					gId("cctoggle"+n).style.display = ccCap ? "inline" : "none";
 					gId("cc_w"+n).style.display = (ccCap && d.Sf["CC"+n].checked) ? "block" : "none";
 					setCcW(n, ccW);
+					ccSync(n);
 				}
 			});
 			gId("cc_w").style.display = gCC ? "block" : "none";
 			setCcW("", gCCW);
+			ccSync("");
 			// display global white channel overrides
 			gId("wc").style.display = (gRGBW) ? 'inline':'none';
 			if (!gRGBW) {
