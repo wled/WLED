@@ -459,6 +459,9 @@ void installIPv6RABlocker() {
 // Runtime state private to this file - previously WLED_GLOBAL, a leftover from
 // when all state lived in one big extern block regardless of who used it.
 static byte apClients = 0;
+static bool staAssociated = false; // AI: STA has joined an AP (connected, or still getting an IP address)
+
+bool isStaAssociated() { return staAssociated; } // AI
 
 //handle Ethernet connection event
 void WiFiEvent(WiFiEvent_t event)
@@ -467,7 +470,9 @@ void WiFiEvent(WiFiEvent_t event)
     case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
       // AP client disconnected
       if (apClients > 0) apClients--;
-      if (apClients == 0 && isWiFiConfigured()) forceReconnect = true; // no clients reconnect WiFi if available
+      // no clients reconnect WiFi if available
+      // AI: if not connected, handleConnection() already restarts the search when the client count changes, and keeps the AP running
+      if (apClients == 0 && isWiFiConfigured() && WLEDNetwork.isConnected()) forceReconnect = true;
       DEBUG_PRINTF_P(PSTR("WiFi-E: AP Client Disconnected (%d) @ %lus.\n"), (int)apClients, millis()/1000);
       break;
     case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
@@ -482,8 +487,10 @@ void WiFiEvent(WiFiEvent_t event)
       // followed by IDLE and SCAN_DONE
       DEBUG_PRINTF_P(PSTR("WiFi-E: Connected! @ %lus\n"), millis()/1000);
       wasConnected = true;
+      staAssociated = true; // AI
       break;
     case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+      staAssociated = false; // AI
       if (wasConnected && interfacesInited) {
         DEBUG_PRINTF_P(PSTR("WiFi-E: Disconnected! @ %lus\n"), millis()/1000);
         if (interfacesInited && multiWiFi.size() > 1 && WiFi.scanComplete() >= 0) {
@@ -505,6 +512,7 @@ void WiFiEvent(WiFiEvent_t event)
       DEBUG_PRINTLN(F("WiFi-E: STA Started"));
       break;
     case ARDUINO_EVENT_WIFI_STA_STOP:
+      staAssociated = false; // AI
       DEBUG_PRINTLN(F("WiFi-E: STA Stopped"));
       break;
     case ARDUINO_EVENT_WIFI_STA_AUTHMODE_CHANGE:
