@@ -11213,7 +11213,7 @@ static const char _data_FX_MODE_SLOW_TRANSITION[] PROGMEM = "Slow Transition@Tim
 
 
 // Xmas Twinkle
-// by Nick Pisarro, Jr. (PR #4843) optimized by DedeHai
+// by Nick Pisarro, Jr. (PR #4843) rewritten by DedeHai
 // mimicing classic bimetallic strip driven christmas twinkling lights
 typedef struct {
   int16_t nextEvent;        // ms until next on/off flip (may dip below 0 while catching up)
@@ -11228,9 +11228,9 @@ static const uint8_t PROGMEM twSlow[10] = { 0,0,0,0,0,11,14,17,24,34 };
 
 // upper bound for a light's next on- or off-time, scaled by the duty slider (custom1):
 // below 128 shortens on-times, above 128 shortens off-times. Default 43 gives on-times up to ~maxC/3.
-static uint16_t twMaxCycle(const TwinkleLight& l) {
-  int scale = l.isOn ? min((int)SEGMENT.custom1, 128) : min(256 - (int)SEGMENT.custom1, 128);
-  return ((200 + l.cycleQ * 80) * scale) >> 7;
+static uint16_t twMaxCycle(const TwinkleLight& light) {
+  int scale = light.isOn ? min((int)SEGMENT.custom1, 128) : min(256 - (int)SEGMENT.custom1, 128);
+  return ((200 + light.cycleQ * 80) * scale) >> 7;
 }
 
 // Roll a quantized per-light max cycle: pick a table (by speed), subtract bucket weight until an index is determined, cycle depends on that index
@@ -11259,27 +11259,27 @@ void mode_XmasTwinkle(void) {
 
   SEGMENT.fill(BLACK);
   for (int i = 0; i < numLights; i++) {
-    TwinkleLight& l = lights[i];
-    if (init || speedChanged) l.cycleQ = twRollCycle(SEGMENT.speed);
+    TwinkleLight& twinkle = lights[i];
+    if (init || speedChanged) twinkle.cycleQ = twRollCycle(SEGMENT.speed);
     if (init) {
-      l.colorIdx = hw_random8();
-      l.isOn = 0; // start off, first turn-on is spread over cycle
-      l.nextEvent = hw_random(200 + l.cycleQ * 80);
+      twinkle.colorIdx = hw_random8();
+      twinkle.isOn = 0; // start off, first turn-on is spread over cycle
+      twinkle.nextEvent = hw_random(200 + twinkle.cycleQ * 80);
     }
 
-    int32_t t = l.nextEvent - (int32_t)interval;
+    int32_t t = twinkle.nextEvent - (int32_t)interval;
     if (t <= 0) {
-      l.isOn = !l.isOn; // toggle on/off state
-      uint16_t minCycle = l.isOn ? 100 : 500;
-      uint16_t delay = hw_random16(minCycle, max(minCycle, twMaxCycle(l)));
-      if (l.isOn && SEGMENT.check1) l.colorIdx = hw_random8();
+      twinkle.isOn = !twinkle.isOn; // toggle on/off state
+      uint16_t minCycle = twinkle.isOn ? 100 : 500;
+      uint16_t delay = hw_random16(minCycle, max(minCycle, twMaxCycle(twinkle)));
+      if (twinkle.isOn && SEGMENT.check1) twinkle.colorIdx = hw_random8();
       t += delay;
-      if (hw_random(20000) < delay) l.cycleQ = twRollCycle(SEGMENT.speed);  // new "character" every ~20 s on average
+      if (hw_random(20000) < delay) twinkle.cycleQ = twRollCycle(SEGMENT.speed);  // new "character" every ~20 s on average
     }
-    l.nextEvent = t;
+    twinkle.nextEvent = t;
 
-    if (l.isOn) {
-      uint8_t clridx = storedColor ? l.colorIdx : (uint8_t)(i * colorspread / numLights);
+    if (twinkle.isOn) {
+      uint8_t clridx = storedColor ? twinkle.colorIdx : (uint8_t)(i * colorspread / numLights);
       SEGMENT.setPixelColor(i * SEGLEN / numLights, ColorFromPalette(SEGPALETTE, clridx));
     }
   }
