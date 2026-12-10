@@ -132,7 +132,9 @@ class PWMFanUsermod : public Usermod {
         deinitPWMfan(); return;
       }
       // configure LED PWM functionalities - ESP-IDF 5.x API
-      ledcAttachChannel(pwmPin, 25000, 8, pwmChannel);  // New API: ledcAttachChannel(pin, freq, resolution, channel); keep PinManager channel ownership consistent
+      if (!ledcAttachChannel(pwmPin, 25000, 8, pwmChannel)) {
+        deinitPWMfan(); return;
+      }
       #endif
       DEBUG_PRINTLN(F("Fan PWM sucessfully initialized."));
     }
@@ -140,10 +142,14 @@ class PWMFanUsermod : public Usermod {
     void deinitPWMfan(void) {
       if (pwmPin < 0) return;
 
-      PinManager::deallocatePin(pwmPin, PinOwner::UM_Unspecified);
       #ifdef ARDUINO_ARCH_ESP32
-      PinManager::deallocateLedc(pwmChannel, 1);
+      if (pwmChannel != 255) {
+        ledcDetach(pwmPin);
+        PinManager::deallocateLedc(pwmChannel, 1);
+        pwmChannel = 255;
+      }
       #endif
+      PinManager::deallocatePin(pwmPin, PinOwner::UM_Unspecified);
       pwmPin = -1;
     }
 
@@ -155,7 +161,7 @@ class PWMFanUsermod : public Usermod {
       #ifdef ESP8266
       analogWrite(pwmPin, outValue);
       #else
-      ledcWriteChannel(pwmChannel, outValue);
+      ledcWrite(pwmPin, outValue);
       #endif
     }
 

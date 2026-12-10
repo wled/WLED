@@ -37,7 +37,13 @@ class PwmOutput {
         PinManager::deallocatePin(pin_, PinOwner::UM_PWM_OUTPUTS);
         return;
       }
-      ledcAttachChannel(pin_, freq_, bit_depth_, channel_);  // New API: ledcAttachChannel(pin, freq, resolution, channel); keep PinManager channel ownership consistent
+      if (!ledcAttachChannel(pin_, freq_, bit_depth_, channel_)) {
+        DEBUG_PRINTF("pwm_output[%d]: ledcAttachChannel failed\n", pin_);
+        PinManager::deallocateLedc(channel_, 1);
+        PinManager::deallocatePin(pin_, PinOwner::UM_PWM_OUTPUTS);
+        channel_ = 255;
+        return;
+      }
       DEBUG_PRINTF("pwm_output[%d]: init successful\n", pin_);
       enabled_ = true;
     }
@@ -46,9 +52,11 @@ class PwmOutput {
       DEBUG_PRINTF("pwm_output[%d]: close\n", pin_);
       if (!enabled_)
         return;
-      PinManager::deallocatePin(pin_, PinOwner::UM_PWM_OUTPUTS);
-      if (channel_ != 255)
+      if (channel_ != 255) {
+        ledcDetach(pin_);
         PinManager::deallocateLedc(channel_, 1);
+      }
+      PinManager::deallocatePin(pin_, PinOwner::UM_PWM_OUTPUTS);
       channel_ = 255;
       duty_ = 0.0f;
       enabled_ = false;
@@ -60,7 +68,7 @@ class PwmOutput {
         return;
       duty_ = min(1.0f, max(0.0f, duty));
       const uint32_t value = static_cast<uint32_t>((1 << bit_depth_) * duty_);
-      ledcWriteChannel(channel_, value);
+      ledcWrite(pin_, value);
     }
 
     void setDuty(const uint16_t duty) {
