@@ -32,15 +32,15 @@ class ACS712 : public Usermod {
   static const char _offset[];
 
   void _mqttInitialize() {
-    currentTopic = String(mqttDeviceTopic) + "/current";
+  	currentTopic = String(mqttDeviceTopic) + "/" + FPSTR(_name) + "/" + FPSTR(_current);
 
-    String ha = String("homeassistant/sensor/") + mqttClientID + "/" + FPSTR(_current) + "/config";
+    String ha = String("homeassistant/sensor/") + mqttClientID + "/" + FPSTR(_name) + "/" + FPSTR(_current) + "/config";
     StaticJsonDocument<512> json;
 
     json[F("name")] = serverDescription + String(" Current");
     json[F("state_topic")] = currentTopic;
     json[F("device_class")] = FPSTR(_current);
-    json[F("unique_id")] = String(mqttClientID) + FPSTR(_current);
+    json[F("unique_id")] = String(mqttClientID) + "_" + FPSTR(_name) + "_" + FPSTR(_current);
     json[F("unit_of_measurement")] = F("mA");
 
     if (json.overflowed()) return;
