@@ -11213,8 +11213,8 @@ static const char _data_FX_MODE_SLOW_TRANSITION[] PROGMEM = "Slow Transition@Tim
 
 
 // Xmas Twinkle
-// by Nick Pisarro, Jr. (PR #4843) rewritten by DedeHai
-// mimicing classic bimetallic strip driven christmas twinkling lights
+// by Nick Pisarro, Jr. (PR #4843) rewritten and enhanced by DedeHai
+// mimics classic bimetallic strip driven christmas twinkling lights
 typedef struct {
   int16_t nextEvent;        // ms until next on/off flip (may dip below 0 while catching up)
   uint8_t colorIdx;         // palette index for this light
@@ -11257,7 +11257,13 @@ void mode_XmasTwinkle(void) {
   bool storedColor = SEGMENT.check1 || SEGMENT.custom2 == 255;     // use per-twinkler stored random index
   uint32_t colorspread = 256 + (numLights >> 2) * SEGMENT.custom2; // spread palette (0 = spread palette across the strip, higher = repeat)
 
-  SEGMENT.fill(BLACK);
+  uint8_t fade = SEGMENT.custom3;
+  uint32_t rate = fade ? (interval * 12 + fade + 1) / (fade + 2) : 0; // ~160 ms..2 s cool-down (0 = hard on/off)
+  uint8_t fadeOn  = min((uint32_t)255, rate << 2);                    // fast fade-in
+  uint8_t fadeOff = min((uint32_t)255, rate);                         // slower fade-out (incandescent filament after-glow)
+
+  if (init || !fade) SEGMENT.fill(BLACK);
+
   for (int i = 0; i < numLights; i++) {
     TwinkleLight& twinkle = lights[i];
     if (init || speedChanged) twinkle.cycleQ = twRollCycle(SEGMENT.speed);
@@ -11278,9 +11284,12 @@ void mode_XmasTwinkle(void) {
     }
     twinkle.nextEvent = t;
 
-    if (twinkle.isOn) {
-      uint8_t clridx = storedColor ? twinkle.colorIdx : (uint8_t)(i * colorspread / numLights);
-      SEGMENT.setPixelColor(i * SEGLEN / numLights, ColorFromPalette(SEGPALETTE, clridx));
+    // filament lamp fade emulation (fast fade-in, slow after glow fade out)
+    if (twinkle.isOn || fade) {
+      uint16_t px = i * SEGLEN / numLights;
+      uint32_t col = twinkle.isOn ? ColorFromPalette(SEGPALETTE, storedColor ? twinkle.colorIdx : (uint8_t)(i * colorspread / numLights)) : BLACK;
+      if (fade) col = color_blend(SEGMENT.getPixelColor(px), col, twinkle.isOn ? fadeOn : fadeOff);
+      SEGMENT.setPixelColor(px, col);
     }
   }
   // update state
@@ -11288,7 +11297,7 @@ void mode_XmasTwinkle(void) {
   SEGMENT.step = strip.now;
   SEGMENT.aux1 = SEGMENT.speed;
 }
-static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,Duty Cycle,Colors,,Colorful;;!;01;m12=0,c1=43,c2=255";
+static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,Duty Cycle,Pattern,Glow,Random;;!;01;m12=0,c1=43,c2=255,c3=0";
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // mode data
