@@ -15,8 +15,7 @@
 #endif
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_DISABLE_BROWNOUT_DET)
-#include "soc/soc.h"
-#include "soc/rtc_cntl_reg.h"
+#include "esp_private/brownout.h"
 #endif
 
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
@@ -388,7 +387,7 @@ void WLED::disableWatchdog() {
 void WLED::setup()
 {
   #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_DISABLE_BROWNOUT_DET)
-  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0); //disable brownout detection
+  esp_brownout_disable(); // disable brownout detection during setup
   #endif
 
   #ifdef ARDUINO_ARCH_ESP32
@@ -653,7 +652,7 @@ void WLED::setup()
   #endif
 
   #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_DISABLE_BROWNOUT_DET)
-  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 1); //enable brownout detector
+  esp_brownout_init(); // re-enable brownout detector
   #endif
   markOTAvalid();
 }
