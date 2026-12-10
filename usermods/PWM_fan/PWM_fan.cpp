@@ -131,13 +131,8 @@ class PWMFanUsermod : public Usermod {
       if (pwmChannel == 255) { //no more free LEDC channels
         deinitPWMfan(); return;
       }
-      // configure LED PWM functionalitites - ESP-IDF 5.x API
-      #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-      ledcAttachChannel(pwmPin, 25000, 8, pwmChannel);  // New API: ledcAttach(pin, freq, resolution, channel); keep PinManager channel ownership consistent
-      #else
-      ledcSetup(pwmChannel, 25000, 8);
-      ledcAttachPin(pwmPin, pwmChannel);
-      #endif
+      // configure LED PWM functionalities - ESP-IDF 5.x API
+      ledcAttachChannel(pwmPin, 25000, 8, pwmChannel);  // New API: ledcAttachChannel(pin, freq, resolution, channel); keep PinManager channel ownership consistent
       #endif
       DEBUG_PRINTLN(F("Fan PWM sucessfully initialized."));
     }

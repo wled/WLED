@@ -27,23 +27,9 @@ Each bus can have individual configuration of color channels but all must share 
 
 namespace WLEDpixelBus {
 
-#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-// low level functions not available in IDF V4
-static inline void IRAM_ATTR spi_ll_apply_config(spi_dev_t *hw) {
-  hw->cmd.update = 1;
-  while (hw->cmd.update);    //waiting config applied
-}
-
-static inline void IRAM_ATTR spi_ll_user_start(spi_dev_t *hw) {
-  hw->cmd.usr = 1;
-}
-#define GPIO_HW &GPIO
-#define gpio_ll_set_func_sel(pin, sig) GPIO_HW->func_out_sel_cfg[pin].func_sel = sig
-#else
 #include "hal/gpio_ll.h" // need low level GPIO register access to disconnect pin inside the ISR
 #define GPIO_HW GPIO_LL_GET_HW(0)
 #define gpio_ll_set_func_sel(pin, sig) GPIO_HW->func_out_sel_cfg[pin].out_sel = SIG_GPIO_OUT_IDX;
-#endif
 
 
 

@@ -270,7 +270,7 @@ These work on both IDF v4.4 and v5.x — prefer them now:
 <!-- HUMAN_ONLY_END -->
 #### Recommendations
 
-- **Do not raise the minimum C++ standard yet.** WLED must still build on IDF v4.4 (GCC 8.4, C++17). Use `#if __cplusplus > 201703L` to gate C++20 features.
+- **C++ standard**: ESP32 builds use IDF v5.x (GCC 13+/14+, C++20/23), while ESP8266 builds still use GCC 10.x (C++17). Use `#if __cplusplus > 201703L` to gate C++20 features in shared code.
 - **Mark intentional fallthrough** with `[[fallthrough]]` — GCC 14 warns on unmarked fallthrough by default.
 <!-- HUMAN_ONLY_START -->
 - **Prefer `std::optional` over sentinel values** (e.g., `-1` for "no pin") in new code — it works on both compilers.
@@ -299,7 +299,7 @@ The new API is channel-based:
 
 #### I2S (Inter-IC Sound)
 
-Legacy `i2s_driver_install()` + `i2s_read()` API is deprecated. When touching audio source code, wrap legacy I2S init and reading in `#if ESP_IDF_VERSION_MAJOR < 5` / `#else`.
+Legacy `i2s_driver_install()` + `i2s_read()` API is deprecated/removed. Use the IDF v5 channel-based `driver/i2s_std.h` / `driver/i2s_pdm.h` APIs directly.
 
 <!-- HUMAN_ONLY_START -->
  The new API uses channel handles:
@@ -374,12 +374,11 @@ The upstream `V5` branch explicitly disables features with incompatible library 
 ```
 
 <!-- HUMAN_ONLY_END -->
-### Migration checklist for new code
+### Guidelines for new code
 
-1. **Never use a removed API without a version guard.** Always provide both old and new paths, or disable the feature on IDF v5.
-2. **Test on both IDF v4.4 and v5.x builds** if the code must be backward-compatible.
-3. **Prefer the newer API** when writing new code — wrap the old API in an `#else` block.
-4. **Mark migration TODOs** with `// TODO(idf5):` so they are easy to find later.
+1. **Use IDF v5+ APIs directly.** IDF v4 builds are no longer supported on `main`.
+2. **Guard IDF v5.x sub-version or v6+ differences** with `ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, x, y)` or `< ESP_IDF_VERSION_VAL(6, 0, 0)` where needed.
+3. **Never introduce deprecated/legacy IDF v4 driver calls** (`driver/i2s.h`, `driver/rmt.h`, `driver/adc.h`, `esp_adc_cal.h`).
 
 ---
 
@@ -667,26 +666,15 @@ ADC is one of the most fragmented APIs across IDF versions:
 
 ### Bit width portability
 
-Not all chips have 12-bit ADC. `SOC_ADC_MAX_BITWIDTH` reports the maximum resolution (12 or 13 bits). Note that in IDF v5, this macro was renamed to `CONFIG_SOC_ADC_RTC_MAX_BITWIDTH`. Write version-aware guards:
+Not all chips have 12-bit ADC. In IDF v5+, `CONFIG_SOC_ADC_RTC_MAX_BITWIDTH` reports the maximum resolution (12 or 13 bits):
 
 ```cpp
-// IDF v4: SOC_ADC_MAX_BITWIDTH   IDF v5: CONFIG_SOC_ADC_RTC_MAX_BITWIDTH
-#if defined(CONFIG_SOC_ADC_RTC_MAX_BITWIDTH)   // IDF v5+
+#if defined(CONFIG_SOC_ADC_RTC_MAX_BITWIDTH)
   #define MY_ADC_MAX_BITWIDTH CONFIG_SOC_ADC_RTC_MAX_BITWIDTH
-#elif defined(SOC_ADC_MAX_BITWIDTH)             // IDF v4
-  #define MY_ADC_MAX_BITWIDTH SOC_ADC_MAX_BITWIDTH
 #else
   #define MY_ADC_MAX_BITWIDTH 12                // safe fallback
 #endif
-
-#if MY_ADC_MAX_BITWIDTH == 13
-  adc1_config_width(ADC_WIDTH_BIT_13);  // ESP32-S2
-#else
-  adc1_config_width(ADC_WIDTH_BIT_12);  // ESP32, S3, C3, etc.
-#endif
 ```
-
-WLED's `util.cpp` uses the IDF v4 form (`SOC_ADC_MAX_BITWIDTH`) — this will need updating when the codebase migrates to IDF v5.
 
 ---
 
@@ -834,12 +822,11 @@ esp_task_wdt_reset();  // feed the watchdog in long loops
 For tasks that intentionally block for extended periods, consider subscribing/unsubscribing from the TWDT:
 
 ```cpp
-esp_task_wdt_delete(NULL);  // remove current task from TWDT (IDF v4.4)
+TaskHandle_t task = xTaskGetCurrentTaskHandle();
+esp_task_wdt_delete(task);  // remove current task from TWDT
 // ... long blocking operation ...
-esp_task_wdt_add(NULL);     // re-register
+esp_task_wdt_add(task);     // re-register
 ```
-
-> **IDF v5 note**: In IDF v5, `esp_task_wdt_add()` and `esp_task_wdt_delete()` require an explicit `TaskHandle_t`. Use `xTaskGetCurrentTaskHandle()` instead of `NULL`.
 
 <!-- HUMAN_ONLY_START -->
 ---

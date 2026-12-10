@@ -4,9 +4,7 @@
 #ifdef ARDUINO_ARCH_ESP32
 #include "esp_efuse.h"
 #include "esp_chip_info.h"
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 #include "esp_mac.h"
-#endif
 #endif
 #include "ota_update.h"
 #ifdef WLED_ENABLE_AOTA
@@ -415,17 +413,8 @@ void WLED::setup()
   DEBUG_PRINTLN();
 #ifdef ARDUINO_ARCH_ESP32
   DEBUG_PRINTF_P(PSTR("esp-idf %s\n"), ESP.getSdkVersion());
-  #if defined(ESP_ARDUINO_VERSION)
-    DEBUG_PRINTF_P(PSTR("arduino-esp32 v%d.%d.%d\n"), int(ESP_ARDUINO_VERSION_MAJOR), int(ESP_ARDUINO_VERSION_MINOR), int(ESP_ARDUINO_VERSION_PATCH));  // available since v2.0.0
-  #else
-    DEBUG_PRINTLN(F("arduino-esp32 v1.0.x\n"));  // we can't say in more detail.
-  #endif
-  #if ESP_IDF_VERSION_MAJOR > 4
-    // chip revision uses a new format in V5
-    DEBUG_PRINTF_P(PSTR("\nCPU:   %s v%d.%d, %d core(s), %d MHz.\n"), ESP.getChipModel(), (int)ESP.getChipRevision() / 100, (int)ESP.getChipRevision()% 100 , ESP.getChipCores(), ESP.getCpuFreqMHz());
-  #else
-    DEBUG_PRINTF_P(PSTR("\nCPU:   %s rev.%d, %d core(s), %d MHz.\n"), ESP.getChipModel(), (int)ESP.getChipRevision(), ESP.getChipCores(), ESP.getCpuFreqMHz());
-  #endif
+  DEBUG_PRINTF_P(PSTR("arduino-esp32 v%d.%d.%d\n"), int(ESP_ARDUINO_VERSION_MAJOR), int(ESP_ARDUINO_VERSION_MINOR), int(ESP_ARDUINO_VERSION_PATCH));
+  DEBUG_PRINTF_P(PSTR("\nCPU:   %s v%d.%d, %d core(s), %d MHz.\n"), ESP.getChipModel(), (int)ESP.getChipRevision() / 100, (int)ESP.getChipRevision()% 100 , ESP.getChipCores(), ESP.getCpuFreqMHz());
   DEBUG_PRINTF_P(PSTR("FLASH: %d MB, Mode %d "), (ESP.getFlashChipSize()/1024)/1024, (int)ESP.getFlashChipMode());
   #ifdef WLED_DEBUG
   switch (ESP.getFlashChipMode()) {
@@ -640,12 +629,6 @@ void WLED::setup()
   DEBUG_PRINTLN(F("initIR"));
   initIR();
   DEBUG_PRINTF_P(PSTR("heap %u\n"), getFreeHeapSize());
-#endif
-
-#if defined(ARDUINO_ARCH_ESP32) && defined(LWIP_IPV6)
-#if ESP_IDF_VERSION_MAJOR < 5   // ToDO: clarify if esp-idf v5.x still needs this patch
-  installIPv6RABlocker();  // Work around unsolicited RA overwriting IPv4 DNS servers
-#endif
 #endif
 
   #if WLED_WATCHDOG_TIMEOUT > 0

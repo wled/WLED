@@ -4,12 +4,6 @@
  * Utility for SPIFFS filesystem
  */
 
-#ifdef ARDUINO_ARCH_ESP32 //FS info bare IDF function until FS wrapper is available for ESP32
-#if WLED_FS != LITTLEFS && ESP_IDF_VERSION_MAJOR < 4
-  #include "esp_spiffs.h"
-#endif
-#endif
-
 #define FS_BUFSIZE 256
 
 // Filesystem usage stats, refreshed by updateFSInfo() - previously WLED_GLOBAL,
@@ -418,12 +412,8 @@ bool readNextIntFromFile(File &f, int &value) {
 
 void updateFSInfo() {
   #ifdef ARDUINO_ARCH_ESP32
-    #if WLED_FS == LITTLEFS || ESP_IDF_VERSION_MAJOR >= 4
     fsBytesTotal = WLED_FS.totalBytes();
     fsBytesUsed = WLED_FS.usedBytes();
-    #else
-    esp_spiffs_info(nullptr, &fsBytesTotal, &fsBytesUsed);
-    #endif
   #else
     FSInfo fsi;
     WLED_FS.info(fsi);
