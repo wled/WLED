@@ -196,6 +196,13 @@ void handleTime() {
 
 void handleNetworkTime()
 {
+  // open the NTP socket in the loop task, never in the AsyncTCP settings handler, so it cannot race initConnection()
+  static unsigned long ntpBeginTime = 0; // last attempt to open the socket; a failed attempt is repeated after 10s
+  bool ntpBeginDue = ntpBeginTime == 0 || millis() - ntpBeginTime > 10000;
+  if (ntpEnabled && !ntpConnected && interfacesInited && WLED_CONNECTED && ntpBeginDue) {
+    ntpBeginTime = millis();
+    ntpConnected = ntpUdp.begin(ntpLocalPort);
+  }
   static std::shared_ptr<AsyncDNS> ntpDNSlookup;
   
   if (ntpEnabled && ntpConnected && millis() - ntpLastSyncTime > (1000*NTP_SYNC_INTERVAL) && WLED_CONNECTED)
@@ -269,10 +276,11 @@ static void sendNTPPacket()
   pbuf[14]  = 49;
   pbuf[15]  = 52;
 
-  ntpUdp.beginPacket(ntpServerIP, 123); //NTP requests are to port 123
-  ntpUdp.write(pbuf, NTP_PACKET_SIZE);
-  ntpUdp.endPacket();
-  ntpPacketSentTime = millis();
+  if (ntpUdp.beginPacket(ntpServerIP, 123)) { //NTP requests are to port 123
+    ntpUdp.write(pbuf, NTP_PACKET_SIZE);
+    ntpUdp.endPacket();
+    ntpPacketSentTime = millis();
+  }
 }
 
 static bool isValidNtpResponse(const byte* ntpPacket) {

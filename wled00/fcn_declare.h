@@ -370,6 +370,7 @@ class Usermod {
     virtual bool handleButton(uint8_t b) { return false; }                   // button overrides are possible here
     virtual bool getUMData(um_data_t **data) { if (data) *data = nullptr; return false; }; // usermod data exchange [see examples for audio effects]
     virtual void connected() {}                                              // called when WiFi is (re)connected
+    virtual void disconnect() {}                                             // called before connection tear-down or reconnect
     virtual void appendConfigData(Print& settingsScript);                    // helper function called from usermod settings page to add metadata for entry fields
     virtual void addToJsonState(JsonObject& obj) {}                          // add JSON objects for WLED state
     virtual void addToJsonInfo(JsonObject& obj) {}                           // add JSON objects for UI Info page
@@ -406,6 +407,7 @@ namespace UsermodManager {
   bool getUMData(um_data_t **um_data, uint8_t mod_id = USERMOD_ID_RESERVED); // USERMOD_ID_RESERVED will poll all usermods
   void setup();
   void connected();
+  void disconnect(); // WLED is about to reconnect or disconnect - usermods shall stop their WiFiUDP listeners when receiving this call
   void appendConfigData(Print&);
   void addToJsonState(JsonObject& obj);
   void addToJsonInfo(JsonObject& obj);

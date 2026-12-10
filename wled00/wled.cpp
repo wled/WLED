@@ -779,6 +779,23 @@ void WLED::initConnection()
   MDNS.end(); 
 #endif
 
+  UsermodManager::disconnect(); // usermods should stop active UDP listeners
+
+#ifdef ARDUINO_ARCH_ESP32
+  // Close the core WiFiUDP sockets before the Wi-Fi teardown. A packet still queued in one of them was freed after
+  // the teardown, in parsePacket() or in begin() -> stop(), and that crashed in esp_pbuf_free (#5945, #5965).
+  // initAP() / initInterfaces() open the sockets again.
+  udpConnected = false;
+  udp2Connected = false;
+  udpRgbConnected = false;
+  ntpConnected = false;
+  delay(300); // the cleared flags stop new sends; give a send already running in another task time to finish
+  notifierUdp.stop();
+  notifier2Udp.stop();
+  rgbUdp.stop();
+  ntpUdp.stop();
+#endif
+
   DEBUG_PRINTLN(F("WiFi disconnect."));
   WiFi.disconnect(true); // close old connections
   delay(5);              // wait for hardware to be ready
