@@ -448,11 +448,7 @@ void realtimeLock(uint32_t timeoutMs, byte md)
     realtimeTimeout = (timeoutMs == 255001 || timeoutMs == 65000) ? UINT32_MAX : millis() + timeoutMs;
   }
   realtimeMode = md;
-  // switch gamma table to unity when realtime mode disables gamma correction, restore otherwise
-  if (arlsDisableGammaCorrection && md != REALTIME_MODE_INACTIVE)
-    NeoGammaWLEDMethod::calcGammaTable(1.0f);
-  else
-    NeoGammaWLEDMethod::calcGammaTable(gammaCorrectVal);
+  BusManager::updateGammaUse();
 
   if (realtimeOverride) return;
   if (arlsForceMaxBri) strip.setBrightness(255, true);
@@ -462,10 +458,10 @@ void realtimeLock(uint32_t timeoutMs, byte md)
 void exitRealtime() {
   if (!realtimeMode) return;
   if (realtimeOverride == REALTIME_OVERRIDE_ONCE) realtimeOverride = REALTIME_OVERRIDE_NONE;
-  strip.setBrightness(bri, true);
   realtimeTimeout = 0; // cancel realtime mode immediately
   realtimeMode = REALTIME_MODE_INACTIVE; // inform UI immediately
-  NeoGammaWLEDMethod::calcGammaTable(gammaCorrectVal); // restore gamma table after realtime mode
+  BusManager::updateGammaUse();
+  strip.setBrightness(bri, true);
   realtimeIP[0] = 0;
   if (useMainSegmentOnly) { // unfreeze live segment again
     strip.getMainSegment().freeze = false;
@@ -933,7 +929,7 @@ void espNowSentCB(uint8_t* address, uint8_t status) {
 
 // ESP-NOW message receive callback function
 void espNowReceiveCB(uint8_t* address, uint8_t* data, uint8_t msgLen, signed int rssi, bool broadcast) {
-  sprintf_P(last_signal_src, PSTR("%02x%02x%02x%02x%02x%02x"), address[0], address[1], address[2], address[3], address[4], address[5]);
+  formatHexBytes(address, 6, last_signal_src);
   if (msgLen == 0) return;
   size_t len = msgLen; // convert to 32bit, to prevent overflow when calculating assembled message size
 

@@ -46,7 +46,7 @@ CRGBPalette16 Segment::_currentPalette    = CRGBPalette16();
 CRGBPalette16 Segment::_randomPalette     = generateRandomPalette();  // was CRGBPalette16(DEFAULT_COLOR);
 CRGBPalette16 Segment::_newRandomPalette  = generateRandomPalette();  // was CRGBPalette16(DEFAULT_COLOR);
 uint16_t      Segment::_lastPaletteChange = 0; // in seconds; perhaps it should be per segment
-uint16_t      Segment::_nextPaletteBlend  = 0; // in millis
+uint16_t      Segment::_lastPaletteBlend  = 0; // in millis
 
 bool     Segment::_modeBlend = false;
 uint16_t Segment::_clipStart = 0;
@@ -525,25 +525,35 @@ void Segment::beginDraw(uint16_t prog) {
 
 // relies on WS2812FX::service() to call it for each frame
 void Segment::handleRandomPalette() {
-  unsigned long now = millis();
-  uint16_t now_s = now / 1000; // we only need seconds (and @dedehai hated shift >> 10)
-  now = (now_s)*1000 + (now % 1000); // ignore days (now is limited to 18 hours as now_s can only store 65535s ~ 18h 12min)
-  if (now_s < Segment::_lastPaletteChange) Segment::_lastPaletteChange = 0; // handle overflow (will cause 2*randomPaletteChangeTime glitch at most)
-  // is it time to generate a new palette?
-  if (now_s > Segment::_lastPaletteChange + randomPaletteChangeTime) {
+  constexpr uint32_t PALETTE_BLEND_DONE_MS = 5000; // gap since last blend that marks "blending finished" (must be larger than potential stalls)
+  uint32_t now    = millis();
+  uint16_t now_s  = now / 1000U;    // 16 bit seconds (wraps after ~18h 12min)
+  uint16_t now_ms = (uint16_t)now;  // 16 bit millis (wraps every ~65s)
+
+  // is it time to generate a new palette? (16 bit unsigned subtraction is wrap-safe)
+  if ((uint16_t)(now_s - Segment::_lastPaletteChange) > randomPaletteChangeTime) {
     Segment::_newRandomPalette  = useHarmonicRandomPalette ? generateHarmonicRandomPalette(Segment::_randomPalette) : generateRandomPalette();
     Segment::_lastPaletteChange = now_s;
-    Segment::_nextPaletteBlend  = now; // starts blending immediately
+    Segment::_lastPaletteBlend  = now_ms; // blend clock starts now, blending starts if "passes" > 0 (not on this call)
   }
-  // there are about 255 blend passes of 48 "blends" to completely blend two palettes (in strip.getTransition() time)
-  // if randomPaletteChangeTime is shorter than strip.getTransition() palette will never fully blend
-  unsigned frameTime = strip.getFrameTime();  // in ms [8-1000]
-  unsigned transitionTime = strip.getTransition(); // in ms [100-65535]
-  if ((uint16_t)now < Segment::_nextPaletteBlend || now > ((Segment::_lastPaletteChange*1000) + transitionTime + 2*frameTime)) return; // not yet time or past transition time, no need to blend
-  unsigned transitionFrames = frameTime > transitionTime ? 1 : transitionTime / frameTime; // i.e. 700ms/23ms = 30 or 20000ms/8ms = 2500 or 100ms/1000ms = 0 -> 1
-  unsigned noOfBlends = transitionFrames > 255 ? 1 : (255 + (transitionFrames>>1)) / transitionFrames;  // we do some rounding here
-  for (unsigned i = 0; i < noOfBlends; i++) nblendPaletteTowardPalette(Segment::_randomPalette, Segment::_newRandomPalette, 48);
-  Segment::_nextPaletteBlend = now + ((transitionFrames >> 8) * frameTime); // postpone next blend if necessary
+
+  uint16_t elapsed = now_ms - Segment::_lastPaletteBlend;  // wrap-safe
+  if (elapsed >= PALETTE_BLEND_DONE_MS) return; // a large gap means blending is finished (we set the gap below)
+
+  // Worst case two palettes need 255 passes of nblendPaletteTowardPalette(.., 48), on average its much less
+  // we try to respect the transition time by spreading 255 passes over it (very inaccurate on average)
+  uint32_t transitionTime = strip.getTransition() + 1;  // +1ms to avoid division by zero
+  unsigned passes = ((uint32_t)elapsed * 255U) / transitionTime; // note: at max transition time, passes = 1 if elapsed > ~256ms
+  if (passes == 0) return; // not yet time to blend
+  else if (passes > 255) passes = 255; // more passes can't change anything
+
+  Segment::_lastPaletteBlend = now_ms; // this drops any fractional remainder: we ignore that to compensate for the "255 passes" blunder
+
+  // blend the palette: use 48 steps so all palette entries converge evenly
+  for (unsigned i = 0; i < passes; i++) nblendPaletteTowardPalette(Segment::_randomPalette, Segment::_newRandomPalette, 48);
+  // check if done, mark blending as finished by moving the blend clock "far" into the past
+  if (memcmp(&Segment::_randomPalette, &Segment::_newRandomPalette, sizeof(CRGBPalette16)) == 0)
+    Segment::_lastPaletteBlend = now_ms - PALETTE_BLEND_DONE_MS;
 }
 
 // sets Segment geometry (length or width/height and grouping, spacing and offset as well as 2D mapping)
@@ -1560,10 +1570,8 @@ void WS2812FX::blendSegment(const Segment &topSegment) const {
   const Segment *segO      = topSegment.getOldSegment();
   uint8_t style = blendingStyle; // need a copy as the function may modify it to FADE
   if (segO && style != TRANSITION_FADE) opacityOld = segO->currentBri();  // get old segment opacity note: can not use segO->opacity as that breaks off->on transition
-  if (gammaCorrectCol) {
-    opacity = gamma8inv(opacity); // use inverse gamma on brightness for correct color scaling after gamma correction (see #5343 for details)
-    opacityOld = gamma8inv(opacityOld);
-  }
+  opacity = gamma8inv(opacity); // use inverse gamma on brightness for correct color scaling after gamma correction (see #5343 for details)
+  opacityOld = gamma8inv(opacityOld);
   const bool hasGrouping = topSegment.groupLength() != 1;
 
   #ifdef WLED_DISABLE_GLOBAL_PIXELBUFFER
@@ -1905,10 +1913,9 @@ void WS2812FX::show() {
     return; // no pixels allocated, nothing to show
   }
   #endif
+  BusManager::updateGammaUse(); // update gamma use in case something changed
   unsigned long showNow = millis();
   size_t diff = showNow - _lastShow;
-  // use color gamma correction if enabled, not in realtime mode with gamma disabled or currently overriding RT mode
-  bool useGammaCorrection = gammaCorrectCol && !(realtimeMode && arlsDisableGammaCorrection && !realtimeOverride);
 
   size_t totalLen = getLengthTotal();
   // CCT per-pixel tracking: only needed when multiple active segments have *different* CCT values.
@@ -1932,11 +1939,13 @@ void WS2812FX::show() {
       }
     }
   }
+  #else
+  while (!BusManager::canAllShow()) yield(); // wait for all buses to finish before clear/blend/overlay/show
+  int oldCCT = Bus::getCCT(); // preserve global CCT across per-segment CCT updates
   #endif
 
   if (realtimeMode == REALTIME_MODE_INACTIVE || useMainSegmentOnly || realtimeOverride > REALTIME_OVERRIDE_NONE) {
     #ifdef WLED_DISABLE_GLOBAL_PIXELBUFFER
-    while (!BusManager::canAllShow()) yield(); // wait for all buses to finish sending the previous frame
     // Direct-to-bus mode: clear bus encode buffers then blend segments directly into them.
     // Per-pixel CCT tracking is not supported; CCT is set per-segment in blendSegment().
     if (cctFromRgb) BusManager::setSegmentCCT(-1); // set once; blendSegment skips CCT if cctFromRgb
@@ -1971,10 +1980,7 @@ void WS2812FX::show() {
     if (_pixelCCT) { // cctFromRgb already excluded at allocation
       if (i == 0 || _pixelCCT[i-1] != _pixelCCT[i]) BusManager::setSegmentCCT(_pixelCCT[i], correctWB);
     }
-
     uint32_t c = _pixels[i]; // need a copy, do not modify _pixels directly (no byte access allowed on ESP32)
-    if (c > 0 && useGammaCorrection)
-      c = gamma32(c); // apply gamma correction if enabled note: applying gamma after brightness has too much color loss
     BusManager::setPixelColor(getMappedPixelIndex(i), c);
   }
   Bus::setCCT(oldCCT);  // restore old CCT for ABL adjustments
@@ -1982,7 +1988,7 @@ void WS2812FX::show() {
   p_free(_pixelCCT);
   _pixelCCT = nullptr;
   #else
-  // TODO: implement bus level gamma, see PR #5722
+  Bus::setCCT(oldCCT);
   #endif
 
   // pass the pixels on to the buses and start sending them out
