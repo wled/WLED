@@ -191,6 +191,7 @@ void IRAM_ATTR ParallelSpiBusContext::spiISR(void* arg) {
     for (int i = 0; i < WLEDPB_PARALLELSPI_MAX_CHANNELS; i++) {
       if (ctx->_channels[i].active && ctx->_channels[i].pin >= 0) {
         gpio_ll_set_func_sel(ctx->_channels[i].pin, SIG_GPIO_OUT_IDX); // disconnect from SPI using direct register write (ISR safe)
+        GPIO_HW->func_out_sel_cfg[ctx->_channels[i].pin].inv_sel = 0;  // clear matrix inversion so out_w1ts/w1tc drives the true level
         // set the pin to static level immediately,  note: if implementing this for other ESPs: need to also set the high register for pins >31
         if (ctx->_channels[i].inverted)
           GPIO_HW->out_w1ts.out_w1ts = (1 << ctx->_channels[i].pin); // set output high (set) to avoid glitches
@@ -244,11 +245,27 @@ bool IRAM_ATTR ParallelSpiBusContext::gdmaISR(gdma_channel_handle_t dma_chan, gd
     return false;
   }
 
-  uint8_t completedBuf = ctx->_activeBuffer;
-  ctx->_activeBuffer = (completedBuf + 1) % WLEDPB_PARALLELSPI_DMA_BUFFER_COUNT;
-  ctx->fillBuffer(completedBuf); // fill the completed buffer with next chunk of data (or zeroes for reset)
-  ctx->_dmaDesc[completedBuf].eof = 1; // Give ownership of the descriptor back to DMA so it can keep feeding SPI  TODO: this may be unnecessary
-  ctx->_dmaDesc[completedBuf].owner = 1;
+  // Match the hardware-reported EOF descriptor so coalesced EOFs refill every completed buffer in order
+  int8_t completedBuf = -1;
+  const intptr_t eofAddr = event_data->tx_eof_desc_addr;
+  for (uint8_t i = 0; i < WLEDPB_PARALLELSPI_DMA_BUFFER_COUNT; i++) {
+    if ((intptr_t)&ctx->_dmaDesc[i] == eofAddr) { completedBuf = (int8_t)i; break; }
+  }
+  if (completedBuf < 0) completedBuf = (int8_t)ctx->_activeBuffer;
+
+  const uint8_t lastFilled = (ctx->_activeBuffer + WLEDPB_PARALLELSPI_DMA_BUFFER_COUNT - 1) % WLEDPB_PARALLELSPI_DMA_BUFFER_COUNT;
+  if ((uint8_t)completedBuf != lastFilled) {
+    uint8_t b = ctx->_activeBuffer;
+    for (;;) {
+      ctx->fillBuffer(b);
+      ctx->_dmaDesc[b].eof = 1;
+      ctx->_dmaDesc[b].owner = 1;
+      const uint8_t next = (b + 1) % WLEDPB_PARALLELSPI_DMA_BUFFER_COUNT;
+      ctx->_activeBuffer = next;
+      if (b == (uint8_t)completedBuf) break;
+      b = next;
+    }
+  }
   portEXIT_CRITICAL_ISR(&ctx->_isrMux);
   return false; // no higher-priority task woken
 }
