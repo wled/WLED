@@ -58,8 +58,12 @@ inline void SpiBus::bbSetData(bool high) const {
   }
 #endif
 #elif defined(ARDUINO_ARCH_ESP8266)
-  if (high) GPOS = _dataMask; // set
-  else GPOC = _dataMask;      // clear
+  if (_dataPin == 16) {
+    if (high) GP16O |= 1; else GP16O &= ~1;
+  } else {
+    if (high) GPOS = _dataMask; // set
+    else GPOC = _dataMask;      // clear
+  }
 #endif
 }
 
@@ -79,8 +83,12 @@ inline void SpiBus::bbSetClk(bool high) const {
   }
 #endif
 #elif defined(ARDUINO_ARCH_ESP8266)
-  if (high) GPOS = _clkMask; // set
-  else GPOC = _clkMask;      // clear
+  if (_clockPin == 16) {
+    if (high) GP16O |= 1; else GP16O &= ~1;
+  } else {
+    if (high) GPOS = _clkMask; // set
+    else GPOC = _clkMask;      // clear
+  }
 #endif
 }
 
@@ -106,8 +114,8 @@ bool SpiBus::begin() {
     bbSetData(false); // drives HIGH when _inverted, LOW otherwise
     bbSetClk(false);
 #elif defined(ARDUINO_ARCH_ESP8266)
-    _dataMask = 1UL << _dataPin;
-    _clkMask  = 1UL << _clockPin;
+    _dataMask = (_dataPin  < 16) ? (1UL << _dataPin)  : 0;
+    _clkMask  = (_clockPin < 16) ? (1UL << _clockPin) : 0;
     bbSetData(false);
     bbSetClk(false);
 #endif
