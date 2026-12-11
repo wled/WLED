@@ -40,7 +40,7 @@ void notify(byte callMode, bool followUp)
     case CALL_MODE_ALEXA:         if (!notifyAlexa)  return; break;
     default: return;
   }
-  byte udpOut[WLEDPACKETSIZE] = {'\0'};
+  byte udpOut[WLEDPACKETSIZE] = {'\0'}; // Warning: 2345 bytes stack for devices that support 64 segments.
   Segment& mainseg = strip.getMainSegment();
   udpOut[0] = 0; //0: wled notifier protocol 1: WARLS protocol
   udpOut[1] = callMode;
