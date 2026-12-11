@@ -165,9 +165,34 @@ enum ImprovRPCType {
   Request_Scan = 0x04
 };
 
+// "Current State" values (Improv Serial spec https://www.improv-wifi.com/serial/)
+enum class ImprovState : uint8_t {
+  AuthorizationRequired = 0x01,
+  Authorized            = 0x02,
+  Provisioning          = 0x03,
+  Provisioned           = 0x04
+};
+
+// "Error State" values (Improv Serial spec)
+enum class ImprovError : uint8_t {
+  None            = 0x00,
+  InvalidRPC      = 0x01, // invalid RPC packet (e.g. checksum mismatch)
+  UnknownRPC      = 0x02, // unknown RPC command
+  UnableToConnect = 0x03,
+  NotAuthorized   = 0x04,
+  Unknown         = 0xFF
+};
+
+// WLED Improv session state for improvActive (not spec); keep order for relational comparisons
+constexpr uint8_t IMPROV_INACTIVE           = 0; // no Improv RPC packet received yet (improvActive == false)
+constexpr uint8_t IMPROV_ACTIVE             = 1; // Improv client present, not provisioning
+constexpr uint8_t IMPROV_PROVISIONING       = 2; // new WiFi credentials received, connecting
+constexpr uint8_t IMPROV_PROVISIONING_RETRY = 3; // first connection attempt after provisioning timed out, retrying
+
 void handleImprovPacket();
 void sendImprovRPCResult(ImprovRPCType type, uint8_t n_strings = 0, const char **strings = nullptr);
-void sendImprovStateResponse(uint8_t state, bool error = false);
+void sendImprovStateResponse(ImprovState state);
+void sendImprovErrorResponse(ImprovError error);
 void sendImprovInfoResponse();
 void startImprovWifiScan();
 void handleImprovWifiScan();
