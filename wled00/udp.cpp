@@ -196,7 +196,7 @@ void notify(byte callMode, bool followUp)
 #endif
   {
     if (s > UDP_MAX_SEGMENTS) s = UDP_MAX_SEGMENTS; // limit number of segment, so we don't exceed the max message size of UDP
-    udpOut[39] = s;
+    if (udpOut[39] > UDP_MAX_SEGMENTS) udpOut[39] = UDP_MAX_SEGMENTS;
     DEBUG_PRINTF_P(PSTR("UDP sending broadcast packet: %u bytes, %u used.\n"),  WLEDPACKETSIZE, SEG_OFFSET + s * UDP_SEG_SIZE); // ToDO: not sure if the "used" calculation is correct.
     IPAddress broadcastIp = ~uint32_t(WLEDNetwork.subnetMask()) | uint32_t(WLEDNetwork.gatewayIP());
     // if WLEDPACKETSIZE >= 1460, WiFiUDP:write will automaticially split the packet (see NetworkUDP::write(), line ~277).
