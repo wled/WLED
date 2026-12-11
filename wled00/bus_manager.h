@@ -107,11 +107,12 @@ class Bus {
     , _reversed(reversed)
     , _valid(false)
     , _needsRefresh(refresh)
+    , _colorCalCfg(colorCalDefaults())
     {
       _autoWhiteMode = Bus::hasWhite(type) ? aw : RGBW_MODE_MANUAL_ONLY;
     };
 
-    virtual ~Bus() {} //throw the bus under the bus
+    virtual ~Bus() { delete _cal; } //throw the bus under the bus
 
     virtual void     begin()                                    {};
     virtual void     show()                                     = 0;
@@ -190,6 +191,16 @@ class Bus {
     }
     static CctPixel calculateCCT(uint32_t c, int16_t cctValue);
 
+    inline bool                  hasColorCal() const          { return _cal != nullptr; }
+    inline bool                  isColorCalEnabled() const    { return _colorCalEn; }
+    inline const ColorCalConfig& getColorCalConfig() const    { return _colorCalCfg; }
+    void                         setColorCal(bool en, const ColorCalConfig& cfg);
+    void                         updateColorCal();
+    static void                  setGlobalColorCal(bool en, const ColorCalConfig& cfg, bool updateBusses = true);
+    static inline bool           isGlobalColorCalEnabled()    { return _gColorCalEn; }
+    static inline const ColorCalConfig& getGlobalColorCalConfig() { return _gColorCalCfg; }
+    static inline void           setColorCalBypass(bool bypass) { _colorCalBypass = bypass; }
+
   protected:
     uint8_t  _type;
     uint16_t _bri16;         // Q8.8 bus brightness
@@ -205,7 +216,13 @@ class Bus {
       bool _hasWhite;//     : 1;
       bool _hasCCT;//       : 1;
     //} __attribute__ ((packed));
+    bool           _colorCalEn = false;
+    ColorCalConfig _colorCalCfg;
+    ColorCalState* _cal = nullptr;
     static uint8_t _gAWM;
+    static bool    _gColorCalEn;
+    static bool    _colorCalBypass;
+    static ColorCalConfig _gColorCalCfg;
     // _cct has the following meanings (see calculateCCT() & BusManager::setSegmentCCT()):
     //    -1 means to extract approximate CCT value in K from RGB (in calculateCCT())
     //    [0,255] is the exact CCT value where 0 means warm and 255 cold
@@ -256,6 +273,7 @@ class BusDigital : public Bus {
     const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
 
   private:
+    [[gnu::noinline]] uint32_t applyColorCal8(uint32_t c, CctPixel &cct);
     uint8_t  _skip;
     uint8_t  _colorOrder;   // saved color-order byte. Encoder indices are built from it once, at creation.
     uint8_t  _protocolType; // used wire protocol: timing is shared in parallel buses, color channels can differ
@@ -298,6 +316,7 @@ class BusPwm : public Bus {
     uint16_t _frequency;
 
     void deallocatePins();
+    bool applyColorCalPwm(uint32_t c, int16_t PWMcct, float pwmBri, unsigned* duty);
 };
 
 
@@ -488,5 +507,6 @@ namespace BusManager {
     return len;
   }
   ColorOrderMap& getColorOrderMap();
+  void           updateColorCal();
 };
 #endif

@@ -1,0 +1,31 @@
+/* LED color calibration profiles, loaded and parsed by the settings UI.
+   Note: comments are stripped from this file when minifying it in cdata.js.
+   Additional user-defined profiles can be saved from the LED Settings UI or uploaded as /colorcal.json on the filesystem.
+
+Example for /colorcal.json:
+[
+  { "n": "Warm Living Room", "gr": 65, "gg": 80, "gb": 45, "tr": 100, "tg": 90, "tb": 70, "vv": 40, "kw": 2700, "kc": 6500, "tw": 90, "tc": 85 }
+]
+
+ Parameters:
+ "n"  = display name
+ "gr", "gg", "gb" = R/G/B gamut color correction (0 = native LED gamut, 100 = sRGB)
+ "tr", "tg", "tb" = R/G/B channel trim in % (0..100)
+ "vv" = vividness peak-brightness restore in % (0 = true sRGB, 100 = full peak restore)
+ Optional white-LED parameters (omitted in built-in profiles so they never overwrite per-bus hardware settings; saved in /colorcal.json when white fields are active):
+ "kw", "kc" = warm / cool white color temperature in Kelvin (2200..8000; single-white RGBW uses "kc")
+ "tw", "tc" = warm / cool white channel trim in % (0..100; single-white RGBW uses "tc")
+*/
+
+[
+	// Vivid (default): bright, punchy colors with moderate gamut correction and strong peak-brightness restore
+	{ "n": "Vivid",   "gr":  30, "gg":  60, "gb":  10, "tr": 100, "tg": 100, "tb": 100, "vv":  60 },
+	// Natural: closer to sRGB accuracy while retaining moderate vividness so colors stay lively
+	{ "n": "Natural", "gr":  70, "gg":  85, "gb":  50, "tr": 100, "tg": 100, "tb": 100, "vv":  35 },
+	// Cozy: warmer white point via reduced green/blue trim for relaxing ambient lighting
+	{ "n": "Cozy",    "gr":  60, "gg":  80, "gb":  40, "tr": 100, "tg":  85, "tb":  60, "vv":  30 },
+	// Cinema: full sRGB gamut mapping with no vividness boost for maximum color accuracy
+	{ "n": "Cinema",  "gr": 100, "gg": 100, "gb": 100, "tr": 100, "tg": 100, "tb": 100, "vv":   0 },
+	// Vibrant: near-native LED gamut with full vividness boost for maximum saturation and output
+	{ "n": "Vibrant", "gr":   0, "gg":  20, "gb":   0, "tr": 100, "tg": 100, "tb": 100, "vv": 100 }
+]

@@ -4,7 +4,7 @@
 	<meta charset="utf-8">
 	<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 	<title>LED Settings</title>
-	<style> html { visibility: hidden; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
+	<style> html { visibility: hidden; } .cc1 .cc2 { display: none; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
 	<script>
 		var maxD=1,maxPARHW=0,maxRMT=0,maxBB=0,maxA=1,chipID=0,maxM=4000,maxPB=2048,maxL=1664,maxCO=5,maxBT=4,dmaDef=2048,maxCustomCh=0,hasHub75=0; // limits and constants (updated in bLimits())
 		var hasPSRAM=false; // set from /json/info on page load
@@ -79,12 +79,13 @@
 				if (d.Sf["CBrst"+n]) d.Sf["CBrst"+n].value = type.trst || 300;
 			}
 		}
-		// check if custom bus has white channel  TODO: should remove hasW() or better make this into hasW()
-		function busHasWhite(n, t) {
-			if (!isCst(n)) return hasW(t);
+		// number of white channels on bus (0=none, 1=W, 2=CW+WW)
+		function busWhiteCh(n, t) {
+			if (!isCst(n)) return hasCCT(t) && !(isPWM(t) && d.Sf.IC?.checked) ? 2 : hasW(t) ? 1 : 0;
+			let mask = 0;
 			const count = Math.min(Number(d.Sf["CBch"+n]?.value) || 0, maxCustomCh);
-			for (let i=0; i<count; i++) if (Number(d.Sf["CBc"+chrID(i)+n]?.value) >= 4) return true;
-			return false;
+			for (let i=0; i<count; i++) { const v = Number(d.Sf["CBc"+chrID(i)+n]?.value); if (v >= 4) mask |= 1 << (v - 4); }
+			return (mask & 6) === 6 ? 2 : mask ? 1 : 0;
 		}
 		// iterate every configured LED bus: fn(n, t, sel, idx)
 		function forEachBus(fn) {
@@ -103,8 +104,87 @@
 			document.head.appendChild(l);
 		})();
 
+		const ccKeys = ["gr","gg","gb","tr","tg","tb","vv"];
+		const ccWKeys = ["kc","kw","tc","tw"];
+		const ccLast = {};
+		function ccVisW(s) {
+			const w = gId("cc_wh"+s);
+			return !w || w.style.display === "none" ? [] : w.classList.contains("cc1") ? ["kc","tc"] : ccWKeys;
+		}
+		function ccPop(s) {
+			const sel = gId("cc_p"+s);
+			if (!sel || !d.ccProf) return;
+			sel.innerHTML = "";
+			const add = (v, t, hid) => { const o = cE("option"); o.value = v; o.textContent = t; if (hid) o.hidden = true; sel.appendChild(o); };
+			d.ccProf.forEach((p, i) => add(i, p.n));
+			add(-1, "Custom", 1);
+		}
+		function ccApply(s, v) {
+			const p = d.ccProf?.[v];
+			if (!p) return;
+			ccLast[s] = Number(v) >= d.ccBaseN ? Number(v) : -1;
+			ccKeys.concat(ccWKeys).forEach(k => { if (p[k] !== undefined && d.Sf["CC"+k+s]) d.Sf["CC"+k+s].value = p[k]; });
+			ccSync(s);
+		}
+		function ccSync(s) {
+			const sel = gId("cc_p"+s);
+			if (!sel || !d.ccProf) return;
+			if (!sel.options.length) ccPop(s);
+			const visW = ccVisW(s);
+			const match = (p, k) => { const v = d.Sf["CC"+k+s]?.value; return v !== "" && Number(v) === Number(p[k]); };
+			const idx = d.ccProf.findLastIndex(p => ccKeys.every(k => match(p, k)) && visW.every(k => p[k] === undefined || match(p, k)));
+			sel.value = idx;
+			if (idx >= 0) ccLast[s] = idx >= d.ccBaseN ? idx : -1;
+			const sav = gId("cc_s"+s), del = gId("cc_d"+s);
+			if (sav) sav.style.display = idx < 0 ? "inline" : "none";
+			if (del) del.style.display = idx >= d.ccBaseN ? "inline" : "none";
+		}
+		async function ccEdit(s, del) {
+			const prev = d.ccProf.slice();
+			if (del) {
+				const i = Number(gId("cc_p"+s)?.value);
+				if (i < d.ccBaseN || !confirm(`Delete "${d.ccProf[i].n}"?`)) return;
+				d.ccProf.splice(i, 1);
+			} else {
+				const e = {};
+				for (const k of ccKeys.concat(ccVisW(s))) { const v = d.Sf["CC"+k+s]?.value; if (v === "" || !Number.isFinite(Number(v))) return; e[k] = Number(v); }
+				const def = ccLast[s] >= d.ccBaseN && d.ccProf[ccLast[s]] ? d.ccProf[ccLast[s]].n : "";
+				let n = prompt("Profile name:", def);
+				if (!n || !(n = n.trim())) return;
+				const ei = d.ccProf.findIndex(p => p.n.toLowerCase() === n.toLowerCase());
+				if (ei >= 0 && ei < d.ccBaseN) { alert("Cannot overwrite built-in profile"); return; }
+				e.n = n;
+				if (ei >= 0) d.ccProf[ei] = e; else d.ccProf.push(e);
+			}
+			try {
+				const fd = new FormData();
+				fd.append("data", new Blob([JSON.stringify(d.ccProf.slice(d.ccBaseN))], {type: "application/json"}), "/colorcal.json");
+				if (!(await fetch(getURL("/upload"), {method: "POST", body: fd})).ok) throw 0;
+				ccPop(""); ccSync(""); forEachBus(n => { ccPop(n); ccSync(n); });
+			} catch { d.ccProf = prev; alert("Failed to save custom profiles"); }
+		}
+		function ccFields(s) {
+			const ev = ` oninput="ccSync('${s}')" onchange="ccSync('${s}')"`;
+			return `<div id="cc_w${s}" style="display:none;margin-top:4px">` +
+				`Color profile: <select id="cc_p${s}" onchange="ccApply('${s}',this.value)"></select>` +
+				` <button type="button" class="sml" id="cc_s${s}" style="display:none" onclick="ccEdit('${s}')">Save</button>` +
+				`<button type="button" class="sml" id="cc_d${s}" title="Delete custom profile" style="display:none" onclick="ccEdit('${s}',1)">&times;</button><br>` +
+				`Color Correction R/G/B (%): <input type="number" class="s" name="CCgr${s}" min="0" max="100" value="30"${ev}> <input type="number" class="s" name="CCgg${s}" min="0" max="100" value="60"${ev}> <input type="number" class="s" name="CCgb${s}" min="0" max="100" value="10"${ev}><br>` +
+				`Vividness (%): <input type="number" class="s" name="CCvv${s}" min="0" max="100" value="60"${ev}><br>` +
+				`Trim R/G/B (%): <input type="number" class="s" name="CCtr${s}" min="0" max="100" value="100"${ev}> <input type="number" class="s" name="CCtg${s}" min="0" max="100" value="100"${ev}> <input type="number" class="s" name="CCtb${s}" min="0" max="100" value="100"${ev}>` +
+				`<div id="cc_wh${s}">` +
+				`White K<span class="cc2"> (Warm/Cool)</span>: <span class="cc2"><input type="number" class="l" name="CCkw${s}" min="2200" max="8000" value="3000"${ev}> / </span><input type="number" class="l" name="CCkc${s}" min="2200" max="8000" value="6000"${ev}><br>` +
+				`Trim <span class="cc2">WW/C</span>W (%): <span class="cc2"><input type="number" class="s" name="CCtw${s}" min="0" max="100" value="90"${ev}> </span><input type="number" class="s" name="CCtc${s}" min="0" max="100" value="90"${ev}>` +
+				`</div></div>`;
+		}
+		function setCcW(s, n) {
+			let el = gId("cc_wh"+s);
+			if (el) { el.style.display = n ? "block" : "none"; el.classList.toggle("cc1", n === 1); }
+		}
+
 		function S() {
 			getLoc();
+			gId("cc_g").innerHTML = ccFields("");
 			if(localStorage.getItem('ASc')==='true') d.Sf.AS.checked=true;
 			fetch(getURL('/json/info'))
 				.then(r => r.ok ? r.json() : {})
@@ -112,10 +192,20 @@
 				.catch(() => {});
 			Promise.all([
 				fetch(getURL('/ledtypes.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
-				fetch(getURL('/customledtypes.json')).then(r => r.ok ? r.json() : null).catch(() => null)
-			]).catch(() => { setTimeout(S, 1000); return null; }).then(res => { // retry if ledtypes.json failed to load (like common.js in loadFiles())
+				fetch(getURL('/customledtypes.json')).then(r => r.ok ? r.json() : null).catch(() => null),
+				fetch(getURL('/colorprofiles.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+				fetch(getURL('/colorcal.json')).then(r => r.ok ? r.json() : null).catch(() => null)
+			]).catch(() => { setTimeout(S, 1000); return null; }).then(res => { // retry if base json failed to load (like common.js in loadFiles())
 				if (!res) return;
-				const [baseTypes, customTypes] = res;
+				const [baseTypes, customTypes, baseProfiles, customProfiles] = res;
+				const ccOk = p => p && typeof p.n === "string" && p.n.trim() && ccKeys.every(k => Number.isFinite(Number(p[k]))) && ccWKeys.every(k => p[k] === undefined || Number.isFinite(Number(p[k])));
+				d.ccProf = Array.isArray(baseProfiles) ? baseProfiles.filter(ccOk) : [];
+				d.ccBaseN = d.ccProf.length;
+				if (customProfiles) {
+					if (Array.isArray(customProfiles) && customProfiles.every(ccOk)) d.ccProf.push(...customProfiles);
+					else alert("Invalid colorcal.json");
+				}
+				ccPop("");
 				d.ledTypes = baseTypes;
 				let nextId = 1000; // ids >= 1000 are assigned to non-legacy LED types, submitted as TYPE_CUSTOM (39)
 				d.ledTypes.forEach(tp => { if (tp.i == null) tp.i = nextId++; }); // assign ids to non-legacy types
@@ -244,6 +334,13 @@
 				if (!isBCok(n, usage)) invalidBus = true;
 			});
 			if (invalidBus) { alert("Invalid Bus-config"); e.stopPropagation(); return false; }
+			for (let el of d.Sf.querySelectorAll('[id^="cc_wh"]:not(.cc1)')) {
+				if (el.offsetParent === null) continue;
+				if (parseInt(el.querySelector('[name^="CCkc"]').value) <= parseInt(el.querySelector('[name^="CCkw"]').value)) {
+					alert("Color Correction: Cool white K must be higher than Warm white K.");
+					e.stopPropagation(); return false;
+				}
+			}
 			// validate HUB75 panel config
 			forEachBus((n, t, s, i)=>{
 				if (isHub75(t)) {
@@ -397,10 +494,10 @@
 
 		function UI(change=false)
 		{
-			let gRGBW = false, memu = 0;
+			let gRGBW = false, gCCW = 0, memu = 0;
 			let busMA = 0;
 			let sLC = 0, sPC = 0, sDI = 0, maxLC = 0;
-			const abl = d.Sf.ABL.checked;
+			const abl = d.Sf.ABL.checked, gAW = d.Sf.AW.value != 255, gCC = d.Sf.CC.checked;
 			let setPinConfig = (n,t) => {
 				let p0d = "GPIO:";
 				let p1d = "";
@@ -470,7 +567,8 @@
 					d.Sf["MA"+n].min = (!isDig(t)) ? 0 : 250;               // set minimum value for PSU mA
 				}
 				gId("rf"+n).onclick = mustR(t) ? (()=>{return false}) : (()=>{});           // prevent change change of "Refresh" checkmark when mandatory
-				gRGBW |= busHasWhite(n,t);                                                  // RGBW checkbox
+				let wCh = busWhiteCh(n,t);
+				gRGBW |= !!wCh;                                                             // RGBW checkbox
 				gId("co"+n).style.display = (isVir(t) || isAna(t) || isHub75(t) || isCst(n)) ? "none":"inline";       // hide color order for PWM / customized bus
 				gId("dig"+n+"w").style.display = (isDig(t) && hasW(t) && !isCst(n)) ? "inline":"none";   // show swap channels dropdown (not for customized bus)
 				gId("dig"+n+"w").querySelector("[data-opt=CCT]").disabled = !hasCCT(t);     // disable WW/CW swapping
@@ -484,6 +582,7 @@
 					d.Sf["CBen"+n].disabled = (t == 39);
 				}
 				gId("custbus"+n).style.display = isCst(n) ? "inline":"none";
+				gId("CBinv"+n).style.display = is8266BB(n) ? "none" : "inline"; // inverted output is not supported on ESP8266 bit bang outputs
 				gId("CBpre"+n).style.display = (gT(t).pre === "dyn") ? "none" : "inline";
 				gId("CBsuf"+n).style.display = (gT(t).suf === "dyn") ? "none" : "inline";
 				const cst = isCst(n);
@@ -500,13 +599,26 @@
 				gId("dig"+n+"r").style.display = (isVir(t)) ? "none":"inline";              // hide reversed for virtual
 				gId("dig"+n+"s").style.display = (isVir(t) || isAna(t) || isHub75(t)) ? "none":"inline";  // hide skip 1st for virtual & analog
 				gId("dig"+n+"f").style.display = (isDig(t) || (isPWM(t) && maxL>2048)) ? "inline":"none"; // hide refresh (PWM hijacks reffresh for dithering on ESP32)
-				gId("dig"+n+"a").style.display = busHasWhite(n,t) ? "inline":"none";        // auto calculate white
+				gId("dig"+n+"a").style.display = (wCh && !gAW) ? "inline":"none";           // auto calculate white
 				gId("dig"+n+"l").style.display = (isD2P(t) || isPWM(t)) ? "inline":"none";  // bus clock speed / PWM speed (relative) (not On/Off)
 				gId("rev"+n).innerHTML = isAna(t) ? "Inverted output":"Reversed";           // change reverse text for analog else (rotated 180°)
 				//gId("psd"+n).innerHTML = isAna(t) ? "Index:":"Start:";                      // change analog start description
 				gId("net"+n+"h").style.display = isNet(t) && !is8266() ? "block" : "none";  // show host field for network types except on ESP8266
 				if (!isNet(t) || is8266()) d.Sf["HS"+n].value = "";                         // cleart host field if not network type or ESP8266
+				let ccRgb = hasRGB(t) && (isDig(t) || isPWM(t));
+				let ccW = ccRgb && (gAW ? d.Sf.AW.value : d.Sf["AW"+n].value) == 2 ? wCh : 0; // Accurate auto-white mode only
+				if (ccW > gCCW) gCCW = ccW;
+				if (gId("cctoggle"+n)) {
+					let ccCap = ccRgb && !gCC;
+					gId("cctoggle"+n).style.display = ccCap ? "inline" : "none";
+					gId("cc_w"+n).style.display = (ccCap && d.Sf["CC"+n].checked) ? "block" : "none";
+					setCcW(n, ccW);
+					ccSync(n);
+				}
 			});
+			gId("cc_w").style.display = gCC ? "block" : "none";
+			setCcW("", gCCW);
+			ccSync("");
 			// display global white channel overrides
 			gId("wc").style.display = (gRGBW) ? 'inline':'none';
 			if (!gRGBW) {
@@ -756,7 +868,8 @@ LED Timing: <select name="SF${s}">
 <div id="dig${s}r" style="display:inline"><br><span id="rev${s}">Reversed</span>: <input type="checkbox" name="CV${s}"></div>
 <div id="dig${s}s" style="display:inline"><br>Skip first LEDs: <input type="number" name="SL${s}" min="0" max="255" value="0" oninput="UI()"></div>
 <div id="dig${s}f" style="display:inline"><br><span id="off${s}">Off Refresh</span>: <input id="rf${s}" type="checkbox" name="RF${s}"></div>
-<div id="dig${s}a" style="display:inline"><br>Auto-calculate W channel from RGB:<br><select name="AW${s}"><option value=0>None</option><option value=1>Brighter</option><option value=2>Accurate</option><option value=3>Dual</option><option value=4>Max</option></select>&nbsp;</div>
+<div id="dig${s}a" style="display:inline"><br>Auto-calculate W channel from RGB:<br><select name="AW${s}" onchange="UI()"><option value=0>None</option><option value=1>Brighter</option><option value=2>Accurate</option><option value=3>Dual</option><option value=4>Max</option></select>&nbsp;</div>
+<div id="cctoggle${s}" style="display:none"><br>Color Correction: <input type="checkbox" name="CC${s}" onchange="UI()">${ccFields(s)}</div>
 <div id="custtoggle${s}" style="display:none"><br>Customize bus: <input type="checkbox" name="CBen${s}" onchange="if(this.checked) presetCustomDefaults('${s}', parseInt(d.Sf['LT${s}'].value)); UI();"></div>
 <div id="custbus${s}" style="display:none">
 <br>Custom Bus: channels: <select name="CBch${s}" onchange="UI()">${cbChOpts}</select>
@@ -968,6 +1081,10 @@ Swap: <select id="xw${s}" name="XW${s}">
 				try { c = JSON.parse(e.target.result); }
 				catch (err) { alert("Invalid configuration JSON: " + err.message); return; }
 				if (c.hw) {
+					const loadCC = (cc, s) => {
+						d.Sf["CC"+s].checked = !!(cc && cc.en);
+						if (cc) ["kc","kw","gr","gg","gb","tr","tg","tb","tc","tw","vv"].forEach(k => { if (cc[k] !== undefined) d.Sf["CC"+k+s].value = cc[k]; });
+					};
 					if (c.hw.led && Array.isArray(c.hw.led.ins)) {
 						if (c.hw.led.ins.length > 36) { alert("Configuration has more than 36 LED outputs."); return; }
 						// remove all existing outputs
@@ -1005,6 +1122,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 									d.getElementsByName("CBi"+id+n)[0].checked = ((v.cinv || 0) >>> j) & 1;
 								}
 							}
+							if (v.cc) loadCC(v.cc, n);
 						});
 						d.getElementsByName("MA")[0].value    = l.maxpwr;
 						d.getElementsByName("ABL")[0].checked = l.maxpwr > 0;
@@ -1039,6 +1157,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 					let li = c.light;
 					if (li) {
 						d.getElementsByName("MS")[0].checked = li.aseg;
+						loadCC(li.cc, "");
 					}
 					UI();
 				}
@@ -1361,10 +1480,12 @@ Swap: <select id="xw${s}" name="XW${s}">
 		Use Gamma correction for color: <input type="checkbox" name="GC"> (strongly recommended)<br>
 		Use Gamma correction for brightness: <input type="checkbox" name="GB"> (not recommended)<br>
 		Use Gamma value: <input name="GV" type="number" class="m" placeholder="2.2" min="0.1" max="3" step="0.1" required><br><br>
+		Global Color Correction: <input type="checkbox" name="CC" onchange="UI()"><br>
+		<div id="cc_g"></div><br>
 		White Balance correction: <input type="checkbox" name="CCT"><br>
 		<div id="wc">
 			Global override for Auto-calculate white:
-			<select name="AW">
+			<select name="AW" onchange="UI()">
 				<option value=255>Disabled</option>
 				<option value=0>None</option>
 				<option value=1>Brighter</option>
@@ -1374,7 +1495,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 			</select>
 			<br>
 			Calculate CCT from RGB: <input type="checkbox" name="CR"><br>
-			CCT IC used (Athom 15W): <input type="checkbox" name="IC"><br>
+			CCT IC used (Athom 15W): <input type="checkbox" name="IC" onchange="UI()"><br>
 			CCT blending (±100%): <input type="number" class="s" min="-100" max="100" name="CB" onchange="UI()" required> %<br>
 			<small>Positive: additive blend, Negative: exclusive blend<br></small>
 			<i class="warn"><b>⚠</b> Set to 0 when using 2-wire (reverse polarity) CCT strips</i><br><br>
