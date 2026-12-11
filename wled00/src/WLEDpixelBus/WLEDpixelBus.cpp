@@ -13,7 +13,7 @@ Features:
 - RMT, I2S parallel, LCD parallel, SPI parallel, BitBang parallel, PARLIO parallel
 - 2-Pin LED support (hardware SPI and BitBang)
 - RGBW uint32_t pixel buffer format (WLED native)
-- Support for up to 6 color channels, 8bit or 16bit
+- Support for up to MAX_CUSTOM_CHANNELS color channels, 8bit or 16bit
 - Supports output inversion (ESP32 only) and individual color channel inversion
 - Supports hardware LED brightness for improved color resolution if available
 
@@ -86,20 +86,26 @@ LedTiming getLedTiming(uint8_t wledType) {
 //--------------
 
 // custom encoder from channel map, if a standard permutation is detected and no inversion it uses fast path
-ColorEncoder::ColorEncoder(const uint8_t channelMap[MAX_CUSTOM_CHANNELS], uint8_t numChannels, uint8_t invertMask, bool is16bit)
+ColorEncoder::ColorEncoder(const uint8_t* channelMap, uint8_t numChannels, uint32_t invertMask, bool is16bit)
+  : _pixelFormat(0)
+  , _bytesPerPixel(0)
+  , _idxR(0), _idxG(1), _idxB(2), _idxW(3), _idxCW(4)
+  , _invertMask(0)
+  , _channelMap{}
 {
   if (numChannels > MAX_CUSTOM_CHANNELS) numChannels = MAX_CUSTOM_CHANNELS;
-  memcpy(_channelMap, channelMap, MAX_CUSTOM_CHANNELS);
-  _invertMask = invertMask;
+  const uint8_t logicalChannels = numChannels;
+  const uint32_t validInvertMask = (logicalChannels >= 32) ? 0xFFFFFFFFu : (1u << logicalChannels) - 1u;
+  _invertMask = invertMask & validInvertMask;
 
   // Try to detect a standard permutation usable with direct index lookups
   // Requirements: each color source appears at most once, channel count {3,4,5}
-  bool isPermutation = (numChannels >= 3) && (numChannels <= 5);
+  bool isPermutation = (logicalChannels >= 3) && (logicalChannels <= 5) && (channelMap != nullptr);
   uint8_t rIdx = 0, gIdx = 1, bIdx = 2, wIdx = 3, cwIdx = 4;
   bool hasR = false, hasG = false, hasB = false, hasW = false, hasCW = false;
 
   if (isPermutation) {
-    for (uint8_t i = 0; i < numChannels; i++) {
+    for (uint8_t i = 0; i < logicalChannels; i++) {
       switch (channelMap[i]) {
         case CH_R:    if (hasR)  isPermutation = false; else { hasR  = true; rIdx  = i; } break;
         case CH_G:    if (hasG)  isPermutation = false; else { hasG  = true; gIdx  = i; } break;
@@ -112,14 +118,14 @@ ColorEncoder::ColorEncoder(const uint8_t channelMap[MAX_CUSTOM_CHANNELS], uint8_
       if (!isPermutation) break;
     }
     // Validate that the present sources match the expected fast-path dispatch case exactly
-    if (numChannels == 3) {
+    if (logicalChannels == 3) {
       // encodeRGB: exactly R+G+B, no W/CW
       if (!hasR || !hasG || !hasB || hasW || hasCW) isPermutation = false;
-    } else if (numChannels == 4) {
+    } else if (logicalChannels == 4) {
       // encodeRGBW: R+G+B+W where W must be CH_W (not CH_WW — encodeRGBW uses W(c))
       if (!hasR || !hasG || !hasB || !hasW || hasCW) isPermutation = false;
       else if (channelMap[wIdx] != CH_W) isPermutation = false;
-    } else if (numChannels == 5) {
+    } else if (logicalChannels == 5) {
       // encodeCCT: R+G+B+WW+CW; _idxW stores the WW position, _idxCW the CW position
       if (!hasR || !hasG || !hasB || !hasW || !hasCW) isPermutation = false;
       else if (channelMap[wIdx] != CH_WW) isPermutation = false;
@@ -128,35 +134,27 @@ ColorEncoder::ColorEncoder(const uint8_t channelMap[MAX_CUSTOM_CHANNELS], uint8_
     }
   }
 
-  uint8_t flags = 0;
-  if (is16bit) {
-    flags |= NCHF_16BIT;
-    numChannels *= 2; // 2 wire bytes per logical channel in 16-bit mode
-  }
-  if (invertMask != 0) {
-    flags |= NCHF_INVERT; // forces default case switch in encodeGeneric()/decodeGeneric()
-  }
+  uint8_t flags = is16bit ? NCHF_16BIT : 0;
+  if (_invertMask != 0) flags |= NCHF_INVERT; // forces default case switch in encodeGeneric()/decodeGeneric()
+  _bytesPerPixel = is16bit ? (uint8_t)(logicalChannels * 2) : logicalChannels;
   if (isPermutation) {
     // Standard permutation: populate fast-path indices, skip NCHF_CUSTOM
     _idxR = rIdx; _idxG = gIdx; _idxB = bIdx; _idxW = wIdx; _idxCW = cwIdx;
-    _pixelFormat = numChannels | flags;
+    _pixelFormat = _bytesPerPixel | flags;
   } else {
-    // True custom map: use generic encodeGeneric() loop
-    _idxR = _idxG = _idxB = _idxW = _idxCW = 0;
-    flags |= NCHF_CUSTOM;
-    _pixelFormat = numChannels | flags;
+    // True custom/inverted map: use generic encodeGeneric() loop with dynamic channel map
+    _pixelFormat = flags | NCHF_CUSTOM;
+    if (logicalChannels > 0 && channelMap != nullptr) memcpy(_channelMap, channelMap, logicalChannels);
   }
 }
 
 // Generic encoder for non-fast-path cases: NCHF_CUSTOM maps, and inverted channels (hasInvertedChannels()) in any bit mode
 void ColorEncoder::encodeGeneric(uint32_t c, const CctPixel& cct, uint8_t* out, uint16_t bri) const {
-  const uint8_t flags     = _pixelFormat & 0xF0;
-  const uint8_t wireBytes = _pixelFormat & 0x0F; // total bytes per pixel (numChannels * 2 for 16-bit, numChannels otherwise)
-  const bool is16bit = (flags & NCHF_16BIT) != 0; // cache for speed
+  const uint8_t numLogi = getLogicalChannels();
+  const bool is16bit = is16Bit(); // cache for speed
 
-  if (flags & NCHF_CUSTOM) {
-    // Custom channel map: each wire byte is assigned a color source from _channelMap (up to 6 channels supported)
-    const uint8_t numLogi = is16bit ? wireBytes / 2 : wireBytes;
+  if (isCustom()) {
+    // Custom channel map: each wire byte is assigned a color source from _channelMap (up to MAX_CUSTOM_CHANNELS supported)
     for (uint8_t i = 0; i < numLogi; i++) {
       uint8_t val;
       switch (_channelMap[i]) {
@@ -183,13 +181,13 @@ void ColorEncoder::encodeGeneric(uint32_t c, const CctPixel& cct, uint8_t* out, 
 
   // wire bytes: 6/8/10 for 16-bit, 3/4/5 for 8-bit (standard encoding supports up to 5 channels)
   if (is16bit) {
-    switch (wireBytes) {
+    switch (_bytesPerPixel) {
       case WB_RGB16:  encodeRGB16(c, out, bri);       break;
       case WB_RGBW16: encodeRGBW16(c, out, bri);      break;
       default:        encodeCCT16(c, cct, out, bri);  break; // WB_CCT16
     }
   } else {
-    switch (wireBytes) {
+    switch (_bytesPerPixel) {
       case WB_RGB:  encodeRGB(c, out);        break;
       case WB_RGBW: encodeRGBW(c, out);       break;
       default:      encodeCCT(c, cct, out);  break; // WB_CCT
@@ -199,27 +197,25 @@ void ColorEncoder::encodeGeneric(uint32_t c, const CctPixel& cct, uint8_t* out, 
   if (!hasInvertedChannels()) return;
   // Handle color inversion (per color channel)
   if (is16bit) {
-    for (uint8_t i = 0; i < wireBytes / 2; i++) {
+    for (uint8_t i = 0; i < numLogi; i++) {
       if (_invertMask & (1u << i)) {
         out[i*2] ^= 0xFF;
         out[i*2+1] ^= 0xFF;
       }
     }
   } else {
-    for (uint8_t i = 0; i < wireBytes; i++) {
+    for (uint8_t i = 0; i < _bytesPerPixel; i++) {
       if (_invertMask & (1u << i)) out[i] ^= 0xFF;
     }
   }
 }
 
 uint32_t ColorEncoder::decodeGeneric(const uint8_t* in) const {
-  const uint8_t flags     = _pixelFormat & 0xF0;
-  const uint8_t wireBytes = _pixelFormat & 0x0F; // total bytes per pixel (numChannels * 2 for 16-bit, numChannels otherwise)
-  const bool is16bit = (flags & NCHF_16BIT) != 0; // cache for speed
+  const uint8_t numLogi = getLogicalChannels();
+  const bool is16bit = is16Bit(); // cache for speed
 
-  if (flags & NCHF_CUSTOM) {
+  if (isCustom()) {
     // Custom channel map decode: reconstruct RGBW from wire bytes
-    const uint8_t numLogi = is16bit ? wireBytes / 2 : wireBytes;
     uint8_t r = 0, g = 0, b_ = 0, w = 0;
     for (uint8_t i = 0; i < numLogi; i++) {
       uint8_t val = is16bit ? in[i*2] : in[i]; // take high byte for 16-bit
@@ -238,16 +234,16 @@ uint32_t ColorEncoder::decodeGeneric(const uint8_t* in) const {
   uint8_t r, g, b, w = 0;
   if (is16bit) {
     r = readU16Hi(in, _idxR); g = readU16Hi(in, _idxG); b = readU16Hi(in, _idxB);
-    if (wireBytes >= WB_RGBW16) w = readU16Hi(in, _idxW); // WB_RGBW16=RGBW16, WB_CCT16=CCT16
+    if (_bytesPerPixel >= WB_RGBW16) w = readU16Hi(in, _idxW); // WB_RGBW16=RGBW16, WB_CCT16=CCT16
   } else {
     r = in[_idxR]; g = in[_idxG]; b = in[_idxB];
-    if (wireBytes >= WB_RGBW) w = in[_idxW]; // WB_RGBW=RGBW, WB_CCT=CCT
+    if (_bytesPerPixel >= WB_RGBW) w = in[_idxW]; // WB_RGBW=RGBW, WB_CCT=CCT
   }
   if (hasInvertedChannels()) {
     if (_invertMask & (1u << _idxR)) r ^= 0xFF;
     if (_invertMask & (1u << _idxG)) g ^= 0xFF;
     if (_invertMask & (1u << _idxB)) b ^= 0xFF;
-    const bool hasW = (is16bit) ? (wireBytes >= WB_RGBW16) : (wireBytes >= WB_RGBW);
+    const bool hasW = (is16bit) ? (_bytesPerPixel >= WB_RGBW16) : (_bytesPerPixel >= WB_RGBW);
     if (hasW && (_invertMask & (1u << _idxW))) w ^= 0xFF;
   }
   return RGBW32(r, g, b, w);

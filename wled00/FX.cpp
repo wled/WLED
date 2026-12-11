@@ -856,8 +856,9 @@ void mode_android(void) {
   uint32_t* counter = reinterpret_cast<uint32_t*>(SEGENV.data);
   unsigned size = SEGENV.aux1 >> 1; // upper 15 bit
   unsigned shrinking = SEGENV.aux1 & 0x01; // lowest bit
-  if(strip.now >= SEGENV.step) {
-    SEGENV.step = strip.now + 3 + ((8 * (uint32_t)(255 - SEGMENT.speed)) / SEGLEN);
+  uint32_t wait = 3 + ((8 * (uint32_t)(255 - SEGMENT.speed)) / SEGLEN);
+  if (strip.now - SEGENV.step >= wait) {
+    SEGENV.step = strip.now;
     if (size > (SEGMENT.intensity * SEGLEN) / 255)
       shrinking = 1;
     else if (size < 2)
@@ -1079,13 +1080,16 @@ static const char _data_FX_MODE_TRAFFIC_LIGHT[] PROGMEM = "Traffic Light@!,US st
 /*
  * Sec flashes running on prim.
  */
-#define FLASH_COUNT 4
+static constexpr uint32_t FLASH_COUNT = 4;
+static constexpr uint32_t MAX_CHASE_FLASH_DELAY = 10 + (30 * 255 / 2); // maximum speed-based interval at SEGLEN == 2
+
 void mode_chase_flash(void) {
   if (SEGLEN <= 1) FX_FALLBACK_STATIC;
   unsigned now = strip.now; // save time for delay calculation
   bool advance = true;
+  uint32_t stepDelta = now - SEGENV.step; // this wraps until now >= SEGENV.step, ensuring correct timing even with overflow / timebase reset
   unsigned flash_step = SEGENV.aux1 % ((FLASH_COUNT * 2) + 1);
-  if (now < SEGENV.step)
+  if (stepDelta > UINT32_MAX - MAX_CHASE_FLASH_DELAY)
     advance = false; // limit update rate but render every frame for smooth transitions
   else
     SEGENV.aux1++;
@@ -1122,7 +1126,8 @@ void mode_chase_flash_random(void) {
   if (SEGLEN <= 1) FX_FALLBACK_STATIC;
   unsigned now = strip.now; // save time for delay calculation
   bool advance = true;
-  if (now < SEGENV.step) {
+  uint32_t stepDelta = now - SEGENV.step; // this wraps until now >= SEGENV.step, ensuring correct timing even with overflow / timebase reset
+  if (stepDelta > UINT32_MAX - MAX_CHASE_FLASH_DELAY) {
     SEGENV.call--; // revert increment to skip moving the animation forward and just render the same frame again
     advance = false;
   }
@@ -1213,8 +1218,10 @@ void mode_larson_scanner(void) {
   const unsigned pixels = SEGLEN / speed; // how many pixels to advance per frame
 
   SEGMENT.fade_out(255-SEGMENT.intensity);
+  uint32_t delay = SEGMENT.custom1 * 25; // multiply by 25ms
 
-  if (SEGENV.step > strip.now) return;  // we have a pause
+  const uint32_t remaining = SEGENV.step - strip.now; // wrap-safe
+  if (remaining < delay) return;  // we have a pause
 
   unsigned index = SEGENV.aux1 + pixels;
   // are we slow enough to use frames per pixel?
@@ -1230,7 +1237,7 @@ void mode_larson_scanner(void) {
     SEGENV.aux0 = !SEGENV.aux0; // change direction
     SEGENV.aux1 = 0;            // reset position
     // set delay
-    if (SEGENV.aux0 || SEGMENT.check2) SEGENV.step = strip.now + SEGMENT.custom1 * 25; // multiply by 25ms
+    if (SEGENV.aux0 || SEGMENT.check2) SEGENV.step = strip.now + delay;
     else SEGENV.step = 0;
 
   } else {
@@ -2760,7 +2767,7 @@ void mode_halloween_eyes()
 
   data.state = static_cast<eyeState>(data.state % eyeState::count);
   unsigned duration = max(uint16_t{1u}, data.duration);
-  const uint32_t elapsedTime = strip.now - data.startTime;
+  const uint32_t elapsedTime = min<uint32_t>(strip.now - data.startTime, UINT16_MAX);
 
   switch (data.state) {
     case eyeState::initializeOn: {
@@ -2826,7 +2833,7 @@ void mode_halloween_eyes()
       // eyes-on but currently blinking state:
       // - wait until the blink time is over, then switch back to eyes-on
 
-      if (strip.now >= data.blinkEndTime) {
+      if ((int32_t)(strip.now - data.blinkEndTime) >= 0) {
         data.state = eyeState::on;
       }
       break;
@@ -3988,7 +3995,7 @@ void mode_tetrix(void) {
       // initialize dropping on first call or segment full
       if (SEGENV.call == 0) {
         drop->stack = 0;                  // reset brick stack size
-        drop->step = strip.now + 2000;     // start by fading out strip
+        drop->step = strip.now + 2000;    // start by fading out strip note: this can bleed into drop state, but very rare and harmless
         if (SEGMENT.check1) drop->col = 0;// use only one color from palette
       }
 
@@ -4028,7 +4035,8 @@ void mode_tetrix(void) {
 
       if (drop->step > 2) {               // fade strip
         drop->brick = 0;                  // reset brick size (no more growing)
-        if (drop->step > strip.now) {
+        const uint32_t remaining = drop->step - strip.now;  // wrap-safe
+        if (remaining > 0 && remaining <= 2000) {
           // allow fading of virtual strip
           for (unsigned i = 0; i < SEGLEN; i++) SEGMENT.blendPixelColor(indexToVStrip(i, stripNr), SEGCOLOR(1), 25); // 10% blend
         } else {
@@ -6318,14 +6326,14 @@ void mode_2Dspaceships(void) {    //// Space ships by stepko (c)05.02.21 [https:
   const int cols = SEG_W;
   const int rows = SEG_H;
 
-  uint32_t tb = strip.now >> 12;  // every ~4s
-  if (tb > SEGENV.step) {
+  uint32_t tb = strip.now >> 12;  // every ~4s (2^12 is ~4096 ms)
+  if (((SEGENV.step - tb) & 0xFFFFF) > 3) {
     int dir = ++SEGENV.aux0;
     dir  += (int)hw_random8(3)-1;
     if      (dir > 7) SEGENV.aux0 = 0;
     else if (dir < 0) SEGENV.aux0 = 7;
     else              SEGENV.aux0 = dir;
-    SEGENV.step = tb + hw_random8(4);
+    SEGENV.step = (tb + hw_random8(4)) & 0xFFFFF;
   }
 
   SEGMENT.fadeToBlackBy(map(SEGMENT.speed, 0, 255, 248, 16));
@@ -6554,10 +6562,11 @@ void mode_2Dfloatingblobs(void) {
   }
 
   SEGMENT.fadeToBlackBy((SEGMENT.custom2>>3)+1);
+  bool colorTick = (SEGENV.step - strip.now) > 2000;  // true = timer expired or stale
 
   // Bounce balls around
   for (size_t i = 0; i < Amount; i++) {
-    if (SEGENV.step < strip.now) blob->color[i] += 4; // slowly change color
+    if (colorTick) blob->color[i] += 4; // slowly change color
     // change radius if needed
     if (blob->grow[i]) {
       // enlarge radius until it is >= 4
@@ -6604,7 +6613,7 @@ void mode_2Dfloatingblobs(void) {
   }
   SEGMENT.blur(SEGMENT.custom1>>2);
 
-  if (SEGENV.step < strip.now) SEGENV.step = strip.now + 2000; // change colors every 2 seconds
+  if (colorTick) SEGENV.step = strip.now + 2000; // change colors every 2 seconds
 }
 static const char _data_FX_MODE_2DBLOBS[] PROGMEM = "Blobs@!,# blobs,Blur,Trail;!;!;2;c1=8";
 #undef MAX_BLOBS
@@ -7899,7 +7908,7 @@ static const char _data_FX_MODE_2DFUNKYPLANK[] PROGMEM = "Funky Plank@Scroll spe
 /////////////////////////
 //     2D Akemi        //
 /////////////////////////
-static uint8_t akemi[] PROGMEM = {
+static const uint8_t akemi[] PROGMEM = {
   0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
   0,0,0,0,0,0,0,0,0,0,0,0,0,2,2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,
   0,0,0,0,0,0,0,0,0,0,0,2,2,3,3,3,3,3,3,2,2,0,0,0,0,0,0,0,0,0,0,0,
@@ -10291,7 +10300,8 @@ void mode_particleHourglass(void) {
   }
 
   if (SEGENV.aux1 == 0) { // countdown passed, run
-    if (strip.now >= SEGENV.step) { // drop a particle
+    const uint32_t remaining = SEGENV.step - strip.now;  // wrap-safe
+    if (remaining == 0 || remaining > 25500) {           // timer expired or stale; 25500 = max delay (speed: 255 * 100)
       // set next drop time
       if (SEGMENT.check3 && *direction) // fast reset
         SEGENV.step = strip.now + 100; // drop one particle every 100ms
@@ -11041,9 +11051,10 @@ void mode_particleSpringy(void) {
   }
   else{
     if (SEGMENT.custom3 <= 10) { // periodic pulse: 0-5 apply at start, 6-10 apply at center
-      if (strip.now > SEGMENT.step) {
-        int speed = (SEGMENT.custom3 > 5) ? (SEGMENT.custom3 - 6) : SEGMENT.custom3;
-        SEGMENT.step = strip.now + 7500 - ((SEGMENT.speed << 3) + (speed << 10));
+      int speed = (SEGMENT.custom3 > 5) ? (SEGMENT.custom3 - 6) : SEGMENT.custom3;
+      uint32_t interval = 7500 - ((SEGMENT.speed << 3) + (speed << 10));
+      if (strip.now - SEGMENT.step >= interval) {
+        SEGMENT.step = strip.now;
         int amplitude = 40 + (SEGMENT.custom1 >> 2);
         int index = (SEGMENT.custom3 > 5) ? (PartSys->usedParticles / 2) : 0; // center or start particle
         PartSys->particles[index].vx += amplitude;
@@ -11199,6 +11210,94 @@ void mode_slow_transition(void) {
   SEGMENT.cct = data->currentCCT;
 }
 static const char _data_FX_MODE_SLOW_TRANSITION[] PROGMEM = "Slow Transition@Time (min),,,,,,Sweep;!;!;1;pal=2,sx=0,ix=0";
+
+
+// Xmas Twinkle
+// by Nick Pisarro, Jr. (PR #4843) rewritten and enhanced by DedeHai
+// mimics classic bimetallic strip driven christmas twinkling lights
+typedef struct {
+  int16_t nextEvent;        // ms until next on/off flip (may dip below 0 while catching up)
+  uint8_t colorIdx;         // palette index for this light
+  uint8_t isOn   : 1;       // on or off state
+  uint8_t cycleQ : 7;       // this light's max cycle = 200 + cycleQ * 80 ms
+} TwinkleLight;
+
+// distribution of per-light max cycle (10 buckets, each sums to 100%): mostly short, some very long
+static const uint8_t PROGMEM twFast[10] = { 23,20,12,10,6,2,2,2,5,18 };
+static const uint8_t PROGMEM twSlow[10] = { 0,0,0,0,0,11,14,17,24,34 };
+
+// upper bound for a light's next on- or off-time, scaled by the duty slider (custom1):
+// below 128 shortens on-times, above 128 shortens off-times. Default 43 gives on-times up to ~maxC/3.
+static uint16_t twMaxCycle(const TwinkleLight& light) {
+  int scale = light.isOn ? min((int)SEGMENT.custom1, 128) : min(256 - (int)SEGMENT.custom1, 128);
+  return ((200 + light.cycleQ * 80) * scale) >> 7;
+}
+
+// Roll a quantized per-light max cycle: pick a table (by speed), subtract bucket weight until an index is determined, cycle depends on that index
+static uint8_t twRollCycle(uint8_t speed) {
+  int slow = 255 - speed; // below speeds of 64 favors twSlow table
+  const uint8_t* tbl = hw_random8() < (slow - 192) * 4 ? twSlow : twFast;
+  uint8_t r = hw_random(100);
+  uint8_t i = 0;
+  uint8_t w;
+  while (r >= (w = pgm_read_byte(tbl + i)) && i < 9) { r -= w; i++; } // index determined by bucket weights
+  return (1000 + slow * 35) * ((i << 8) + hw_random8()) / 204800;     // 0..maxT ms, in 80 ms steps
+}
+
+void mode_XmasTwinkle(void) {
+  uint16_t numLights = max(1, (int)SEGLEN * SEGMENT.intensity / 255);
+  if (!SEGENV.allocateData(sizeof(TwinkleLight) * numLights)) return mode_static();
+  TwinkleLight* lights = (TwinkleLight*)SEGENV.data;
+
+  bool init = SEGMENT.call == 0 || SEGMENT.aux0 != numLights;      // first run or light count changed
+  bool speedChanged = SEGMENT.aux1 != SEGMENT.speed;
+  uint32_t interval = strip.now - SEGMENT.step;                    // unsigned math survives rollover
+  if (init || interval > 1500) interval = 0;                       // ignore long gaps (time jumps)
+
+  bool storedColor = SEGMENT.check1 || SEGMENT.custom2 == 255;     // use per-twinkler stored random index
+  uint32_t colorspread = 256 + (numLights >> 2) * SEGMENT.custom2; // spread palette (0 = spread palette across the strip, higher = repeat)
+
+  uint8_t fade = SEGMENT.custom3;
+  uint32_t rate = fade ? (interval * 12 + fade + 1) / (fade + 2) : 0; // ~160 ms..2 s cool-down (0 = hard on/off)
+  uint8_t fadeOn  = min((uint32_t)255, rate << 2);                    // fast fade-in
+  uint8_t fadeOff = min((uint32_t)255, rate);                         // slower fade-out (incandescent filament after-glow)
+
+  if (init || !fade) SEGMENT.fill(BLACK);
+
+  for (int i = 0; i < numLights; i++) {
+    TwinkleLight& twinkle = lights[i];
+    if (init || speedChanged) twinkle.cycleQ = twRollCycle(SEGMENT.speed);
+    if (init) {
+      twinkle.colorIdx = hw_random8();
+      twinkle.isOn = 0; // start off, first turn-on is spread over cycle
+      twinkle.nextEvent = hw_random(200 + twinkle.cycleQ * 80);
+    }
+
+    int32_t t = twinkle.nextEvent - (int32_t)interval;
+    if (t <= 0) {
+      twinkle.isOn = !twinkle.isOn; // toggle on/off state
+      uint16_t minCycle = twinkle.isOn ? 100 : 500;
+      uint16_t delay = hw_random16(minCycle, max(minCycle, twMaxCycle(twinkle)));
+      if (twinkle.isOn && SEGMENT.check1) twinkle.colorIdx = hw_random8();
+      t += delay;
+      if (hw_random(20000) < delay) twinkle.cycleQ = twRollCycle(SEGMENT.speed);  // new "character" every ~20 s on average
+    }
+    twinkle.nextEvent = t;
+
+    // filament lamp fade emulation (fast fade-in, slow after glow fade out)
+    if (twinkle.isOn || fade) {
+      uint16_t px = i * SEGLEN / numLights;
+      uint32_t col = twinkle.isOn ? ColorFromPalette(SEGPALETTE, storedColor ? twinkle.colorIdx : (uint8_t)(i * colorspread / numLights)) : BLACK;
+      if (fade) col = color_blend(SEGMENT.getPixelColor(px), col, twinkle.isOn ? fadeOn : fadeOff);
+      SEGMENT.setPixelColor(px, col);
+    }
+  }
+  // update state
+  SEGMENT.aux0 = numLights;
+  SEGMENT.step = strip.now;
+  SEGMENT.aux1 = SEGMENT.speed;
+}
+static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,Duty Cycle,Pattern,Glow,Random;;!;01;m12=0,c1=43,c2=255,c3=0";
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // mode data
@@ -11366,6 +11465,7 @@ void WS2812FX::setupEffectData() {
   addEffect(FX_MODE_DYNAMIC_SMOOTH, &mode_dynamic_smooth, _data_FX_MODE_DYNAMIC_SMOOTH);
   addEffect(FX_MODE_PACMAN, &mode_pacman, _data_FX_MODE_PACMAN);
   addEffect(FX_MODE_SLOW_TRANSITION, &mode_slow_transition, _data_FX_MODE_SLOW_TRANSITION);
+  addEffect(FX_MODE_XMASTWINKLE, &mode_XmasTwinkle, _data_FX_MODE_XMASTWINKLE);
 
   // --- 1D audio effects ---
   addEffect(FX_MODE_PIXELS, &mode_pixels, _data_FX_MODE_PIXELS);
