@@ -273,7 +273,7 @@ static void parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
   //apply effects from notification
   bool applyEffects = (receiveNotificationEffects || !someSel);
   if (applyEffects && currentPlaylist >= 0) unloadPlaylist();
-  bool haveSegmentOptions = ((version == 11) && (bufSize >= SEG_OFFSET + 28)) || (version > 11) && (bufSize >= SEG_OFFSET + UDP_SEG_SIZE); // we have at leat one segment record
+  bool haveSegmentOptions = ((version == 11) && (bufSize >= SEG_OFFSET + 28)) || ((version > 11) && (bufSize >= SEG_OFFSET + UDP_SEG_SIZE)); // we have at leat one segment record
   if (version > 10 && haveSegmentOptions && (receiveSegmentOptions || receiveSegmentBounds)) {
     unsigned numSrcSegs = udpIn[39];
     DEBUG_PRINTF_P(PSTR("UDP segments: %d\n"), numSrcSegs);
