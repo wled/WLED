@@ -194,26 +194,24 @@ static bool sendLiveLedsWs(uint32_t wsClient)
   size_t used = strip.getLengthTotal();
 #ifdef ESP8266
   const size_t MAX_LIVE_LEDS_WS = 256U;
+  const size_t MAX_LIVE_LEDS_WS_HD = MAX_LIVE_LEDS_WS; // not enough memory for full resolution
 #else
   const size_t MAX_LIVE_LEDS_WS = 1024U;
+  const size_t MAX_LIVE_LEDS_WS_HD = 8192U; // limit for full resolution 2D preview
 #endif
+  // full resolution is 2D only; width and height are sent as one byte each
+  if (!strip.isMatrix || MAX_LIVE_LEDS_WS_HD == MAX_LIVE_LEDS_WS || Segment::maxWidth > 255 || Segment::maxHeight > 255) wsLiveFullRes = false;
   size_t n = ((used -1)/MAX_LIVE_LEDS_WS) +1; //only serve every n'th LED if count over MAX_LIVE_LEDS_WS
   size_t pos = 2;  // start of data
 #ifndef WLED_DISABLE_2D
   if (strip.isMatrix) {
     // ignore anything behid matrix (i.e. extra strip)
     used = Segment::maxWidth*Segment::maxHeight; // always the size of matrix (more or less than strip.getLengthTotal())
-    #ifdef ESP8266
-    wsLiveFullRes = false; // not enough memory
-    #else
-    // full resolution: up to 8K LEDs, width and height are sent as one byte each
-    if (used > MAX_LIVE_LEDS_WS*8 || Segment::maxWidth > 255 || Segment::maxHeight > 255) wsLiveFullRes = false;
-    #endif
+    const size_t maxLeds = wsLiveFullRes ? MAX_LIVE_LEDS_WS_HD : MAX_LIVE_LEDS_WS;
     n = 1;
-    if (!wsLiveFullRes) {
-      if (used > MAX_LIVE_LEDS_WS) n = 2;
-      if (used > MAX_LIVE_LEDS_WS*4) n = 4;
-    }
+    if (used > maxLeds) n = 2;
+    if (used > maxLeds*4) n = 4;
+    if (used > maxLeds*16) n = 8;
     pos = 4;
   }
 #endif
