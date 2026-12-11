@@ -10,6 +10,9 @@ static constexpr size_t WLEDPACKETSIZE = 41+(WS2812FX::getMaxSegments()*UDP_SEG_
 #define UDP_IN_MAXSIZE 1472      // enough space for 490 RGB LEDs
 #define PRESUMED_NETWORK_DELAY 3 //how many ms could it take on avg to reach the receiver? This will be added to transmitted times
 
+#define UDP_MAX_PACKETSIZE 1460U // maxinum size for any UDP packet (hardcoded in atduino-esp32)
+#define UDP_MAX_SEGMENTS    39   // v11 format: maximum number of trailing segment records (must not exceed UDP_MAX_PACKETSIZE)
+
 typedef struct PartialEspNowPacket {
   uint8_t magic;
   uint8_t packet;
@@ -192,14 +195,18 @@ void notify(byte callMode, bool followUp)
   if (udpConnected) 
 #endif
   {
+    if (s > UDP_MAX_SEGMENTS) s = UDP_MAX_SEGMENTS; // limit number of segment, so we don't exceed the max message size of UDP
+    udpOut[39] = s;
     DEBUG_PRINTF_P(PSTR("UDP sending broadcast packet: %u bytes, %u used.\n"),  WLEDPACKETSIZE, SEG_OFFSET + s * UDP_SEG_SIZE); // ToDO: not sure if the "used" calculation is correct.
     IPAddress broadcastIp = ~uint32_t(WLEDNetwork.subnetMask()) | uint32_t(WLEDNetwork.gatewayIP());
-    // ToDO: if WLEDPACKETSIZE >= 1460, WiFiUDP:write will automaticially split the packet (see NetworkUDP::write(), line ~277).
+    // if WLEDPACKETSIZE >= 1460, WiFiUDP:write will automaticially split the packet (see NetworkUDP::write(), line ~277).
     //       The split packets are two independent UDP datagrams, not IP fragments. The receiver cannot automatically reassemble them into one notifier.
-    //       The second packet only has meaningful segment data when _active_ segments > 39 (MAX_NUM_SEGMENTS = 64 on boards with PSRAM)
-    notifierUdp.beginPacket(broadcastIp, udpPort);
-    notifierUdp.write(udpOut, WLEDPACKETSIZE); // TODO: add actual used buffer size
-    notifierUdp.endPacket();
+    //       So we must avoid split packets => only allow up to 39 segments.
+    size_t usedPacketSize = min(s * UDP_SEG_SIZE + SEG_OFFSET, min(WLEDPACKETSIZE, UDP_MAX_PACKETSIZE));
+    if (notifierUdp.beginPacket(broadcastIp, udpPort)) {
+      notifierUdp.write(udpOut, usedPacketSize);
+      notifierUdp.endPacket();
+    }
   }
   notificationSentCallMode = callMode;
   notificationSentTime = millis();
