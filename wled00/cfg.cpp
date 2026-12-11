@@ -1,5 +1,6 @@
 #include "wled.h"
 #include "wled_ethernet.h"
+#include "bus_wrapper.h"
 
 /*
  * Serializes and parses the cfg.json and wsec.json settings files, stored in internal FS.
@@ -30,16 +31,20 @@ static constexpr bool validatePinsAndTypes(const unsigned* types, unsigned numTy
   // Pins provided < pins required -> always invalid
   // Pins provided = pins required -> always valid
   // Pins provided > pins required -> valid if excess pins are a product of last type pins since it will be repeated
-  return (sumPinsRequired(types, numTypes) > numPins) ? false :
-          (numPins - sumPinsRequired(types, numTypes)) % Bus::getNumberOfPins(types[numTypes-1]) == 0;
+  // HUB75 types use their pin slots for config params, not GPIO - skip GPIO pin validation for them
+  return Bus::isHub75(types[numTypes-1]) ? true :
+         (sumPinsRequired(types, numTypes) > numPins) ? false :
+         (numPins - sumPinsRequired(types, numTypes)) % Bus::getNumberOfPins(types[numTypes-1]) == 0;
 }
 
 
 //simple macro for ArduinoJSON's or syntax
 #define CJSON(a,b) a = b | a
 
-void getStringFromJson(char* dest, const char* src, size_t len) {
-  if (src != nullptr) strlcpy(dest, src, len);
+static inline void getStringFromJson(char* dest, const char* src, size_t len, bool trim = false) {
+  if (src == nullptr) return;
+  strlcpy(dest, src, len);
+  if (trim) trimString(dest); // optinal: remove leading and trailing spaces
 }
 
 bool deserializeConfig(JsonObject doc, bool fromFS) {
@@ -47,20 +52,13 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   //int rev_major = doc["rev"][0]; // 1
   //int rev_minor = doc["rev"][1]; // 0
 
-  //long vid = doc[F("vid")]; // 2010020
-
-#ifdef WLED_USE_ETHERNET
-  JsonObject ethernet = doc[F("eth")];
-  CJSON(ethernetType, ethernet["type"]);
-  // NOTE: Ethernet configuration takes priority over other use of pins
-  initEthernet();
-#endif
+  long vid = doc[F("vid")] | VERSION; // 2605010 note: "vid" can be used to detect an update from older versions but only on first call, it is written to the new VID after buses are initialized
 
   JsonObject id = doc["id"];
-  getStringFromJson(cmDNS, id[F("mdns")], 33);
+  getStringFromJson(cmDNS, id[F("mdns")], 33, true); // remove leading/trailing spaces (fixes #5999)
   getStringFromJson(serverDescription, id[F("name")], 33);
 #ifndef WLED_DISABLE_ALEXA
-  getStringFromJson(alexaInvocationName, id[F("inv")], 33);
+  getStringFromJson(alexaInvocationName, id[F("inv")], 33, true);
 #endif
   CJSON(simplifiedUI, id[F("sui")]);
 
@@ -114,6 +112,17 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       multiWiFi[n].staticIP = nIP;
       multiWiFi[n].staticGW = nGW;
       multiWiFi[n].staticSN = nSN;
+#ifdef WLED_ENABLE_WPA_ENTERPRISE
+      byte encType = WIFI_ENCRYPTION_TYPE_PSK;
+      char anonIdent[65] = "";
+      char ident[65] = "";
+      CJSON(encType, wifi[F("enc_type")]);
+      getStringFromJson(anonIdent, wifi["e_anon_ident"], 65);
+      getStringFromJson(ident, wifi["e_ident"], 65);
+      multiWiFi[n].encryptionType = encType;
+      strlcpy(multiWiFi[n].enterpriseAnonIdentity, anonIdent, 65);
+      strlcpy(multiWiFi[n].enterpriseIdentity, ident, 65);
+#endif
       if (++n >= WLED_MAX_WIFI_COUNT) break;
     }
   }
@@ -125,12 +134,20 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     }
   }
 
+  // https://github.com/wled/WLED/issues/5247
+#ifdef WLED_USE_ETHERNET
+  JsonObject ethernet = doc[F("eth")];
+  CJSON(ethernetType, ethernet["type"]);
+  // NOTE: Ethernet configuration takes priority over other use of pins
+  initEthernet();
+#endif
+
   JsonObject ap = doc["ap"];
   getStringFromJson(apSSID, ap[F("ssid")], 33);
   getStringFromJson(apPass, ap["psk"] , 65); //normally not present due to security
   //int ap_pskl = ap[F("pskl")];
   CJSON(apChannel, ap[F("chan")]);
-  if (apChannel > 13 || apChannel < 1) apChannel = 1;
+  if (apChannel > 13 || apChannel < 1) apChannel = 6; // reset to default if invalid
   CJSON(apHide, ap[F("hide")]);
   if (apHide > 1) apHide = 1;
   CJSON(apBehavior, ap[F("behav")]);
@@ -145,9 +162,17 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   noWifiSleep = !(wifi[F("sleep")] | !noWifiSleep); // inverted
   //noWifiSleep = !noWifiSleep;
   CJSON(force802_3g, wifi[F("phy")]); //force phy mode g?
+#ifdef SOC_WIFI_SUPPORT_5G
+  CJSON(wifiBandMode, wifi[F("band")]);
+  if (wifiBandMode < WIFI_BAND_MODE_2G_ONLY || wifiBandMode > WIFI_BAND_MODE_AUTO) wifiBandMode = WIFI_BAND_MODE_AUTO;
+#endif
 #ifdef ARDUINO_ARCH_ESP32
   CJSON(txPower, wifi[F("txpwr")]);
-  txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_19_5dBm);
+  #if defined(ARDUINO_ARCH_ESP32) && (ESP_IDF_VERSION_MAJOR > 4)
+    txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
+  #else
+    txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_19_5dBm);
+  #endif
 #endif
 
   JsonObject hw = doc[F("hw")];
@@ -164,10 +189,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(cctICused, hw_led[F("ic")]);
   uint8_t cctBlending = hw_led[F("cb")] | Bus::getCCTBlend();
   Bus::setCCTBlend(cctBlending);
-  strip.setTargetFps(hw_led["fps"]); //NOP if 0, default 42 FPS
-  #if defined(ARDUINO_ARCH_ESP32) && !defined(CONFIG_IDF_TARGET_ESP32C3)
-  CJSON(useParallelI2S, hw_led[F("prl")]);
-  #endif
+  unsigned targetFPS = hw_led["fps"] | WLED_FPS;
+  strip.setTargetFps(targetFPS); //unlimited if 0, default 42 FPS
 
   #ifndef WLED_DISABLE_2D
   // 2D Matrix Settings
@@ -227,16 +250,54 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       uint16_t freqkHz = elm[F("freq")] | 0;  // will be in kHz for DotStar and Hz for PWM
       uint8_t AWmode = elm[F("rgbwm")] | RGBW_MODE_MANUAL_ONLY;
       uint8_t maPerLed = elm[F("ledma")] | LED_MILLIAMPS_DEFAULT;
-      uint16_t maMax = elm[F("maxpwr")] | (ablMilliampsMax * length) / total; // rough (incorrect?) per strip ABL calculation when no config exists
+      uint16_t maMax = elm[F("maxpwr")] | (total > 0 ? (ablMilliampsMax * length) / total : ablMilliampsMax); // rough (incorrect?) per strip ABL calculation when no config exists
       // To disable brightness limiter we either set output max current to 0 or single LED current to 0 (we choose output max current)
       if (Bus::isPWM(ledType) || Bus::isOnOff(ledType) || Bus::isVirtual(ledType)) { // analog and virtual
         maPerLed = 0;
         maMax = 0;
       }
-      ledType |= refresh << 7; // hack bit 7 to indicate strip requires off refresh
+      uint8_t driverType = elm[F("drv")] | 0; // 0=RMT (default), 1=parallel HW (I2S/LCD/SPI/PARLIO, chip-dependent) note: polybus may override this if driver is not available
 
       String host = elm[F("text")] | String();
-      busConfigs.emplace_back(ledType, pins, start, length, colorOrder, reversed, skipFirst, AWmode, freqkHz, maPerLed, maMax, host);
+      uint8_t bsf = (uint8_t)(elm[F("bsf")] | 100);
+      busConfigs.emplace_back(ledType, pins, start, length);
+      BusConfig& bc = busConfigs.back();
+      bc.colorOrder = colorOrder;
+      bc.reversed = reversed;
+      bc.skipAmount = skipFirst;
+      bc.refreshReq = refresh;
+      bc.autoWhite = AWmode;
+      bc.frequency = freqkHz;
+      bc.milliAmpsPerLed = maPerLed;
+      bc.milliAmpsMax = maMax;
+      bc.driverType = driverType;
+      bc.text = host;
+      bc.busSpeedFactor = bsf;
+      // Wire channel-map/timing properties. Absent or cch==0 means legacy type defaults build the bus.
+      bc.properties.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
+      if (bc.properties.numChannels > 0) {
+        bc.properties.custom = (elm["cst"] | false) || ledType == TYPE_CUSTOM;
+        JsonArrayConst cmap = elm["cmap"];
+        if (!cmap.isNull()) {
+          for (uint8_t ci = 0; ci < WLEDpixelBus::MAX_CUSTOM_CHANNELS && ci < cmap.size(); ci++)
+            bc.properties.channelMap[ci] = (uint8_t)constrain((int)cmap[ci], 0, 6); // 0-6 = valid channels (R,G,B,W,WW,CW)
+        }
+        bc.properties.invertMask   = elm["cinv"] | (uint32_t)0U;
+        bc.properties.is16bit      = elm["c16"] | false;
+        bc.properties.invertOutput = elm["cio"] | false;
+        bc.properties.timing = WLEDpixelBus::LedTiming(
+          (uint16_t)(elm["ct0h"] | 300),
+          (uint16_t)(elm["ct0l"] | 900),
+          (uint16_t)(elm["ct1h"] | 700),
+          (uint16_t)(elm["ct1l"] | 500),
+          (uint16_t)(elm["crst"] | 300)
+        );
+        bc.properties.prefixLen = parseHexBytes(elm["pre"], bc.properties.prefixData, WLEDpixelBus::MAX_PREFIX_BYTES);
+        bc.properties.prefixCustom = bc.properties.prefixLen > 0;
+        bc.properties.suffixLen = parseHexBytes(elm["suf"], bc.properties.suffixData, WLEDpixelBus::MAX_SUFFIX_BYTES);
+        bc.properties.suffixCustom = bc.properties.suffixLen > 0;
+      }
+      resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       doInitBusses = true;  // finalization done in beginStrip()
       if (!Bus::isVirtual(ledType)) s++; // have as many virtual buses as you want
     }
@@ -319,13 +380,16 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       unsigned start = 0;
       // analog always has length 1
       if (Bus::isPWM(dataType) || Bus::isOnOff(dataType)) count = 1;
-      busConfigs.emplace_back(dataType, defPin, start, count, DEFAULT_LED_COLOR_ORDER, false, 0, RGBW_MODE_MANUAL_ONLY, 0);
+      busConfigs.emplace_back(dataType, defPin, start, count);
+      busConfigs.back().colorOrder = DEFAULT_LED_COLOR_ORDER;
+      resolveBusConfigLayout(busConfigs.back());
       doInitBusses = true;  // finalization done in beginStrip()
     }
   }
   if (hw_led["rev"] && BusManager::getNumBusses()) BusManager::getBus(0)->setReversed(true); //set 0.11 global reversed setting for first bus
 
   // read color order map configuration
+  BusManager::getColorOrderMap().reset(); // clear stale entries in case config is re-loaded without reboot
   JsonArray hw_com = hw[F("com")];
   if (!hw_com.isNull()) {
     BusManager::getColorOrderMap().reserve(std::min(hw_com.size(), (size_t)WLED_MAX_COLOR_ORDER_MAPPINGS));
@@ -431,8 +495,9 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
 
   CJSON(buttonPublishMqtt, btn_obj["mqtt"]);
 
+  JsonObject hw_ir = hw["ir"];
   #ifndef WLED_DISABLE_INFRARED
-  int hw_ir_pin = hw["ir"]["pin"] | -2; // 4
+  int hw_ir_pin = hw_ir["pin"] | -2; // 4
   if (hw_ir_pin > -2) {
     PinManager::deallocatePin(irPin, PinOwner::IR);
     if (PinManager::allocatePin(hw_ir_pin, false, PinOwner::IR)) {
@@ -441,13 +506,14 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       irPin = -1;
     }
   }
-  CJSON(irEnabled, hw["ir"]["type"]);
+  CJSON(irEnabled, hw_ir["type"]);
   #endif
-  CJSON(irApplyToAllSelected, hw["ir"]["sel"]);
+  CJSON(irApplyToAllSelected, hw_ir["sel"]);
 
   JsonObject relay = hw[F("relay")];
 
   rlyOpenDrain  = relay[F("odrain")] | rlyOpenDrain;
+  CJSON(relayDelay, relay[F("del")]);
   int hw_relay_pin = relay["pin"] | -2;
   if (hw_relay_pin > -2) {
     PinManager::deallocatePin(rlyPin, PinOwner::Relay);
@@ -506,18 +572,18 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(strip.autoSegments, light[F("aseg")]);
 
   CJSON(gammaCorrectVal, light["gc"]["val"]); // default 2.2
-  float light_gc_bri = light["gc"]["bri"];
-  float light_gc_col = light["gc"]["col"];
-  if (light_gc_bri > 1.0f) gammaCorrectBri = true;
-  else                     gammaCorrectBri = false;
-  if (light_gc_col > 1.0f) gammaCorrectCol = true;
-  else                     gammaCorrectCol = false;
-  if (gammaCorrectVal <= 1.0f || gammaCorrectVal > 3) {
+  float light_gc_bri = light["gc"]["bri"] | 1.0f; // default to 1.0 (false)
+  float light_gc_col = light["gc"]["col"] | gammaCorrectVal; // default to gammaCorrectVal (true)
+  if (light_gc_bri != 1.0f) gammaCorrectBri = true;
+  else                      gammaCorrectBri = false;
+  if (light_gc_col != 1.0f) gammaCorrectCol = true;
+  else                      gammaCorrectCol = false;
+  if (gammaCorrectVal < 0.1f || gammaCorrectVal > 3) {
     gammaCorrectVal = 1.0f; // no gamma correction
     gammaCorrectBri = false;
     gammaCorrectCol = false;
   }
-  NeoGammaWLEDMethod::calcGammaTable(gammaCorrectVal); // fill look-up tables
+  BusManager::updateGammaUse(true);
 
   JsonObject light_tr = light["tr"];
   int tdd = light_tr["dur"] | -1;
@@ -608,10 +674,12 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(arlsOffset, if_live[F("offset")]); // 0
 
 #ifndef WLED_DISABLE_ALEXA
-  CJSON(alexaEnabled, interfaces["va"][F("alexa")]); // false
-  CJSON(macroAlexaOn, interfaces["va"]["macros"][0]);
-  CJSON(macroAlexaOff, interfaces["va"]["macros"][1]);
-  CJSON(alexaNumPresets, interfaces["va"]["p"]);
+  JsonObject if_va = interfaces["va"];
+  CJSON(alexaEnabled, if_va[F("alexa")]); // false
+  JsonArray if_va_macros = if_va["macros"];
+  CJSON(macroAlexaOn, if_va_macros[0]);
+  CJSON(macroAlexaOff, if_va_macros[1]);
+  CJSON(alexaNumPresets, if_va["p"]);
 #endif
 
 #ifndef WLED_DISABLE_MQTT
@@ -679,37 +747,38 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(macroCountdown, cntdwn["macro"]);
   setCountdown();
 
-  JsonArray timers = tm["ins"];
-  uint8_t it = 0;
-  for (JsonObject timer : timers) {
-    if (it > 9) break;
-    if (it<8 && timer[F("hour")]==255) it=8;  // hour==255 -> sunrise/sunset
-    CJSON(timerHours[it], timer[F("hour")]);
-    CJSON(timerMinutes[it], timer["min"]);
-    CJSON(timerMacro[it], timer["macro"]);
+  JsonArray timersArray = tm["ins"];
+  if (!timersArray.isNull()) {
+    clearTimers();
+    bool legacySunriseLoaded = false;  // migration flag: pre 16.0 used hour=255 for both sunrise & sunset (type determined by array position)
+    for (JsonObject timer : timersArray) {
+      uint8_t h = timer[F("hour")] | 0;
+      // legacy migration for pre 16.0 (vid < 2605010): first occurrence = sunrise, second occurrence = sunset
+      if (vid < 2605010 && h == 255) {
+        if (legacySunriseLoaded) {
+          h = TH_SUNSET;   // second "255" entry is actually sunset
+        } else {
+          legacySunriseLoaded = true;
+        }
+      }
 
-    byte dowPrev = timerWeekday[it];
-    //note: act is currently only 0 or 1.
-    //the reason we are not using bool is that the on-disk type in 0.11.0 was already int
-    int actPrev = timerWeekday[it] & 0x01;
-    CJSON(timerWeekday[it], timer[F("dow")]);
-    if (timerWeekday[it] != dowPrev) { //present in JSON
-      timerWeekday[it] <<= 1; //add active bit
-      int act = timer["en"] | actPrev;
-      if (act) timerWeekday[it]++;
+      int8_t m = timer[F("min")] | 0;
+      uint8_t p = timer[F("macro")] | 0;
+      uint8_t dow = timer[F("dow")] | 127;
+      uint8_t wd = (dow << 1) | ((timer[F("en")] | 0) ? 1 : 0);
+      uint8_t ms = 1, me = 12, ds = 1, de = 31;
+      JsonObject start = timer[F("start")];
+      if (!start.isNull()) {
+        ms = start[F("mon")] | 1;
+        ds = start[F("day")] | 1;
+      }
+      JsonObject end = timer[F("end")];
+      if (!end.isNull()) {
+        me = end[F("mon")] | 12;
+        de = end[F("day")] | 31;
+      }
+      addTimer(p, h, m, wd, ms, me, ds, de);
     }
-    if (it<8) {
-      JsonObject start = timer["start"];
-      byte startm = start["mon"];
-      if (startm) timerMonth[it] = (startm << 4);
-      CJSON(timerDay[it], start["day"]);
-      JsonObject end = timer["end"];
-      CJSON(timerDayEnd[it], end["day"]);
-      byte endm = end["mon"];
-      if (startm) timerMonth[it] += endm & 0x0F;
-      if (!(timerMonth[it] & 0x0F)) timerMonth[it] += 12; //default end month to 12
-    }
-    it++;
   }
 
   JsonObject ota = doc["ota"];
@@ -790,7 +859,7 @@ void resetConfig() {
 bool deserializeConfigFromFS() {
   [[maybe_unused]] bool success = deserializeConfigSec();
 
-  if (!requestJSONBufferLock(1)) return false;
+  if (!requestJSONBufferLock(JSON_LOCK_CFG_DES)) return false;
 
   DEBUG_PRINTLN(F("Reading settings from /cfg.json..."));
 
@@ -811,7 +880,7 @@ void serializeConfigToFS() {
 
   DEBUG_PRINTLN(F("Writing settings to /cfg.json..."));
 
-  if (!requestJSONBufferLock(2)) return;
+  if (!requestJSONBufferLock(JSON_LOCK_CFG_SER)) return;
 
   JsonObject root = pDoc->to<JsonObject>();
 
@@ -825,24 +894,34 @@ void serializeConfigToFS() {
   configNeedsWrite = false;
 }
 
+// helper functions to set a value in a JSON object to optimize code size (saves ~2k of flash)
+template <typename TKey, typename TValue>
+static void __attribute__((noinline)) setConfigValue(JsonObject object, TKey key, TValue value) {
+  object[key] = value;
+}
+
+static void __attribute__((noinline)) setConfigValue(JsonObject object, const __FlashStringHelper* key, const String& value) {
+  object[key] = value;
+}
+
 void serializeConfig(JsonObject root) {
   JsonArray rev = root.createNestedArray("rev");
   rev.add(1); //major settings revision
   rev.add(0); //minor settings revision
 
-  root[F("vid")] = VERSION;
+  setConfigValue(root, F("vid"), VERSION);
 
   JsonObject id = root.createNestedObject("id");
-  id[F("mdns")] = cmDNS;
-  id[F("name")] = serverDescription;
+  setConfigValue(id, F("mdns"), cmDNS);
+  setConfigValue(id, F("name"), serverDescription);
 #ifndef WLED_DISABLE_ALEXA
-  id[F("inv")] = alexaInvocationName;
+  setConfigValue(id, F("inv"), alexaInvocationName);
 #endif
-  id[F("sui")] = simplifiedUI;
+  setConfigValue(id, F("sui"), simplifiedUI);
 
   JsonObject nw = root.createNestedObject("nw");
 #ifndef WLED_DISABLE_ESPNOW
-  nw[F("espnow")] = enableESPNow;
+  setConfigValue(nw, F("espnow"), enableESPNow);
   JsonArray lrem = nw.createNestedArray(F("linked_remote"));
   for (size_t i = 0; i < linked_remotes.size(); i++) {
     lrem.add(linked_remotes[i].data());
@@ -852,11 +931,11 @@ void serializeConfig(JsonObject root) {
   JsonArray nw_ins = nw.createNestedArray("ins");
   for (size_t n = 0; n < multiWiFi.size(); n++) {
     JsonObject wifi = nw_ins.createNestedObject();
-    wifi[F("ssid")] = multiWiFi[n].clientSSID;
-    wifi[F("pskl")] = strlen(multiWiFi[n].clientPass);
+    setConfigValue(wifi, F("ssid"), multiWiFi[n].clientSSID);
+    setConfigValue(wifi, F("pskl"), strlen(multiWiFi[n].clientPass));
     char bssid[13];
     fillMAC2Str(bssid, multiWiFi[n].bssid);
-    wifi[F("bssid")] = bssid;
+    setConfigValue(wifi, F("bssid"), bssid);
     JsonArray wifi_ip = wifi.createNestedArray("ip");
     JsonArray wifi_gw = wifi.createNestedArray("gw");
     JsonArray wifi_sn = wifi.createNestedArray("sn");
@@ -865,6 +944,13 @@ void serializeConfig(JsonObject root) {
       wifi_gw.add(multiWiFi[n].staticGW[i]);
       wifi_sn.add(multiWiFi[n].staticSN[i]);
     }
+#ifdef WLED_ENABLE_WPA_ENTERPRISE
+    setConfigValue(wifi, F("enc_type"), multiWiFi[n].encryptionType);
+    if (multiWiFi[n].encryptionType == WIFI_ENCRYPTION_TYPE_ENTERPRISE) {
+      setConfigValue(wifi, F("e_anon_ident"), multiWiFi[n].enterpriseAnonIdentity);
+      setConfigValue(wifi, F("e_ident"), multiWiFi[n].enterpriseIdentity);
+    }
+#endif
   }
 
   JsonArray dns = nw.createNestedArray(F("dns"));
@@ -873,11 +959,11 @@ void serializeConfig(JsonObject root) {
   }
 
   JsonObject ap = root.createNestedObject("ap");
-  ap[F("ssid")] = apSSID;
-  ap[F("pskl")] = strlen(apPass);
-  ap[F("chan")] = apChannel;
-  ap[F("hide")] = apHide;
-  ap[F("behav")] = apBehavior;
+  setConfigValue(ap, F("ssid"), apSSID);
+  setConfigValue(ap, F("pskl"), strlen(apPass));
+  setConfigValue(ap, F("chan"), apChannel);
+  setConfigValue(ap, F("hide"), apHide);
+  setConfigValue(ap, F("behav"), apBehavior);
 
   JsonArray ap_ip = ap.createNestedArray("ip");
   ap_ip.add(4);
@@ -886,15 +972,18 @@ void serializeConfig(JsonObject root) {
   ap_ip.add(1);
 
   JsonObject wifi = root.createNestedObject(F("wifi"));
-  wifi[F("sleep")] = !noWifiSleep;
-  wifi[F("phy")] = force802_3g;
+  setConfigValue(wifi, F("sleep"), !noWifiSleep);
+  setConfigValue(wifi, F("phy"), force802_3g);
+#ifdef SOC_WIFI_SUPPORT_5G
+  setConfigValue(wifi, F("band"), wifiBandMode);
+#endif
 #ifdef ARDUINO_ARCH_ESP32
-  wifi[F("txpwr")] = txPower;
+  setConfigValue(wifi, F("txpwr"), txPower);
 #endif
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_USE_ETHERNET)
   JsonObject ethernet = root.createNestedObject("eth");
-  ethernet["type"] = ethernetType;
+  setConfigValue(ethernet, "type", ethernetType);
   if (ethernetType != WLED_ETH_NONE && ethernetType < WLED_NUM_ETH_TYPES) {
     JsonArray pins = ethernet.createNestedArray("pin");
     for (unsigned p=0; p<WLED_ETH_RSVD_PINS_COUNT; p++) pins.add(esp32_nonconfigurable_ethernet_pins[p].pin);
@@ -919,35 +1008,32 @@ void serializeConfig(JsonObject root) {
   JsonObject hw = root.createNestedObject(F("hw"));
 
   JsonObject hw_led = hw.createNestedObject("led");
-  hw_led[F("total")] = strip.getLengthTotal(); //provided for compatibility on downgrade and per-output ABL
-  hw_led[F("maxpwr")] = BusManager::ablMilliampsMax();
+  setConfigValue(hw_led, F("total"), strip.getLengthTotal()); //provided for compatibility on downgrade and per-output ABL
+  setConfigValue(hw_led, F("maxpwr"), BusManager::ablMilliampsMax());
 //  hw_led[F("ledma")] = 0; // no longer used
-  hw_led["cct"] = strip.correctWB;
-  hw_led[F("cr")] = strip.cctFromRgb;
-  hw_led[F("ic")] = cctICused;
-  hw_led[F("cb")] = Bus::getCCTBlend();
-  hw_led["fps"] = strip.getTargetFps();
-  hw_led[F("rgbwm")] = Bus::getGlobalAWMode(); // global auto white mode override
-  #if defined(ARDUINO_ARCH_ESP32) && !defined(CONFIG_IDF_TARGET_ESP32C3)
-  hw_led[F("prl")] = BusManager::hasParallelOutput();
-  #endif
+  setConfigValue(hw_led, "cct", strip.correctWB);
+  setConfigValue(hw_led, F("cr"), strip.cctFromRgb);
+  setConfigValue(hw_led, F("ic"), cctICused);
+  setConfigValue(hw_led, F("cb"), Bus::getCCTBlend());
+  setConfigValue(hw_led, "fps", strip.getTargetFps());
+  setConfigValue(hw_led, F("rgbwm"), Bus::getGlobalAWMode()); // global auto white mode override
 
   #ifndef WLED_DISABLE_2D
   // 2D Matrix Settings
   if (strip.isMatrix) {
     JsonObject matrix = hw_led.createNestedObject(F("matrix"));
-    matrix[F("mpc")] = strip.panel.size();
+    setConfigValue(matrix, F("mpc"), strip.panel.size());
     JsonArray panels = matrix.createNestedArray(F("panels"));
     for (size_t i = 0; i < strip.panel.size(); i++) {
       JsonObject pnl = panels.createNestedObject();
-      pnl["b"] = strip.panel[i].bottomStart;
-      pnl["r"] = strip.panel[i].rightStart;
-      pnl["v"] = strip.panel[i].vertical;
-      pnl["s"] = strip.panel[i].serpentine;
-      pnl["x"] = strip.panel[i].xOffset;
-      pnl["y"] = strip.panel[i].yOffset;
-      pnl["h"] = strip.panel[i].height;
-      pnl["w"] = strip.panel[i].width;
+      setConfigValue(pnl, "b", strip.panel[i].bottomStart);
+      setConfigValue(pnl, "r", strip.panel[i].rightStart);
+      setConfigValue(pnl, "v", strip.panel[i].vertical);
+      setConfigValue(pnl, "s", strip.panel[i].serpentine);
+      setConfigValue(pnl, "x", strip.panel[i].xOffset);
+      setConfigValue(pnl, "y", strip.panel[i].yOffset);
+      setConfigValue(pnl, "h", strip.panel[i].height);
+      setConfigValue(pnl, "w", strip.panel[i].width);
     }
   }
   #endif
@@ -957,7 +1043,7 @@ void serializeConfig(JsonObject root) {
   for (size_t s = 0; s < BusManager::getNumBusses(); s++) {
     DEBUG_PRINTF_P(PSTR("Cfg: Saving bus #%u\n"), s);
     const Bus *bus = BusManager::getBus(s);
-    if (!bus || !bus->isOk()) break;
+    if (!bus) break;  // Memory corruption, iterator invalid
     DEBUG_PRINTF_P(PSTR("  (%d-%d, type:%d, CO:%d, rev:%d, skip:%d, AW:%d kHz:%d, mA:%d/%d)\n"),
       (int)bus->getStart(), (int)(bus->getStart()+bus->getLength()),
       (int)(bus->getType() & 0x7F),
@@ -969,22 +1055,49 @@ void serializeConfig(JsonObject root) {
       (int)bus->getLEDCurrent(), (int)bus->getMaxCurrent()
     );
     JsonObject ins = hw_led_ins.createNestedObject();
-    ins["start"] = bus->getStart();
-    ins["len"]   = bus->getLength();
+    setConfigValue(ins, "start", bus->getStart());
+    setConfigValue(ins, "len", bus->getLength());
     JsonArray ins_pin = ins.createNestedArray("pin");
     uint8_t pins[5];
     uint8_t nPins = bus->getPins(pins);
     for (int i = 0; i < nPins; i++) ins_pin.add(pins[i]);
-    ins[F("order")]  = bus->getColorOrder();
-    ins["rev"]       = bus->isReversed();
-    ins[F("skip")]   = bus->skippedLeds();
-    ins["type"]      = bus->getType() & 0x7F;
-    ins["ref"]       = bus->isOffRefreshRequired();
-    ins[F("rgbwm")]  = bus->getAutoWhiteMode();
-    ins[F("freq")]   = bus->getFrequency();
-    ins[F("maxpwr")] = bus->getMaxCurrent();
-    ins[F("ledma")]  = bus->getLEDCurrent();
-    ins[F("text")]   = bus->getCustomText();
+    setConfigValue(ins, F("order"), bus->getColorOrder());
+    setConfigValue(ins, "rev", bus->isReversed());
+    setConfigValue(ins, F("skip"), bus->skippedLeds());
+    setConfigValue(ins, "type", bus->getType() & 0x7F);
+    setConfigValue(ins, "ref", bus->isOffRefreshRequired());
+    setConfigValue(ins, F("rgbwm"), bus->getAutoWhiteMode());
+    setConfigValue(ins, F("freq"), bus->getFrequency());
+    setConfigValue(ins, F("maxpwr"), bus->getMaxCurrent());
+    setConfigValue(ins, F("ledma"), bus->getLEDCurrent());
+    setConfigValue(ins, F("drv"), bus->getDriverType());
+    setConfigValue(ins, F("text"), bus->getCustomText());
+    setConfigValue(ins, F("bsf"), bus->getBusSpeedFactor());
+    if (bus->isDigital() && !bus->is2Pin()) { // always store full wire layout & timings for single-wire digital buses
+      const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+      if (cb.custom) setConfigValue(ins, "cst", true);
+      setConfigValue(ins, "cch", cb.numChannels);
+      JsonArray cmap = ins.createNestedArray("cmap");
+      for (uint8_t i = 0; i < cb.numChannels; i++) cmap.add(cb.channelMap[i]); // emit only active channels; deserializer guards with cmap.size()
+      if (cb.invertMask) setConfigValue(ins, "cinv", cb.invertMask);
+      if (cb.is16bit) setConfigValue(ins, "c16", true);
+      if (cb.invertOutput) setConfigValue(ins, "cio", true);
+      setConfigValue(ins, "ct0h", cb.timing.t0h_ns);
+      setConfigValue(ins, "ct0l", cb.timing.t0l_ns);
+      setConfigValue(ins, "ct1h", cb.timing.t1h_ns);
+      setConfigValue(ins, "ct1l", cb.timing.t1l_ns);
+      setConfigValue(ins, "crst", cb.timing.reset_us);
+      if (cb.prefixLen > 0 && bus->getType() != TYPE_TM1814 && bus->getType() != TYPE_TM1815) {
+        char hex[WLEDpixelBus::MAX_PREFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.prefixData, cb.prefixLen, hex);
+        setConfigValue(ins, "pre", hex);
+      }
+      if (cb.suffixLen > 0) {
+        char hex[WLEDpixelBus::MAX_SUFFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.suffixData, cb.suffixLen, hex);
+        setConfigValue(ins, "suf", hex);
+      }
+    }
   }
 
   JsonArray hw_com = hw.createNestedArray(F("com"));
@@ -993,21 +1106,21 @@ void serializeConfig(JsonObject root) {
     const ColorOrderMapEntry *entry = com.get(s);
     if (!entry || !entry->len) break;
     JsonObject co = hw_com.createNestedObject();
-    co["start"] = entry->start;
-    co["len"] = entry->len;
-    co[F("order")] = entry->colorOrder;
+    setConfigValue(co, "start", entry->start);
+    setConfigValue(co, "len", entry->len);
+    setConfigValue(co, F("order"), entry->colorOrder);
   }
 
   // button(s)
   JsonObject hw_btn = hw.createNestedObject("btn");
-  hw_btn["max"] = WLED_MAX_BUTTONS; // just information about max number of buttons (not actually used)
-  hw_btn[F("pull")] = !disablePullUp;
+  setConfigValue(hw_btn, "max", WLED_MAX_BUTTONS); // just information about max number of buttons (not actually used)
+  setConfigValue(hw_btn, F("pull"), !disablePullUp);
   JsonArray hw_btn_ins = hw_btn.createNestedArray("ins");
 
   // configuration for all buttons
   for (const auto &button : buttons) {
     JsonObject hw_btn_ins_0 = hw_btn_ins.createNestedObject();
-    hw_btn_ins_0["type"] = button.type;
+    setConfigValue(hw_btn_ins_0, "type", button.type);
     JsonArray hw_btn_ins_0_pin = hw_btn_ins_0.createNestedArray("pin");
     hw_btn_ins_0_pin.add(button.pin);
     JsonArray hw_btn_ins_0_macros = hw_btn_ins_0.createNestedArray("macros");
@@ -1016,22 +1129,23 @@ void serializeConfig(JsonObject root) {
     hw_btn_ins_0_macros.add(button.macroDoublePress);
   }
 
-  hw_btn[F("tt")] = touchThreshold;
-  hw_btn["mqtt"] = buttonPublishMqtt;
+  setConfigValue(hw_btn, F("tt"), touchThreshold);
+  setConfigValue(hw_btn, "mqtt", buttonPublishMqtt);
 
   JsonObject hw_ir = hw.createNestedObject("ir");
   #ifndef WLED_DISABLE_INFRARED
-  hw_ir["pin"] = irPin;
-  hw_ir["type"] = irEnabled;  // the byte 'irEnabled' does contain the IR-Remote Type ( 0=disabled )
+  setConfigValue(hw_ir, "pin", irPin);
+  setConfigValue(hw_ir, "type", irEnabled);  // the byte 'irEnabled' does contain the IR-Remote Type ( 0=disabled )
   #endif
-  hw_ir["sel"] = irApplyToAllSelected;
+  setConfigValue(hw_ir, "sel", irApplyToAllSelected);
 
   JsonObject hw_relay = hw.createNestedObject(F("relay"));
-  hw_relay["pin"] = rlyPin;
-  hw_relay["rev"] = !rlyMde;
-  hw_relay[F("odrain")] = rlyOpenDrain;
+  setConfigValue(hw_relay, "pin", rlyPin);
+  setConfigValue(hw_relay, "rev", !rlyMde);
+  setConfigValue(hw_relay, F("odrain"), rlyOpenDrain);
+  setConfigValue(hw_relay, F("del"), relayDelay);
 
-  hw[F("baud")] = serialBaud;
+  setConfigValue(hw, F("baud"), serialBaud);
 
   JsonObject hw_if = hw.createNestedObject(F("if"));
   JsonArray hw_if_i2c = hw_if.createNestedArray("i2c-pin");
@@ -1046,125 +1160,125 @@ void serializeConfig(JsonObject root) {
   //hw_status["pin"] = -1;
 
   JsonObject light = root.createNestedObject(F("light"));
-  light[F("scale-bri")] = briMultiplier;
-  light[F("pal-mode")] = paletteBlend;
-  light[F("aseg")] = strip.autoSegments;
+  setConfigValue(light, F("scale-bri"), briMultiplier);
+  setConfigValue(light, F("pal-mode"), paletteBlend);
+  setConfigValue(light, F("aseg"), strip.autoSegments);
 
   JsonObject light_gc = light.createNestedObject("gc");
-  light_gc["bri"] = (gammaCorrectBri) ? gammaCorrectVal : 1.0f;  // keep compatibility
-  light_gc["col"] = (gammaCorrectCol) ? gammaCorrectVal : 1.0f;  // keep compatibility
-  light_gc["val"] = gammaCorrectVal;
+  setConfigValue(light_gc, "bri", (gammaCorrectBri) ? gammaCorrectVal : 1.0f);  // keep compatibility
+  setConfigValue(light_gc, "col", (gammaCorrectCol) ? gammaCorrectVal : 1.0f);  // keep compatibility
+  setConfigValue(light_gc, "val", gammaCorrectVal);
 
   JsonObject light_tr = light.createNestedObject("tr");
-  light_tr["dur"] = transitionDelayDefault / 100;
-  light_tr[F("rpc")] = randomPaletteChangeTime;
-  light_tr[F("hrp")] = useHarmonicRandomPalette;
+  setConfigValue(light_tr, "dur", transitionDelayDefault / 100);
+  setConfigValue(light_tr, F("rpc"), randomPaletteChangeTime);
+  setConfigValue(light_tr, F("hrp"), useHarmonicRandomPalette);
 
   JsonObject light_nl = light.createNestedObject("nl");
-  light_nl["mode"] = nightlightMode;
-  light_nl["dur"] = nightlightDelayMinsDefault;
-  light_nl[F("tbri")] = nightlightTargetBri;
-  light_nl["macro"] = macroNl;
+  setConfigValue(light_nl, "mode", nightlightMode);
+  setConfigValue(light_nl, "dur", nightlightDelayMinsDefault);
+  setConfigValue(light_nl, F("tbri"), nightlightTargetBri);
+  setConfigValue(light_nl, "macro", macroNl);
 
   JsonObject def = root.createNestedObject("def");
-  def["ps"] = bootPreset;
-  def["on"] = turnOnAtBoot;
-  def["bri"] = briS;
+  setConfigValue(def, "ps", bootPreset);
+  setConfigValue(def, "on", turnOnAtBoot);
+  setConfigValue(def, "bri", briS);
 
   JsonObject interfaces = root.createNestedObject("if");
 
   JsonObject if_sync = interfaces.createNestedObject("sync");
-  if_sync[F("port0")] = udpPort;
-  if_sync[F("port1")] = udpPort2;
+  setConfigValue(if_sync, F("port0"), udpPort);
+  setConfigValue(if_sync, F("port1"), udpPort2);
 
 #ifndef WLED_DISABLE_ESPNOW
-  if_sync[F("espnow")] = useESPNowSync;
+  setConfigValue(if_sync, F("espnow"), useESPNowSync);
 #endif
 
   JsonObject if_sync_recv = if_sync.createNestedObject(F("recv"));
-  if_sync_recv["bri"] = receiveNotificationBrightness;
-  if_sync_recv["col"] = receiveNotificationColor;
-  if_sync_recv["fx"]  = receiveNotificationEffects;
-  if_sync_recv["pal"] = receiveNotificationPalette;
-  if_sync_recv["grp"] = receiveGroups;
-  if_sync_recv["seg"] = receiveSegmentOptions;
-  if_sync_recv["sb"]  = receiveSegmentBounds;
+  setConfigValue(if_sync_recv, "bri", receiveNotificationBrightness);
+  setConfigValue(if_sync_recv, "col", receiveNotificationColor);
+  setConfigValue(if_sync_recv, "fx", receiveNotificationEffects);
+  setConfigValue(if_sync_recv, "pal", receiveNotificationPalette);
+  setConfigValue(if_sync_recv, "grp", receiveGroups);
+  setConfigValue(if_sync_recv, "seg", receiveSegmentOptions);
+  setConfigValue(if_sync_recv, "sb", receiveSegmentBounds);
 
   JsonObject if_sync_send = if_sync.createNestedObject(F("send"));
-  if_sync_send["en"] = sendNotifications;
-  if_sync_send[F("dir")] = notifyDirect;
-  if_sync_send["btn"] = notifyButton;
-  if_sync_send["va"] = notifyAlexa;
-  if_sync_send["hue"] = notifyHue;
-  if_sync_send["grp"] = syncGroups;
-  if_sync_send["ret"] = udpNumRetries;
+  setConfigValue(if_sync_send, "en", sendNotifications);
+  setConfigValue(if_sync_send, F("dir"), notifyDirect);
+  setConfigValue(if_sync_send, "btn", notifyButton);
+  setConfigValue(if_sync_send, "va", notifyAlexa);
+  setConfigValue(if_sync_send, "hue", notifyHue);
+  setConfigValue(if_sync_send, "grp", syncGroups);
+  setConfigValue(if_sync_send, "ret", udpNumRetries);
 
   JsonObject if_nodes = interfaces.createNestedObject("nodes");
-  if_nodes[F("list")] = nodeListEnabled;
-  if_nodes[F("bcast")] = nodeBroadcastEnabled;
+  setConfigValue(if_nodes, F("list"), nodeListEnabled);
+  setConfigValue(if_nodes, F("bcast"), nodeBroadcastEnabled);
 
   JsonObject if_live = interfaces.createNestedObject("live");
-  if_live["en"] = receiveDirect; // UDP/Hyperion realtime
-  if_live[F("mso")] = useMainSegmentOnly;
-  if_live[F("rlm")] = realtimeRespectLedMaps;
-  if_live["port"] = e131Port;
-  if_live[F("mc")] = e131Multicast;
+  setConfigValue(if_live, "en", receiveDirect); // UDP/Hyperion realtime
+  setConfigValue(if_live, F("mso"), useMainSegmentOnly);
+  setConfigValue(if_live, F("rlm"), realtimeRespectLedMaps);
+  setConfigValue(if_live, "port", e131Port);
+  setConfigValue(if_live, F("mc"), e131Multicast);
 
   JsonObject if_live_dmx = if_live.createNestedObject("dmx");
-  if_live_dmx[F("uni")] = e131Universe;
-  if_live_dmx[F("seqskip")] = e131SkipOutOfSequence;
-  if_live_dmx[F("e131prio")] = e131Priority;
-  if_live_dmx[F("addr")] = DMXAddress;
-  if_live_dmx[F("dss")] = DMXSegmentSpacing;
-  if_live_dmx["mode"] = DMXMode;
+  setConfigValue(if_live_dmx, F("uni"), e131Universe);
+  setConfigValue(if_live_dmx, F("seqskip"), e131SkipOutOfSequence);
+  setConfigValue(if_live_dmx, F("e131prio"), e131Priority);
+  setConfigValue(if_live_dmx, F("addr"), DMXAddress);
+  setConfigValue(if_live_dmx, F("dss"), DMXSegmentSpacing);
+  setConfigValue(if_live_dmx, "mode", DMXMode);
   #ifdef WLED_ENABLE_DMX_INPUT
-    if_live_dmx[F("inputRxPin")] = dmxInputTransmitPin;
-    if_live_dmx[F("inputTxPin")] = dmxInputReceivePin;
-    if_live_dmx[F("inputEnablePin")] = dmxInputEnablePin;
-    if_live_dmx[F("dmxInputPort")] = dmxInputPort;
+    setConfigValue(if_live_dmx, F("inputRxPin"), dmxInputTransmitPin);
+    setConfigValue(if_live_dmx, F("inputTxPin"), dmxInputReceivePin);
+    setConfigValue(if_live_dmx, F("inputEnablePin"), dmxInputEnablePin);
+    setConfigValue(if_live_dmx, F("dmxInputPort"), dmxInputPort);
   #endif
 
-  if_live[F("timeout")] = realtimeTimeoutMs / 100;
-  if_live[F("maxbri")] = arlsForceMaxBri;
-  if_live[F("no-gc")] = arlsDisableGammaCorrection;
-  if_live[F("offset")] = arlsOffset;
+  setConfigValue(if_live, F("timeout"), realtimeTimeoutMs / 100);
+  setConfigValue(if_live, F("maxbri"), arlsForceMaxBri);
+  setConfigValue(if_live, F("no-gc"), arlsDisableGammaCorrection);
+  setConfigValue(if_live, F("offset"), arlsOffset);
 
 #ifndef WLED_DISABLE_ALEXA
   JsonObject if_va = interfaces.createNestedObject("va");
-  if_va[F("alexa")] = alexaEnabled;
+  setConfigValue(if_va, F("alexa"), alexaEnabled);
 
   JsonArray if_va_macros = if_va.createNestedArray("macros");
   if_va_macros.add(macroAlexaOn);
   if_va_macros.add(macroAlexaOff);
 
-  if_va["p"] = alexaNumPresets;
+  setConfigValue(if_va, "p", alexaNumPresets);
 #endif
 
 #ifndef WLED_DISABLE_MQTT
   JsonObject if_mqtt = interfaces.createNestedObject("mqtt");
-  if_mqtt["en"] = mqttEnabled;
-  if_mqtt[F("broker")] = mqttServer;
-  if_mqtt["port"] = mqttPort;
-  if_mqtt[F("user")] = mqttUser;
-  if_mqtt[F("pskl")] = strlen(mqttPass);
-  if_mqtt[F("cid")] = mqttClientID;
-  if_mqtt[F("rtn")] = retainMqttMsg;
+  setConfigValue(if_mqtt, "en", mqttEnabled);
+  setConfigValue(if_mqtt, F("broker"), mqttServer);
+  setConfigValue(if_mqtt, "port", mqttPort);
+  setConfigValue(if_mqtt, F("user"), mqttUser);
+  setConfigValue(if_mqtt, F("pskl"), strlen(mqttPass));
+  setConfigValue(if_mqtt, F("cid"), mqttClientID);
+  setConfigValue(if_mqtt, F("rtn"), retainMqttMsg);
 
   JsonObject if_mqtt_topics = if_mqtt.createNestedObject(F("topics"));
-  if_mqtt_topics[F("device")] = mqttDeviceTopic;
-  if_mqtt_topics[F("group")] = mqttGroupTopic;
+  setConfigValue(if_mqtt_topics, F("device"), mqttDeviceTopic);
+  setConfigValue(if_mqtt_topics, F("group"), mqttGroupTopic);
 #endif
 
 #ifndef WLED_DISABLE_HUESYNC
   JsonObject if_hue = interfaces.createNestedObject("hue");
-  if_hue["en"] = huePollingEnabled;
-  if_hue["id"] = huePollLightId;
-  if_hue[F("iv")] = huePollIntervalMs / 100;
+  setConfigValue(if_hue, "en", huePollingEnabled);
+  setConfigValue(if_hue, "id", huePollLightId);
+  setConfigValue(if_hue, F("iv"), huePollIntervalMs / 100);
 
   JsonObject if_hue_recv = if_hue.createNestedObject(F("recv"));
-  if_hue_recv["on"] = hueApplyOnOff;
-  if_hue_recv["bri"] = hueApplyBri;
-  if_hue_recv["col"] = hueApplyColor;
+  setConfigValue(if_hue_recv, "on", hueApplyOnOff);
+  setConfigValue(if_hue_recv, "bri", hueApplyBri);
+  setConfigValue(if_hue_recv, "col", hueApplyColor);
 
   JsonArray if_hue_ip = if_hue.createNestedArray("ip");
   for (unsigned i = 0; i < 4; i++) {
@@ -1173,24 +1287,24 @@ void serializeConfig(JsonObject root) {
 #endif
 
   JsonObject if_ntp = interfaces.createNestedObject("ntp");
-  if_ntp["en"] = ntpEnabled;
-  if_ntp[F("host")] = ntpServerName;
-  if_ntp[F("tz")] = currentTimezone;
-  if_ntp[F("offset")] = utcOffsetSecs;
-  if_ntp[F("ampm")] = useAMPM;
-  if_ntp[F("ln")] = longitude;
-  if_ntp[F("lt")] = latitude;
+  setConfigValue(if_ntp, "en", ntpEnabled);
+  setConfigValue(if_ntp, F("host"), ntpServerName);
+  setConfigValue(if_ntp, F("tz"), currentTimezone);
+  setConfigValue(if_ntp, F("offset"), utcOffsetSecs);
+  setConfigValue(if_ntp, F("ampm"), useAMPM);
+  setConfigValue(if_ntp, F("ln"), longitude);
+  setConfigValue(if_ntp, F("lt"), latitude);
 
   JsonObject ol = root.createNestedObject("ol");
-  ol[F("clock")] = overlayCurrent;
-  ol[F("cntdwn")] = countdownMode;
+  setConfigValue(ol, F("clock"), overlayCurrent);
+  setConfigValue(ol, F("cntdwn"), countdownMode);
 
-  ol["min"] = overlayMin;
-  ol[F("max")] = overlayMax;
-  ol[F("o12pix")] = analogClock12pixel;
-  ol[F("o5m")] = analogClock5MinuteMarks;
-  ol[F("osec")] = analogClockSecondsTrail;
-  ol[F("osb")] = analogClockSolidBlack;
+  setConfigValue(ol, "min", overlayMin);
+  setConfigValue(ol, F("max"), overlayMax);
+  setConfigValue(ol, F("o12pix"), analogClock12pixel);
+  setConfigValue(ol, F("o5m"), analogClock5MinuteMarks);
+  setConfigValue(ol, F("osec"), analogClockSecondsTrail);
+  setConfigValue(ol, F("osb"), analogClockSolidBlack);
 
   JsonObject timers = root.createNestedObject(F("timers"));
 
@@ -1198,50 +1312,48 @@ void serializeConfig(JsonObject root) {
   JsonArray goal = cntdwn.createNestedArray(F("goal"));
   goal.add(countdownYear); goal.add(countdownMonth); goal.add(countdownDay);
   goal.add(countdownHour); goal.add(countdownMin); goal.add(countdownSec);
-  cntdwn["macro"] = macroCountdown;
+  setConfigValue(cntdwn, "macro", macroCountdown);
 
   JsonArray timers_ins = timers.createNestedArray("ins");
-
-  for (unsigned i = 0; i < 10; i++) {
-    if (timerMacro[i] == 0 && timerHours[i] == 0 && timerMinutes[i] == 0) continue; // sunrise/sunset get saved always (timerHours=255)
-    JsonObject timers_ins0 = timers_ins.createNestedObject();
-    timers_ins0["en"] = (timerWeekday[i] & 0x01);
-    timers_ins0[F("hour")] = timerHours[i];
-    timers_ins0["min"] = timerMinutes[i];
-    timers_ins0["macro"] = timerMacro[i];
-    timers_ins0[F("dow")] = timerWeekday[i] >> 1;
-    if (i<8) {
-      JsonObject start = timers_ins0.createNestedObject("start");
-      start["mon"] = (timerMonth[i] >> 4) & 0xF;
-      start["day"] = timerDay[i];
-      JsonObject end = timers_ins0.createNestedObject("end");
-      end["mon"] = timerMonth[i] & 0xF;
-      end["day"] = timerDayEnd[i];
-    }
+  for (size_t i = 0; i < ::timers.size(); i++) {
+    const Timer& t = ::timers[i];
+    if (t.preset == 0 && t.hour == 0 && t.minute == 0) continue;
+    JsonObject ti = timers_ins.createNestedObject();
+    setConfigValue(ti, F("en"), t.isEnabled() ? 1 : 0);
+    setConfigValue(ti, F("hour"), t.hour);
+    setConfigValue(ti, F("min"), t.minute);
+    setConfigValue(ti, F("macro"), t.preset);
+    setConfigValue(ti, F("dow"), t.weekdays >> 1);
+    JsonObject start = ti.createNestedObject(F("start"));
+    setConfigValue(start, F("mon"), t.monthStart);
+    setConfigValue(start, F("day"), t.dayStart);
+    JsonObject end = ti.createNestedObject(F("end"));
+    setConfigValue(end, F("mon"), t.monthEnd);
+    setConfigValue(end, F("day"), t.dayEnd);
   }
 
   JsonObject ota = root.createNestedObject("ota");
-  ota[F("lock")] = otaLock;
-  ota[F("lock-wifi")] = wifiLock;
-  ota[F("pskl")] = strlen(otaPass);
+  setConfigValue(ota, F("lock"), otaLock);
+  setConfigValue(ota, F("lock-wifi"), wifiLock);
+  setConfigValue(ota, F("pskl"), strlen(otaPass));
   #ifndef WLED_DISABLE_OTA
-  ota[F("aota")] = aOtaEnabled;
+  setConfigValue(ota, F("aota"), aOtaEnabled);
   #endif
-  ota[F("same-subnet")] = otaSameSubnet;
+  setConfigValue(ota, F("same-subnet"), otaSameSubnet);
 
   #ifdef WLED_ENABLE_DMX
   JsonObject dmx = root.createNestedObject("dmx");
-  dmx[F("chan")] = DMXChannels;
-  dmx[F("gap")] = DMXGap;
-  dmx["start"] = DMXStart;
-  dmx[F("start-led")] = DMXStartLED;
+  setConfigValue(dmx, F("chan"), DMXChannels);
+  setConfigValue(dmx, F("gap"), DMXGap);
+  setConfigValue(dmx, "start", DMXStart);
+  setConfigValue(dmx, F("start-led"), DMXStartLED);
 
   JsonArray dmx_fixmap = dmx.createNestedArray(F("fixmap"));
   for (unsigned i = 0; i < 15; i++) {
     dmx_fixmap.add(DMXFixtureMap[i]);
   }
 
-  dmx[F("e131proxy")] = e131ProxyUniverse;
+  setConfigValue(dmx, F("e131proxy"), e131ProxyUniverse);
   #endif
 
   JsonObject usermods_settings = root.createNestedObject("um");
@@ -1255,7 +1367,7 @@ static const char s_wsec_json[] PROGMEM = "/wsec.json";
 bool deserializeConfigSec() {
   DEBUG_PRINTLN(F("Reading settings from /wsec.json..."));
 
-  if (!requestJSONBufferLock(3)) return false;
+  if (!requestJSONBufferLock(JSON_LOCK_CFG_SEC_DES)) return false;
 
   bool success = readObjectFromFile(s_wsec_json, nullptr, pDoc);
   if (!success) {
@@ -1309,7 +1421,7 @@ bool deserializeConfigSec() {
 void serializeConfigSec() {
   DEBUG_PRINTLN(F("Writing settings to /wsec.json..."));
 
-  if (!requestJSONBufferLock(4)) return;
+  if (!requestJSONBufferLock(JSON_LOCK_CFG_SEC_SER)) return;
 
   JsonObject root = pDoc->to<JsonObject>();
 
