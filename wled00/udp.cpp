@@ -6,7 +6,7 @@
 
 #define UDP_SEG_SIZE 36
 #define SEG_OFFSET (41)
-static constexpr size_t WLEDPACKETSIZE = 41+(WS2812FX::getMaxSegments()*UDP_SEG_SIZE);  // size of notifier packet - make sure this is known at compile-time
+static constexpr size_t WLEDPACKETSIZE = SEG_OFFSET + (WS2812FX::getMaxSegments()*UDP_SEG_SIZE);  // size of notifier packet - make sure this is known at compile-time
 #define UDP_IN_MAXSIZE 1472      // enough space for 490 RGB LEDs
 #define PRESUMED_NETWORK_DELAY 3 //how many ms could it take on avg to reach the receiver? This will be added to transmitted times
 
@@ -109,7 +109,7 @@ void notify(byte callMode, bool followUp)
   for (size_t i = 0; i < nsegs; i++) {
     const Segment &selseg = strip.getSegment(i);
     if (!selseg.isActive()) continue;
-    unsigned ofs = 41 + s*UDP_SEG_SIZE; //start of segment offset byte
+    unsigned ofs = SEG_OFFSET + s*UDP_SEG_SIZE; //start of segment offset byte
     udpOut[0 +ofs] = s;
     udpOut[1 +ofs] = selseg.start >> 8;
     udpOut[2 +ofs] = selseg.start & 0xFF;
@@ -158,12 +158,12 @@ void notify(byte callMode, bool followUp)
     // send global data
     DEBUG_PRINTLN(F("ESP-NOW sending first packet."));
     const size_t bufferSize = sizeof(buffer.data)/sizeof(uint8_t);
-    size_t packetSize = 41;
+    size_t packetSize = SEG_OFFSET;
     size_t s0 = 0;
     memcpy(buffer.data, udpOut, packetSize);
     // stuff as many segments in first packet as possible (normally up to 5)
     for (size_t i = 0; packetSize < bufferSize && i < s; i++) {
-      memcpy(buffer.data + packetSize, &udpOut[41+i*UDP_SEG_SIZE], UDP_SEG_SIZE);
+      memcpy(buffer.data + packetSize, &udpOut[SEG_OFFSET+i*UDP_SEG_SIZE], UDP_SEG_SIZE);
       packetSize += UDP_SEG_SIZE;
       s0++;
     }
@@ -174,7 +174,7 @@ void notify(byte callMode, bool followUp)
       buffer.packet++;
       packetSize = 0;
       for (size_t i = s0; i < s; i++) {
-        memcpy(buffer.data + packetSize, &udpOut[41+i*UDP_SEG_SIZE], UDP_SEG_SIZE);
+        memcpy(buffer.data + packetSize, &udpOut[SEG_OFFSET+i*UDP_SEG_SIZE], UDP_SEG_SIZE);
         packetSize += UDP_SEG_SIZE;
         if (packetSize + UDP_SEG_SIZE < bufferSize) continue;
         DEBUG_PRINTF_P(PSTR("ESP-NOW sending packet: %d (%u)\n"), (int)buffer.packet, packetSize+3);
@@ -289,7 +289,7 @@ static void parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
     }
     size_t inactiveSegs = 0;
     for (size_t i = 0; i < numSrcSegs && i < WS2812FX::getMaxSegments(); i++) {
-      unsigned ofs = 41 + i*udpIn[40]; //start of segment offset byte
+      unsigned ofs = 41 + i*udpIn[40]; //start of segment offset byte (version 10 and 11)
       if ((version == 11) && (ofs + 28 > bufSize)) break; // avoid reading outside of array (packet version == 11)
       if ((version > 11)  && (ofs + 36 > bufSize)) break; // avoid reading outside of array (packet version > 11)
       unsigned id = udpIn[0 +ofs];
@@ -990,7 +990,7 @@ void espNowReceiveCB(uint8_t* address, uint8_t* data, uint8_t msgLen, signed int
     }
     headerBytes = min(len - 3, size_t(SEG_OFFSET));  // first packet may contain up to 5 segments - we only want the header size without trailing segments
     memcpy(udpIn, buffer->data, len-3); // global data (41 bytes + up to 5 segments)
-    segsReceived = (len > 43) ? (len - 3 - 41) / UDP_SEG_SIZE : 0; //  prevent negative numbers of segments
+    segsReceived = (len > 43) ? (len - 3 - SEG_OFFSET) / UDP_SEG_SIZE : 0; //  prevent negative numbers of segments
   } else if (buffer->packet == packetsReceived && udpIn && ((len - 3) / UDP_SEG_SIZE) * UDP_SEG_SIZE == (len-3)) {
     // we received a packet full of segments
     if (segsReceived >= MAX_NUM_SEGMENTS) {
@@ -1001,7 +1001,7 @@ void espNowReceiveCB(uint8_t* address, uint8_t* data, uint8_t msgLen, signed int
       len = ((MAX_NUM_SEGMENTS - segsReceived) * UDP_SEG_SIZE) + 3; // we have reached max number of segments
     }
     if (len > 3) {
-      memcpy(udpIn + 41 + (segsReceived * UDP_SEG_SIZE), buffer->data, len-3);
+      memcpy(udpIn + SEG_OFFSET + (segsReceived * UDP_SEG_SIZE), buffer->data, len-3);
       segsReceived += (len - 3) / UDP_SEG_SIZE;
     }
   } else {
