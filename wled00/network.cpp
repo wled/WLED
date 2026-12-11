@@ -350,7 +350,7 @@ int getSignalQuality(int rssi)
 
 
 void fillMAC2Str(char *str, const uint8_t *mac) {
-  sprintf_P(str, PSTR("%02x%02x%02x%02x%02x%02x"), MAC2STR(mac));
+  formatHexBytes(mac, 6, str);
   byte nul = 0;
   for (int i = 0; i < 6; i++) nul |= *mac++;  // do we have 0
   if (!nul) str[0] = '\0';                    // empty string
@@ -521,9 +521,12 @@ void WiFiEvent(WiFiEvent_t event)
       DEBUG_PRINTLN(F("WiFi-E: AP Stopped"));
       break;
     #if defined(WLED_USE_ETHERNET)
-    case ARDUINO_EVENT_ETH_START:
+    case ARDUINO_EVENT_ETH_START: { // occurs before physical link connection and before ETH_CONNECTED
       DEBUG_PRINTLN(F("ETH-E: Started"));
-      break;
+      char ethHostname[64] = {'\0'};
+      getWLEDhostname(ethHostname, sizeof(ethHostname), true);
+      ETH.setHostname(ethHostname); // hostname must be set _before_ ETH connects (fixes #5831)
+    } break;
     case ARDUINO_EVENT_ETH_CONNECTED:
       {
       DEBUG_PRINTLN(F("ETH-E: Connected"));
