@@ -727,33 +727,34 @@ uint32_t WLEDGamma::inverseGamma32(uint32_t color)
 // luminous intensity) into drive space, optionally extract a white (cool or warm/cool CCT mix) and apply a vividness
 // compensation that restores peak brightness. Output is linear 16-bit, so no further gamma must be applied.
 
-// Default LED primaries: CIE 1931 xy chromaticities and luminous intensities (mcd) for typical LEDs: 625/523/468nm at 99%/78%/96% purity
+// Default LED primaries: CIE 1931 xy chromaticities and luminous intensities (mcd) for typical LEDs: 620/524/467nm at 99%/79%/98% purity
+// Data is a "common denominator" of measurements by @wladi for WS2812, WS2814, WS2815, WS2805, APA102, SK6812
 #ifndef LED_R_X
-  #define LED_R_X 0.702012f
-  #define LED_R_Y 0.294653f
+  #define LED_R_X 0.6903f
+  #define LED_R_Y 0.3070f
 #endif
 #ifndef LED_G_X
-  #define LED_G_X 0.151817f
-  #define LED_G_Y 0.715833f
+  #define LED_G_X 0.1497f
+  #define LED_G_Y 0.7228f
 #endif
 #ifndef LED_B_X
-  #define LED_B_X 0.132949f
-  #define LED_B_Y 0.059853f
+  #define LED_B_X 0.1365f
+  #define LED_B_Y 0.0527f
 #endif
 #ifndef LED_R_MCD
-  #define LED_R_MCD 550
+  #define LED_R_MCD 650
 #endif
 #ifndef LED_G_MCD
-  #define LED_G_MCD 1500
+  #define LED_G_MCD 1480
 #endif
 #ifndef LED_B_MCD
-  #define LED_B_MCD 260
+  #define LED_B_MCD 290
 #endif
 #ifndef LED_COOL_MCD
-  #define LED_COOL_MCD 2000
+  #define LED_COOL_MCD 2200
 #endif
 #ifndef LED_WARM_MCD
-  #define LED_WARM_MCD 2000
+  #define LED_WARM_MCD 2200
 #endif
 
 // luminance share (Q16) of each primary and the white channel limits
