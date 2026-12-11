@@ -15,10 +15,12 @@ constexpr uint8_t BINARY_PROTOCOL_ARTNET  = P_ARTNET; // = 1, untested!
 constexpr uint8_t BINARY_PROTOCOL_DDP     = P_DDP; // = 2
 
 static uint16_t wsLiveClientId = 0;
+static bool wsLiveFullRes = false; // peek client requested 2D frames without downsampling
 static unsigned long wsLastLiveTime = 0;
 //static uint8_t* wsFrameBuffer = nullptr;
 
 #define WS_LIVE_INTERVAL 40
+#define WS_LIVE_INTERVAL_FULL 80 // full resolution frames are larger, send them less often
 
 void wsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventType type, void * arg, uint8_t *data, size_t len)
 {
@@ -61,6 +63,7 @@ void wsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventTyp
           verboseResponse = true;
         } else if (root.containsKey("lv")) {
           wsLiveClientId = root["lv"] ? client->id() : 0;
+          wsLiveFullRes = root["lvf"] | false; // optional, off unless requested together with "lv"
         } else {
           verboseResponse = deserializeState(root);
         }
@@ -191,27 +194,33 @@ static bool sendLiveLedsWs(uint32_t wsClient)
   size_t used = strip.getLengthTotal();
 #ifdef ESP8266
   const size_t MAX_LIVE_LEDS_WS = 256U;
+  const size_t MAX_LIVE_LEDS_WS_HD = MAX_LIVE_LEDS_WS; // not enough memory for full resolution
 #else
   const size_t MAX_LIVE_LEDS_WS = 1024U;
+  const size_t MAX_LIVE_LEDS_WS_HD = 8192U; // limit for full resolution 2D preview
 #endif
+  // full resolution is 2D only; width and height are sent as one byte each
+  if (!strip.isMatrix || MAX_LIVE_LEDS_WS_HD == MAX_LIVE_LEDS_WS || Segment::maxWidth > 255 || Segment::maxHeight > 255) wsLiveFullRes = false;
   size_t n = ((used -1)/MAX_LIVE_LEDS_WS) +1; //only serve every n'th LED if count over MAX_LIVE_LEDS_WS
   size_t pos = 2;  // start of data
 #ifndef WLED_DISABLE_2D
   if (strip.isMatrix) {
     // ignore anything behid matrix (i.e. extra strip)
     used = Segment::maxWidth*Segment::maxHeight; // always the size of matrix (more or less than strip.getLengthTotal())
+    const size_t maxLeds = wsLiveFullRes ? MAX_LIVE_LEDS_WS_HD : MAX_LIVE_LEDS_WS;
     n = 1;
-    if (used > MAX_LIVE_LEDS_WS) n = 2;
-    if (used > MAX_LIVE_LEDS_WS*4) n = 4;
+    if (used > maxLeds) n = 2;
+    if (used > maxLeds*4) n = 4;
+    if (used > maxLeds*16) n = 8;
     pos = 4;
   }
 #endif
   size_t bufSize = pos + (used/n)*3;
 
   AsyncWebSocketBuffer wsBuf(bufSize);
-  if (!wsBuf) return false; //out of memory
+  if (!wsBuf) { wsLiveFullRes = false; return false; } //out of memory, retry with downsampling
   uint8_t* buffer = reinterpret_cast<uint8_t*>(wsBuf.data());
-  if (!buffer) return false; //out of memory
+  if (!buffer) { wsLiveFullRes = false; return false; } //out of memory, retry with downsampling
   buffer[0] = 'L';
   buffer[1] = 1; //version
 
@@ -244,7 +253,7 @@ static bool sendLiveLedsWs(uint32_t wsClient)
 
 void handleWs()
 {
-  if (millis() - wsLastLiveTime > WS_LIVE_INTERVAL)
+  if (millis() - wsLastLiveTime > (wsLiveFullRes ? WS_LIVE_INTERVAL_FULL : WS_LIVE_INTERVAL))
   {
     #ifdef ESP8266
     ws.cleanupClients(3);
