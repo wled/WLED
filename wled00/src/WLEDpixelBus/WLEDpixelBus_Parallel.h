@@ -187,10 +187,12 @@ bool ParallelBusContext<MaxChannels>::init(const LedTiming& timing) {
 
 template <uint8_t MaxChannels>
 void ParallelBusContext<MaxChannels>::deinit() {
-  waitForIdle();
-  abortTransmit();     // stops the hardware and releases the pins
-  releaseResources();  // frees the driver owned DMA buffers/descriptors
-  hwDeinit();          // releases the peripheral
+  if (_initialized) {
+    waitForIdle();
+    abortTransmit();   // stops the hardware and releases the pins
+  }
+  hwDeinit();          // tear down ISRs and peripheral before freeing DMA buffers
+  releaseResources();  // free driver-owned DMA buffers/descriptors
   _dmaAllocated = false;
   _bufferSize = 0;
   _initialized = false;

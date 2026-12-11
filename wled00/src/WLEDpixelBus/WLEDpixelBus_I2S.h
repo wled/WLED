@@ -132,6 +132,7 @@ private:
   DmaDesc_t* _dmaDesc[WLEDPB_I2S_DMA_BUFFER_COUNT];
   uint8_t* _dmaBuffer[WLEDPB_I2S_DMA_BUFFER_COUNT];
   volatile uint8_t _lastFilled;       // last DMA buffer that was refilled; next to refill is (_lastFilled + 1) % COUNT
+  bool _periphEnabled = false;        // guards peripheral clock disable and register access against repeated deinit()
 
   static I2sBusContext* _instances[WLEDPB_I2S_BUS_COUNT];
   static uint8_t _refCount[WLEDPB_I2S_BUS_COUNT];
