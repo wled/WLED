@@ -404,6 +404,11 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   // read multiple button configuration
   JsonObject btn_obj = hw["btn"];
   CJSON(touchThreshold, btn_obj[F("tt")]);
+  CJSON(analogBtnThreshold, btn_obj[F("at")]);
+  CJSON(analogBtnSmoothing, btn_obj[F("af")]);
+  analogBtnThreshold = constrain(analogBtnThreshold, 0, 127); // guard against out-of-range values in a hand-edited/old cfg.json
+  analogBtnSmoothing = constrain(analogBtnSmoothing, 1, 100);
+  CJSON(analogBtnIgnoreOff, btn_obj[F("ao")]);
   bool pull = btn_obj[F("pull")] | (!disablePullUp); // if true, pullup is enabled
   disablePullUp = !pull;
   JsonArray hw_btn_ins = btn_obj["ins"];
@@ -1130,6 +1135,9 @@ void serializeConfig(JsonObject root) {
   }
 
   setConfigValue(hw_btn, F("tt"), touchThreshold);
+  setConfigValue(hw_btn, F("at"), analogBtnThreshold);
+  setConfigValue(hw_btn, F("af"), analogBtnSmoothing);
+  setConfigValue(hw_btn, F("ao"), analogBtnIgnoreOff);
   setConfigValue(hw_btn, "mqtt", buttonPublishMqtt);
 
   JsonObject hw_ir = hw.createNestedObject("ir");

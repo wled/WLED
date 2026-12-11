@@ -168,14 +168,14 @@ void handleSwitch(uint8_t b)
 
 #define ANALOG_BTN_READ_CYCLE 250   // min time between two analog reading cycles
 #define STRIP_WAIT_TIME 6           // max wait time in case of strip.isUpdating()
-#define POT_SMOOTHING 0.25f         // smoothing factor for raw potentiometer readings
-#define POT_SENSITIVITY 4           // changes below this amount are noise (POT scratching, or ADC noise)
 
 void handleAnalog(uint8_t b)
 {
   static uint8_t oldRead[WLED_MAX_BUTTONS] = {0};
   static float filteredReading[WLED_MAX_BUTTONS] = {0.0f};
   unsigned rawReading;    // raw value from analogRead, scaled to 12bit
+
+  if (analogBtnIgnoreOff && bri == 0) return; // user opted to fully ignore analog button input while the strip is off
 
   DEBUG_PRINTF_P(PSTR("Analog: Reading button %u\n"), b);
 
@@ -187,15 +187,26 @@ void handleAnalog(uint8_t b)
   #endif
   yield();                            // keep WiFi task running - analog read may take several millis on ESP8266
 
-  filteredReading[b] += POT_SMOOTHING * ((float(rawReading) / 16.0f) - filteredReading[b]); // filter raw input, and scale to [0..255]
-  unsigned aRead = max(min(int(filteredReading[b]), 255), 0);                               // squash into 8bit
-  if (aRead <= POT_SENSITIVITY) aRead = 0;                                                   // make sure that 0 and 255 are used
-  if (aRead >= 255-POT_SENSITIVITY) aRead = 255;
+  const float smoothing = float(analogBtnSmoothing) / 100.0f;
+  const unsigned threshold = analogBtnThreshold;
+
+  filteredReading[b] += smoothing * ((float(rawReading) / 16.0f) - filteredReading[b]); // filter raw input, and scale to [0..255]
+  unsigned aRead = max(min(int(filteredReading[b]), 255), 0);                           // squash into 8bit
+  if (aRead <= threshold) aRead = 0;                                                    // make sure that 0 and 255 are used
+  if (aRead >= 255-threshold) aRead = 255;
 
   if (buttons[b].type == BTN_TYPE_ANALOG_INVERTED) aRead = 255 - aRead;
 
-  // remove noise & reduce frequency of UI updates
-  if (abs(int(aRead) - int(oldRead[b])) <= POT_SENSITIVITY) return;  // no significant change in reading
+  // remove noise & reduce frequency of UI updates, but always let a reading that just snapped to a true
+  // endpoint (0/255) through if it differs from the last one - otherwise, raising the threshold setting
+  // at runtime could permanently trap the reading just short of the true minimum/maximum. For the global
+  // brightness mapping specifically, only bypass while the strip is already on: if it's already off, there
+  // is nothing to "unstick", and bypassing here could wake the strip or corrupt the stored brightness
+  // purely from a settings change, without any actual input movement. Other mappings (speed, intensity,
+  // palette, color, segment opacity) are unrelated to bri, so they're never restricted by its state.
+  const bool isGlobalBrightnessMapping = !buttons[b].macroButton && !buttons[b].macroLongPress && buttons[b].macroDoublePress >= 250;
+  const bool endpointReached = (aRead == 0 || aRead == 255) && aRead != oldRead[b] && (!isGlobalBrightnessMapping || bri != 0);
+  if (!endpointReached && abs(int(aRead) - int(oldRead[b])) <= threshold) return;  // no significant change in reading
 
   DEBUG_PRINTF_P(PSTR("Analog: Raw = %u\n"), rawReading);
   DEBUG_PRINTF_P(PSTR(" Filtered = %u\n"), aRead);
@@ -216,7 +227,7 @@ void handleAnalog(uint8_t b)
     if (buttons[b].macroDoublePress >= 250) {
       // global brightness
       if (aRead == 0) {
-        briLast = bri;
+        if (bri != 0) briLast = bri; // preserve the previously stored "restore to" brightness if already off
         bri = 0;
       } else {
         if (bri == 0) strip.restartRuntime();

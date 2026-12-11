@@ -1023,6 +1023,9 @@ Swap: <select id="xw${s}" name="XW${s}">
 							addBtn(i,v.pin[0],v.type);
 						});
 						d.getElementsByName("TT")[0].value = b.tt;
+						if (b.at !== undefined) d.getElementsByName("AT")[0].value = b.at;
+						if (b.af !== undefined) d.getElementsByName("AF")[0].value = b.af;
+						if (b.ao !== undefined) d.getElementsByName("AO")[0].checked = !!b.ao;
 					}
 					let ir = c.hw.ir;
 					if (ir) {
@@ -1390,7 +1393,10 @@ Swap: <select id="xw${s}" name="XW${s}">
 			<button type="button" id="btn_rem" onclick="remBtn()">-</button>
 		</div>
 		Disable internal pull-up/down: <input type="checkbox" name="IP"><br>
-		Touch threshold: <input type="number" class="s" min="0" max="100" name="TT" required><br><br>
+		Touch threshold: <input type="number" class="s" min="0" max="100" name="TT" required><br>
+		Analog threshold: <input type="number" class="s" min="0" max="127" name="AT" required><br>
+		Analog smoothing: <input type="number" class="s" min="1" max="100" name="AF" required> %<br>
+		Ignore analog while off: <input type="checkbox" name="AO"><br><br>
 	</div>
 	<div class="sec">
 		<h3>IR Remote</h3>
