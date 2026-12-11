@@ -436,7 +436,6 @@ public:
   }
 
   void handleOverlayDraw() {
-    // the first overlay draw happens in beginStrip(), before setup() has allocated the mask
     if (!umSSDRDisplayTime || !umSSDRMask) return;
     if (umSSDRLength != strip.getLengthTotal()) { // the LED count can change at runtime without a reboot
       umSSDRLength = strip.getLengthTotal();
