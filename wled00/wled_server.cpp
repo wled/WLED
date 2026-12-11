@@ -429,6 +429,11 @@ void initServer()
     bool verboseResponse = false;
     bool isConfig = false;
 
+    if (request->url().indexOf(F("cfg")) > -1 && !inLocalSubnet(request->client()->remoteIP())) { // same restriction as /settings POST
+      serveJsonError(request, 401, ERR_DENIED);
+      return;
+    }
+
     if (!requestJSONBufferLock(JSON_LOCK_SERVER)) {
       request->deferResponse();
       return;
@@ -460,6 +465,7 @@ void initServer()
         serveJsonError(request, 401, ERR_DENIED);
         return;
       }
+      lastEditTime = millis(); // authorized settings change: restart the PIN timeout, same as /settings POST
       verboseResponse = deserializeConfig(root); //use verboseResponse to determine whether cfg change should be saved immediately
     }
     releaseJSONBufferLock();
@@ -810,10 +816,8 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
       case SUBPAGE_DMX    : strcpy_P(s, PSTR("DMX")); break;
 #endif
       case SUBPAGE_UM     : strcpy_P(s, PSTR("Usermods")); break;
-#ifndef WLED_DISABLE_2D
-      case SUBPAGE_2D     : strcpy_P(s, PSTR("2D")); break;
-#endif
       case SUBPAGE_PINREQ : strcpy_P(s, correctPIN ? PSTR("PIN accepted") : PSTR("PIN rejected")); break;
+      default             : serveMessage(request, 400, F("Not saved"), F("This page saves via /json/cfg"), 254); return; // no form handler for this page
     }
 
     if (subPage != SUBPAGE_PINREQ) strcat_P(s, PSTR(" settings saved."));

@@ -778,38 +778,6 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     UsermodManager::appendConfigData(settingsScript);
   }
 
-  if (subPage == SUBPAGE_2D) // 2D matrices
-  {
-    printSetFormValue(settingsScript,PSTR("SOMP"),strip.isMatrix);
-    #ifndef WLED_DISABLE_2D
-    settingsScript.printf_P(PSTR("maxPanels=%d;resetPanels();"),WLED_MAX_PANELS);
-    if (strip.isMatrix) {
-      printSetFormValue(settingsScript,PSTR("PW"),strip.panel.size()>0?strip.panel[0].width:8); //Set generator Width and Height to first panel size for convenience
-      printSetFormValue(settingsScript,PSTR("PH"),strip.panel.size()>0?strip.panel[0].height:8);
-      printSetFormValue(settingsScript,PSTR("MPC"),strip.panel.size());
-      // panels
-      for (unsigned i=0; i<strip.panel.size(); i++) {
-        settingsScript.printf_P(PSTR("addPanel(%d);"), i);
-        char pO[8] = { '\0' };
-        snprintf_P(pO, 7, PSTR("P%d"), i);       // WLED_WLED_MAX_PANELS is less than 100 so pO will always only be 4 characters or less
-        pO[7] = '\0';
-        unsigned l = strlen(pO);
-        // create P0B, P1B, ..., P63B, etc for other PxxX
-        pO[l] = 'B'; printSetFormValue(settingsScript,pO,strip.panel[i].bottomStart);
-        pO[l] = 'R'; printSetFormValue(settingsScript,pO,strip.panel[i].rightStart);
-        pO[l] = 'V'; printSetFormValue(settingsScript,pO,strip.panel[i].vertical);
-        pO[l] = 'S'; printSetFormCheckbox(settingsScript,pO,strip.panel[i].serpentine);
-        pO[l] = 'X'; printSetFormValue(settingsScript,pO,strip.panel[i].xOffset);
-        pO[l] = 'Y'; printSetFormValue(settingsScript,pO,strip.panel[i].yOffset);
-        pO[l] = 'W'; printSetFormValue(settingsScript,pO,strip.panel[i].width);
-        pO[l] = 'H'; printSetFormValue(settingsScript,pO,strip.panel[i].height);
-      }
-    }
-    #else
-    settingsScript.print(F("gId(\"somp\").remove(1);")); // remove 2D option from dropdown
-    #endif
-  }
-
   if (subPage == SUBPAGE_PINS) // pins info
   {
     appendGPIOinfo(settingsScript);
