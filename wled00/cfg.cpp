@@ -415,7 +415,15 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     for (JsonObject btn : hw_btn_ins) {
       uint8_t type = btn["type"] | BTN_TYPE_NONE;
       int8_t  pin  = btn["pin"][0] | -1;
+      bool validPin = false;
+      #ifdef ESP8266
+      if (type == BTN_TYPE_ANALOG || type == BTN_TYPE_ANALOG_INVERTED) {
+        pin = -1; // ESP8266 only has A0, handled without PinManager
+        validPin = true;
+      } else
+      #endif
       if (pin > -1 && PinManager::allocatePin(pin, false, PinOwner::Button)) {
+        validPin = true;
         #ifdef ARDUINO_ARCH_ESP32
         // ESP32 only: check that analog button pin is a valid ADC gpio
         if ((type == BTN_TYPE_ANALOG) || (type == BTN_TYPE_ANALOG_INVERTED)) {
@@ -454,6 +462,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
             #endif
           }
         }
+      }
+      if (validPin) {
         JsonArray hw_btn_ins_0_macros = btn["macros"];
         uint8_t press       = hw_btn_ins_0_macros[0] | 0;
         uint8_t longPress   = hw_btn_ins_0_macros[1] | 0;
@@ -476,6 +486,12 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     buttons.clear(); // clear existing buttons (just in case)
     for (size_t s = 0; s < WLED_MAX_BUTTONS && s < numPins; s++) {
       type = defTypes[s < numTypes ? s : numTypes - 1]; // use last known type to set current type if types less than pins
+      #ifdef ESP8266
+      if (type == BTN_TYPE_ANALOG || type == BTN_TYPE_ANALOG_INVERTED) {
+        buttons.emplace_back(-1, type); // ESP8266 only has A0, handled without PinManager
+        continue;
+      }
+      #endif
       if (type == BTN_TYPE_NONE || defPins[s] < 0 || !PinManager::allocatePin(defPins[s], false, PinOwner::Button)) {
         if (buttons.size() == 0) buttons.emplace_back(-1, BTN_TYPE_NONE); // add disabled button to vector (so we have at least one button defined)
         continue; // pin not available or invalid, skip configuring this GPIO
