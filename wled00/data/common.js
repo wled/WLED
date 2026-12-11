@@ -142,6 +142,8 @@ function getLoc() {
 	} else {
 		// guess the base url if WLED is behind a reverse proxy
 		let paths = l.pathname.split("/").slice(1); // first is always empty
+		// This assumes /settings/* pages are the only nested getLoc() caller
+		// Needs to be revised if other nested pages are ever added (e.g. /tools/*)
 		let settingsIndex = paths.lastIndexOf("settings");
 		paths = paths.slice(0, settingsIndex); // if we don't have "settings", remove last entry (empty / or file)
 
