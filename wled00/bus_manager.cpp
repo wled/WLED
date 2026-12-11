@@ -541,15 +541,6 @@ BusPwm::BusPwm(const BusConfig &bc)
       pinMode(_pins[i], OUTPUT);
       #else
       unsigned channel = _ledcStart + i;
-      #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-      ledcSetup(channel, _frequency, _depth - (dithering*4)); // reduce to 8bit when using dithering
-      ledcAttachPin(_pins[i], channel);
-      // LEDC timer reset credit @dedehai
-      uint8_t group = (channel / 8), timer = ((channel / 2) % 4); // same formula as in ledcSetup()
-      uint8_t ch = channel % 8;
-      esp_rom_gpio_connect_out_signal(_pins[i], ledc_periph_signal[group].sig_out0_idx + ch, _reversed, false); // apply hardware inversion if needed
-      ledc_timer_rst((ledc_mode_t)group, (ledc_timer_t)timer); // reset timer so all timers are (almost) in sync (for phase shift)
-      #else
       if (!ledcAttachChannel(_pins[i], _frequency,  _depth - (dithering*4), channel)) { // reduce to 8bit when using dithering
         // clean up on failure
         for (unsigned j = 0; j < i; j++) {
@@ -574,7 +565,6 @@ BusPwm::BusPwm(const BusConfig &bc)
       LEDC.channel_group[group].channel[ch].duty.duty = 0;
       #endif
       ledc_update_duty((ledc_mode_t)group, (ledc_channel_t)ch);
-      #endif
       #endif
     }
     _hasRgb = hasRGB(bc.type);
@@ -791,11 +781,7 @@ void BusPwm::deallocatePins() {
     #ifdef ESP8266
     digitalWrite(_pins[i], LOW); //turn off PWM interrupt
     #else
-    #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-    if (_ledcStart < WLED_MAX_ANALOG_CHANNELS) ledcDetachPin(_pins[i]);
-    #else
     if (_ledcStart < WLED_MAX_ANALOG_CHANNELS) ledcDetach(_pins[i]);
-    #endif
     esp_rom_gpio_connect_out_signal(_pins[i], SIG_GPIO_OUT_IDX, false, false); // clear signal inversion (just in case the IDF does not)
     #endif
   }

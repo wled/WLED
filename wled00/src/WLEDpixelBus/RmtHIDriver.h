@@ -18,9 +18,6 @@ by @willmmiles, 2026
 #ifdef WLEDPB_USE_RMTHI
 
 #include <esp_err.h>
-#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-#include "driver/rmt.h" // legacy driver, only used on IDF V4
-#endif
 #include "freertos/FreeRTOS.h"
 #include <stddef.h>
 #include <stdint.h>

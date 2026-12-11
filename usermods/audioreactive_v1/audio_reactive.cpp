@@ -2,16 +2,7 @@
 #include "wled.h"
 
 #ifdef ARDUINO_ARCH_ESP32
-
-#if ESP_IDF_VERSION_MAJOR >= 5
 #include <driver/i2s_std.h>   // new I2S driver - IDF v5.x and v6.x (legacy driver removed in IDF v6.0)
-#else
-#include <driver/i2s.h>       // legacy I2S driver - IDF v4.x only
-#if defined(CONFIG_IDF_TARGET_ESP32)
-#include <driver/adc.h>  // legacy ADC driver causes bootloops in V5
-#endif
-#endif
-
 #endif
 
 #if defined(ARDUINO_ARCH_ESP32) && (defined(WLED_DEBUG) || defined(SR_DEBUG))
@@ -127,10 +118,6 @@ static uint8_t binNum = 8;           // Used to select the bin for FFT based bea
 #ifdef ARDUINO_ARCH_ESP32
 #if !defined(UM_AUDIOREACTIVE_USE_ESPDSP_FFT) && (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32))
 #define UM_AUDIOREACTIVE_USE_ARDUINO_FFT // use ArduinoFFT library for FFT instead of ESP-IDF DSP library by default on ESP32 and S3
-#endif
-
-#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(4, 4, 0)
-#define UM_AUDIOREACTIVE_USE_ARDUINO_FFT // DSP FFT library is not available in ESP-IDF < 4.4
 #endif
 
 #ifdef UM_AUDIOREACTIVE_USE_ARDUINO_FFT
@@ -565,10 +552,7 @@ void FFTcode(void * parameter)
     autoResetPeak();
     detectSamplePeak();
 
-    #if !defined(I2S_GRAB_ADC1_COMPLETELY) && (ESP_IDF_VERSION_MAJOR < 5)
-    if ((audioSource == nullptr) || (audioSource->getType() != AudioSource::Type_I2SAdc))  // the "delay trick" does not help for analog ADC
-    #endif
-      vTaskDelayUntil( &xLastWakeTime, xFrequency);        // release CPU, and let I2S fill its buffers
+    vTaskDelayUntil( &xLastWakeTime, xFrequency);        // release CPU, and let I2S fill its buffers
 
   } // for(;;)ever
 } // FFTcode() task end
@@ -881,7 +865,7 @@ class AudioReactive : public Usermod {
     static const char _dynamics[];
     static const char _frequency[];
     static const char _inputLvl[];
-#if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: legacy ADC-over-I2S on IDF v4, ADC continuous driver on IDF v5/v6
+#if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
     static const char _analogmic[];
 #endif
     static const char _digitalmic[];
@@ -1307,11 +1291,7 @@ class AudioReactive : public Usermod {
       size_t packetSize = fftUdp.parsePacket();
 #ifdef ARDUINO_ARCH_ESP32
       if ((packetSize > 0) && ((packetSize < 5) || (packetSize > UDPSOUND_MAX_PACKET)))
-        #if ESP_IDF_VERSION_MAJOR < 5
-        fftUdp.flush(); // discard invalid packets (too small or too big) - only works on esp32
-        #else
-        fftUdp.clear(); // function was renamed in newer frameworks
-        #endif
+        fftUdp.clear(); // discard invalid packets (too small or too big) - only works on esp32
 #endif
       if ((packetSize > 5) && (packetSize <= UDPSOUND_MAX_PACKET)) {
         //DEBUGSR_PRINTLN("Received UDP Sync Packet");
@@ -1380,14 +1360,6 @@ class AudioReactive : public Usermod {
 
 #ifdef ARDUINO_ARCH_ESP32
 
-#if ESP_IDF_VERSION_MAJOR < 5
-      // Reset I2S peripheral for good measure (legacy driver only - the new driver cleans up after itself)
-      i2s_driver_uninstall(I2S_NUM_0);   // E (696) I2S: i2s_driver_uninstall(2006): I2S port 0 has not installed
-      #if !defined(CONFIG_IDF_TARGET_ESP32C3)
-        delay(100);
-        periph_module_reset(PERIPH_I2S0_MODULE);   // not possible on -C3, neither on esp-idf V5
-      #endif
-#endif
       delay(100);         // Give that poor microphone some time to setup.
       useBandPassFilter = false; // filter cuts lowest and highest frequency bands from FFT result (use on very noisy mic inputs)
       useMicFilter = true;       // filter fixes aliasing to base & highest frequency bands and reduces noise floor (recommended for all mic inputs)
@@ -1447,14 +1419,10 @@ class AudioReactive : public Usermod {
           break;
 
       #if defined(AR_ANALOG_MIC_SUPPORTED)
-        // analog microphone input - ADC over I2S on IDF v4 (classic ESP32), ADC continuous driver on IDF v5/v6
+        // analog microphone input - ADC continuous driver on IDF v5/v6
         case 0:
           DEBUGSR_PRINTLN(F("AR: Analog Microphone (left channel only)."));
-        #if defined(AR_ANALOG_MIC_I2S_ADC)
-          audioSource = new I2SAdcSource(SAMPLE_RATE, BLOCK_SIZE);
-        #else
           audioSource = new AdcContinuousSource(SAMPLE_RATE, samplesFFT); // note: ADCmanager uses 128byte blocks internally, we need to pass the number of samples we want per readSamples()
-        #endif
           delay(100);
           useBandPassFilter = true;  // PDM bandpass filter seems to help for bad quality analog
           if (audioSource) audioSource->initialize(audioPin);
@@ -1629,11 +1597,7 @@ class AudioReactive : public Usermod {
             have_new_sample = receiveAudioData();
             if (have_new_sample) last_UDPTime = millis();
 #ifdef ARDUINO_ARCH_ESP32
-            #if ESP_IDF_VERSION_MAJOR < 5
-            else fftUdp.flush(); // Flush udp input buffers if we haven't read it - avoids hickups in receive mode. Does not work on 8266.
-            #else
-            else fftUdp.clear(); // function was renamed in newer frameworks
-            #endif
+            else fftUdp.clear(); // discard unread udp input buffers - avoids hickups in receive mode. Does not work on 8266.
 #endif
             lastTime = millis();
           }
@@ -2029,7 +1993,7 @@ class AudioReactive : public Usermod {
       top[FPSTR(_addPalettes)] = addPalettes;
 
 #ifdef ARDUINO_ARCH_ESP32
-    #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: legacy ADC-over-I2S on IDF v4, ADC continuous driver on IDF v5/v6
+    #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
       JsonObject amic = top.createNestedObject(FPSTR(_analogmic));
       amic["pin"] = audioPin;
     #endif
@@ -2095,7 +2059,7 @@ class AudioReactive : public Usermod {
       configComplete &= getJsonValue(top[FPSTR(_addPalettes)], addPalettes);
 
 #ifdef ARDUINO_ARCH_ESP32
-    #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: legacy ADC-over-I2S on IDF v4, ADC continuous driver on IDF v5/v6
+    #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
       configComplete &= getJsonValue(top[FPSTR(_analogmic)]["pin"], audioPin);
     #else
       audioPin = -1; // MCU does not support analog mic
@@ -2151,7 +2115,7 @@ class AudioReactive : public Usermod {
 #ifdef ARDUINO_ARCH_ESP32
       uiScript.print(F("uxp=ux+':digitalmic:pin[]';")); // uxp = shortcut for AudioReactive:digitalmic:pin[]
       uiScript.print(F("dd=addDropdown(ux,'digitalmic:type');"));
-    #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: legacy ADC-over-I2S on IDF v4, ADC continuous driver on IDF v5/v6
+    #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
       uiScript.print(F("addOption(dd,'Generic Analog',0);"));
     #endif
       uiScript.print(F("addOption(dd,'Generic I2S',1);"));
@@ -2318,7 +2282,7 @@ const char AudioReactive::_config[]     PROGMEM = "config";
 const char AudioReactive::_dynamics[]   PROGMEM = "dynamics";
 const char AudioReactive::_frequency[]  PROGMEM = "frequency";
 const char AudioReactive::_inputLvl[]   PROGMEM = "inputLevel";
-#if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: legacy ADC-over-I2S on IDF v4, ADC continuous driver on IDF v5/v6
+#if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
 const char AudioReactive::_analogmic[]  PROGMEM = "analogmic";
 #endif
 const char AudioReactive::_digitalmic[] PROGMEM = "digitalmic";

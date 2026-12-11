@@ -18,7 +18,6 @@ IDF V5 support: rmt_ll compatibility layer, no legacy driver dependency
 #include "riscv/interrupt.h"
 #endif
 
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 // ---- IDF V5 compatibility layer ----
 // The legacy RMT driver (driver/rmt.h) is deprecated on IDF5; the few legacy types, constants and rmt_ll helpers this driver relies on are re-declared here
 #include "soc/rmt_struct.h"
@@ -75,141 +74,6 @@ static inline uint32_t rmt_ll_tx_get_channel_status(rmt_dev_t *dev, uint32_t cha
 #endif
 }
 
-#elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 0, 0)
-#include "hal/rmt_ll.h"
-#define RMTMEM_WORD(chan, idx) RMTMEM.chan[chan].data32[idx]
-#else
-/* Shims for older ESP-IDF v3; we can safely assume original ESP32 */
-#include "soc/rmt_struct.h"
-
-#define RMTMEM_WORD(chan, idx) RMTMEM.chan[chan].data32[idx]
-
-// Selected RMT API functions borrowed from ESP-IDF v4.4.8
-// components/hal/esp32/include/hal/rmt_ll.h
-// Copyright 2019 Espressif Systems (Shanghai) PTE LTD
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-
-__attribute__((always_inline))
-static inline void rmt_ll_tx_reset_pointer(rmt_dev_t *dev, uint32_t channel)
-{
-  dev->conf_ch[channel].conf1.mem_rd_rst = 1;
-  dev->conf_ch[channel].conf1.mem_rd_rst = 0;
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_tx_start(rmt_dev_t *dev, uint32_t channel)
-{
-  dev->conf_ch[channel].conf1.tx_start = 1;
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_tx_stop(rmt_dev_t *dev, uint32_t channel)
-{
-  RMTMEM.chan[channel].data32[0].val = 0;
-  dev->conf_ch[channel].conf1.tx_start = 0;
-  dev->conf_ch[channel].conf1.mem_rd_rst = 1;
-  dev->conf_ch[channel].conf1.mem_rd_rst = 0;
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_tx_enable_pingpong(rmt_dev_t *dev, uint32_t channel, bool enable)
-{
-  dev->apb_conf.mem_tx_wrap_en = enable;
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_tx_enable_loop(rmt_dev_t *dev, uint32_t channel, bool enable)
-{
-  dev->conf_ch[channel].conf1.tx_conti_mode = enable;
-}
-
-__attribute__((always_inline))
-static inline uint32_t rmt_ll_tx_get_channel_status(rmt_dev_t *dev, uint32_t channel)
-{
-  return dev->status_ch[channel];
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_tx_set_limit(rmt_dev_t *dev, uint32_t channel, uint32_t limit)
-{
-  dev->tx_lim_ch[channel].limit = limit;
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_enable_interrupt(rmt_dev_t *dev, uint32_t mask, bool enable)
-{
-  if (enable) {
-    dev->int_ena.val |= mask;
-  } else {
-    dev->int_ena.val &= ~mask;
-  }
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_enable_tx_end_interrupt(rmt_dev_t *dev, uint32_t channel, bool enable)
-{
-  dev->int_ena.val &= ~(1 << (channel * 3));
-  dev->int_ena.val |= (enable << (channel * 3));
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_enable_tx_err_interrupt(rmt_dev_t *dev, uint32_t channel, bool enable)
-{
-  dev->int_ena.val &= ~(1 << (channel * 3 + 2));
-  dev->int_ena.val |= (enable << (channel * 3 + 2));
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_enable_tx_thres_interrupt(rmt_dev_t *dev, uint32_t channel, bool enable)
-{
-  dev->int_ena.val &= ~(1 << (channel + 24));
-  dev->int_ena.val |= (enable << (channel + 24));
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_clear_tx_end_interrupt(rmt_dev_t *dev, uint32_t channel)
-{
-  dev->int_clr.val = (1 << (channel * 3));
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_clear_tx_err_interrupt(rmt_dev_t *dev, uint32_t channel)
-{
-  dev->int_clr.val = (1 << (channel * 3 + 2));
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_clear_tx_thres_interrupt(rmt_dev_t *dev, uint32_t channel)
-{
-  dev->int_clr.val = (1 << (channel + 24));
-}
-
-__attribute__((always_inline))
-static inline uint32_t rmt_ll_get_tx_thres_interrupt_status(rmt_dev_t *dev)
-{
-  uint32_t status =  dev->int_st.val;
-  return (status & 0xFF000000) >> 24; // TODO: this is probably wrong for C5 and C6, needs investigation
-}
-
-__attribute__((always_inline))
-static inline void rmt_ll_tx_set_mem_blocks(rmt_dev_t *dev, uint32_t channel, uint8_t block_num)
-{
-    dev->conf_ch[channel].conf0.mem_size = block_num;
-}
-
-#endif
-
 
 // *********************************
 // Select method for binding interrupt
@@ -221,12 +85,8 @@ static inline void rmt_ll_tx_set_mem_blocks(rmt_dev_t *dev, uint32_t channel, ui
 
 #if defined(CONFIG_BTDM_CTRL_HLI) && !defined(__riscv)
 // Espressif's bluetooth driver offers a helpful sharing layer; bring in the interrupt management calls
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 #include "esp_cpu.h"      // esp_cpu_get_core_id()
 #include "rom/ets_sys.h"  // intr_matrix_set()
-#else
-#include "hal/interrupt_controller_hal.h"
-#endif
 extern "C" esp_err_t hli_intr_register(intr_handler_t handler, void* arg, uint32_t intr_reg, uint32_t intr_mask);
 
 #else /* !CONFIG_BTDM_CTRL_HLI*/
@@ -248,26 +108,12 @@ extern "C" void ld_include_hli_vectors_rmt();   // an object with an address, bu
 #define INT_LEVEL_FLAG ESP_INTR_FLAG_LEVEL5
 #endif
 
-// ESP-IDF v3 cannot enable high priority interrupts through the API at all;
-// and ESP-IDF v4 on XTensa cannot enable Level 5 due to incorrect interrupt descriptor tables
-#if !defined(__XTENSA__) || (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)) || ((ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 0, 0) && CONFIG_ESP_SYSTEM_CHECK_INT_LEVEL_5))
 #define NEOESP32_RMT_CAN_USE_INTR_ALLOC
 
-// XTensa cores require the assembly bridge
-#ifdef __XTENSA__
-#define HI_IRQ_HANDLER nullptr
-#define HI_IRQ_HANDLER_ARG ld_include_hli_vectors_rmt
-#else
+#ifndef __XTENSA__
 #define HI_IRQ_HANDLER NeoEsp32RmtMethodISR
 #define HI_IRQ_HANDLER_ARG nullptr
 #endif
-
-#else
-/* !CONFIG_BTDM_CTRL_HLI && !NEOESP32_RMT_CAN_USE_INTR_ALLOC */
-// This is the index of the LV5 interrupt vector - see interrupt descriptor table in idf components/hal/esp32/interrupt_descriptor_table.c
-#define ESP32_LV5_IRQ_INDEX 26
-
-#endif  /* NEOESP32_RMT_CAN_USE_INTR_ALLOC */
 #endif  /* CONFIG_BTDM_CTRL_HLI */
 
 
@@ -326,7 +172,6 @@ static void IRAM_ATTR RmtFillBuffer(uint8_t channel, const byte** src_ptr, const
 
   if (rmtToWrite > 0) {
     // Add end event (zero durations = EOF marker); the output keeps the level of bit0's second phase (low)
-    // note: the bitfield types differ between IDF4 (uint32_t) and IDF5 (uint16_t)
     rmt_item32_t bit0Word;
     bit0Word.val = bit0;
     rmt_item32_t endMark = {};
@@ -346,7 +191,6 @@ static void IRAM_ATTR RmtStartWrite(uint8_t channel, NeoEsp32RmtHIChannelState& 
   // Fill the first part of the buffer with a reset event
   // FUTURE: we could do timing analysis with the last interrupt on this channel
   // Use 8 words to stay aligned with the buffer fill logic
-  // note: the bitfield types differ between IDF4 (uint32_t) and IDF5 (uint16_t)
 
   rmt_item32_t bit0Word;
   bit0Word.val = state.rmtBit0;
@@ -453,30 +297,18 @@ esp_err_t RmtHiDriver::Install(uint8_t channel, uint32_t rmtBit0, uint32_t rmtBi
   // hook up another handler.
   err = hli_intr_register(NeoEsp32RmtMethodISR, nullptr, (uintptr_t) &RMT.int_st, 0xFF000000);
   // 25 is the magic number of the bluetooth ISR on ESP32 - see soc/soc.h.
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
   intr_matrix_set(esp_cpu_get_core_id(), ETS_RMT_INTR_SOURCE, 25);
   ESP_INTR_ENABLE(25);
 #else
-  intr_matrix_set(cpu_hal_get_core_id(), ETS_RMT_INTR_SOURCE, 25);
-  intr_cntrl_ll_enable_interrupts(1<<25);
-#endif
-#elif defined(NEOESP32_RMT_CAN_USE_INTR_ALLOC)
   // Use the platform code to allocate the interrupt
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0) && defined(__XTENSA__)
+#if defined(__XTENSA__)
   // IDF5 requires handler and arg to be NULL for high level (assembly vectored) interrupts;
   // reference the bridge's guard symbol so the linker keeps the .S file
   static volatile const void*  __attribute__((used)) pleaseLinkAssembly = (void*) ld_include_hli_vectors_rmt;
   err = esp_intr_alloc(ETS_RMT_INTR_SOURCE, INT_LEVEL_FLAG | ESP_INTR_FLAG_IRAM, nullptr, nullptr, &isrHandle);
 #else
-  // If we need the additional assembly bridge, we pass it as the "arg" to the IDF so it gets linked in
   err = esp_intr_alloc(ETS_RMT_INTR_SOURCE, INT_LEVEL_FLAG | ESP_INTR_FLAG_IRAM, HI_IRQ_HANDLER, (void*) HI_IRQ_HANDLER_ARG, &isrHandle);
 #endif
-  //err = ESP_ERR_NOT_FINISHED;
-#else
-  // Broken IDF API does not allow us to reserve the interrupt; do it manually
-  static volatile const void*  __attribute__((used)) pleaseLinkAssembly = (void*) ld_include_hli_vectors_rmt;
-  intr_matrix_set(xPortGetCoreID(), ETS_RMT_INTR_SOURCE, ESP32_LV5_IRQ_INDEX);
-  ESP_INTR_ENABLE(ESP32_LV5_IRQ_INDEX);
 #endif
 
   if (err != ESP_OK) {
@@ -521,10 +353,8 @@ esp_err_t RmtHiDriver::Install(uint8_t channel, uint32_t rmtBit0, uint32_t rmtBi
   rmt_ll_tx_enable_loop(&RMT, channel, false);
   rmt_ll_tx_enable_pingpong(&RMT, channel, true);
   rmt_ll_tx_set_limit(&RMT, channel, state->batchSize);
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
   rmt_ll_tx_enable_carrier_modulation(&RMT, channel, false); // disable carrier modulation, its enabled by default in V5
   rmt_ll_tx_fix_idle_level(&RMT, channel, 0, true);          // just in case, set idle low (TODO: need to invert if inverted output)
-#endif
 
   driverState[channel] = state;
 
@@ -552,11 +382,7 @@ esp_err_t  RmtHiDriver::Uninstall(uint8_t channel) {
   if (driverState[channelIndex]) return ESP_OK; // done
   }
 
-#if defined(NEOESP32_RMT_CAN_USE_INTR_ALLOC)
   esp_intr_free(isrHandle);
-#else
-  ESP_INTR_DISABLE(ESP32_LV5_IRQ_INDEX);
-#endif
 
   heap_caps_free(driverState);
   driverState = nullptr;

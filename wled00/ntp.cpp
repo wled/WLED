@@ -203,11 +203,7 @@ void handleNetworkTime()
     if (millis() - ntpPacketSentTime > 10000)
     {
       #ifdef ARDUINO_ARCH_ESP32   // I had problems using udp.flush() on 8266
-      #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-        while (ntpUdp.parsePacket() > 0) ntpUdp.clear();  // flush() is deprecated in arduino-esp32 3.x.y
-      #else
-        while (ntpUdp.parsePacket() > 0) ntpUdp.flush(); // flush any existing packets
-      #endif
+      while (ntpUdp.parsePacket() > 0) ntpUdp.clear();
       #endif
       if (!ntpServerIP.fromString(ntpServerName)) // check if server is IP or domain
       {
@@ -296,11 +292,7 @@ static bool checkNTPResponse()
   int cb = ntpUdp.parsePacket();
   if (cb < NTP_MIN_PACKET_SIZE) {
     #ifdef ARDUINO_ARCH_ESP32   // I had problems using udp.flush() on 8266
-    #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-      if (cb > 0) ntpUdp.clear();  // flush() is deprecated in arduino-esp32 3.x.y
-    #else
-      if (cb > 0) ntpUdp.flush();  // this avoids memory leaks on esp32
-    #endif
+    if (cb > 0) ntpUdp.clear();
     #endif
     return false;
   }
