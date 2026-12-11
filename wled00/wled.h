@@ -115,6 +115,9 @@
     #include <LittleFS.h>
   #endif
   #include "esp_task_wdt.h"
+  #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0)
+  #include <esp32_hal_i2c_shim.h>
+  #endif
   #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
   #include <wled_ADCmanager.h>
   #endif
