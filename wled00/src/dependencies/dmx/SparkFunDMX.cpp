@@ -42,10 +42,8 @@ static int currentChannel = 0;
 #endif
 
 // Some new MCUs (-S2, -C3) don't have HardwareSerial(2)
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 2, 0)
-  #if SOC_UART_NUM < 3
-  #error DMX output is not possible on your MCU, as it does not have HardwareSerial(2)
-  #endif
+#if SOC_UART_NUM < 3
+#error DMX output is not possible on your MCU, as it does not have HardwareSerial(2)
 #endif
 
 static HardwareSerial DMXSerial(2);
