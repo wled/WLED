@@ -950,6 +950,9 @@ uint8_t realtimeBroadcast(uint8_t type, IPAddress client, uint16_t length, const
 }
 
 #ifndef WLED_DISABLE_ESPNOW
+static constexpr size_t ESPNOW_MAXSEGS = MAX_NUM_SEGMENTS;  // ESP-NOW is not limited by the 1460 byte UDP payload
+static constexpr size_t ESPNOW_PACKETSIZE = SEG_OFFSET + ESPNOW_MAXSEGS * UDP_SEG_SIZE;
+
 // ESP-NOW message sent callback function
 void espNowSentCB(uint8_t* address, uint8_t status) {
     DEBUG_PRINTF_P(PSTR("Message sent to " MACSTR ", status: %d\n"), MAC2STR(address), status);
@@ -1004,7 +1007,7 @@ void espNowReceiveCB(uint8_t* address, uint8_t* data, uint8_t msgLen, signed int
   if (buffer->packet == 0) {
     packetsReceived = 0; // it will increment later (this is to make sure we start counting packets correctly)
     if (udpIn == nullptr) {
-      udpIn = (uint8_t *)p_calloc(WLEDPACKETSIZE, sizeof(uint8_t)); // we cannot use stack as we are in callback
+      udpIn = (uint8_t *)p_calloc(ESPNOW_PACKETSIZE, sizeof(uint8_t)); // we cannot use stack as we are in callback
       if (!udpIn) return; // memory alocation failed
       DEBUG_PRINTLN(F("ESP-NOW inited UDP buffer."));
     }
@@ -1047,7 +1050,7 @@ void espNowReceiveCB(uint8_t* address, uint8_t* data, uint8_t msgLen, signed int
       if (millis() - lastProcessed > 250) {
         DEBUG_PRINTLN(F("ESP-NOW processing complete message."));
         // Do not count missing header bytes as received data.
-        size_t udpSize = headerBytes < SEG_OFFSET ? headerBytes : min(WLEDPACKETSIZE, size_t(SEG_OFFSET + segsReceived * UDP_SEG_SIZE));
+        size_t udpSize = headerBytes < SEG_OFFSET ? headerBytes : min(ESPNOW_PACKETSIZE, size_t(SEG_OFFSET + segsReceived * UDP_SEG_SIZE));
         if (parseNotifyPacket(udpIn, udpSize)) lastProcessed = millis();
       } else {
       DEBUG_PRINTLN(F("ESP-NOW ignoring complete message."));
