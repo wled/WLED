@@ -161,7 +161,11 @@ function B()          { window.open(getURL("/settings"),"_self"); }
 var timeout;
 function showToast(text, error = false) {
 	var x = gId("toast");
-	if (!x) return;
+	if (!x) { // not every page has its own
+		x = cE("div");
+		x.id = "toast";
+		d.body.appendChild(x);
+	}
 	x.innerHTML = text;
 	x.className = error ? "error":"show";
 	clearTimeout(timeout);
