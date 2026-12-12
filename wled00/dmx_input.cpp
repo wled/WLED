@@ -125,9 +125,10 @@ bool DMXInput::installDriver()
   DEBUG_PRINTF("DMX enable pin is: %u\n", enPin);
   dmx_set_pin(inputPortNum, txPin, rxPin, enPin);
 
-  // Set initial DMX start address and personality
+  // Set initial DMX start address and personality (16-bit modes have no RDM personality)
   dmx_set_start_address(inputPortNum, DMXAddress);
-  dmx_set_current_personality(inputPortNum, DMXMode);
+  if (DMXMode >= DMX_MODE_SINGLE_RGB && DMXMode <= DMX_MODE_PRESET)
+    dmx_set_current_personality(inputPortNum, DMXMode);
 
   // Register RDM callbacks for start address and personality changes
   rdm_register_dmx_start_address(inputPortNum, rdmAddressChangedCb, this);
@@ -279,7 +280,7 @@ void DMXInput::checkAndUpdateConfig()
    */
 
   const uint8_t currentPersonality = dmx_get_current_personality(inputPortNum);
-  if (currentPersonality != DMXMode) {
+  if (DMXMode >= DMX_MODE_SINGLE_RGB && DMXMode <= DMX_MODE_PRESET && currentPersonality != DMXMode) { // 16-bit modes have no RDM personality
     DEBUG_PRINTF("DMX personality has changed from %d to %d\n", currentPersonality, DMXMode);
     dmx_set_current_personality(inputPortNum, DMXMode);
   }

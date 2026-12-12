@@ -350,6 +350,12 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define DMX_MODE_EFFECT_SEGMENT   8            //trigger standalone effects of WLED (15 channels per segment)
 #define DMX_MODE_EFFECT_SEGMENT_W 9            //trigger standalone effects of WLED (18 channels per segment)
 #define DMX_MODE_PRESET           10           //apply presets (1 channel)
+#define DMX_MODE_MULTIPLE_RGB16   11           //every LED is addressed with its own 16-bit RGB (ledCount * 6 channels, MSB first)
+#define DMX_MODE_MULTIPLE_RGBW16  12           //every LED is addressed with its own 16-bit RGBW (ledCount * 8 channels, MSB first)
+#define DMX_MODE_MULTIPLE_DRGB16  13           //16-bit master dimmer + every LED 16-bit RGB (ledCount * 6 + 2 channels)
+#define DMX_MODE_MULTIPLE_DRGBW16 14           //16-bit master dimmer + every LED 16-bit RGBW (ledCount * 8 + 2 channels)
+#define DMX_MODE_SINGLE_RGB16     15           //all LEDs same 16-bit RGB color (6 channels, MSB first)
+#define DMX_MODE_SINGLE_DRGB16    16           //16-bit master dimmer + all LEDs same 16-bit RGB (8 channels, MSB first)
 
 //Light capability byte (unused) 0bRCCCTTTT
 //bits 0/1/2/3: specifies a type of LED driver. A single "driver" may have different chip models but must have the same protocol/behavior

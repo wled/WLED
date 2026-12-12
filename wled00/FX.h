@@ -868,6 +868,8 @@ class WS2812FX {
       // true private variables
       _pixels(nullptr),
       _pixelCCT(nullptr),
+      _pixels16(nullptr),
+      _pixels16Len(0),
       _suspend(false),
       _brightness16(DEFAULT_BRIGHTNESS << 8),
       _length(DEFAULT_LED_COUNT),
@@ -877,6 +879,7 @@ class WS2812FX {
       _targetFps(WLED_FPS),
       _poweringOnOff(0),
       _isServicing(false),
+      _realtime16Pending(false),
       _isOffRefreshRequired(false),
       _hasWhiteChannel(false),
       _triggered(false),
@@ -896,6 +899,7 @@ class WS2812FX {
 
     ~WS2812FX() {
       p_free(_pixels);
+      p_free(_pixels16);
       p_free(_pixelCCT); // just in case
       d_free(customMappingTable);
       _mode.clear();
@@ -937,6 +941,7 @@ class WS2812FX {
     }
 
     void setRealtimePixelColor(unsigned i, uint32_t c);
+    void setRealtimePixelColor16(unsigned i, uint16_t r, uint16_t g, uint16_t b, uint16_t w);
     inline void setPixelColor(unsigned n, uint32_t c) const   {
       #ifdef WLED_DISABLE_GLOBAL_PIXELBUFFER
       n = getMappedPixelIndex(n); if (n < getLengthTotal()) BusManager::setPixelColor(n, c);
@@ -1077,6 +1082,8 @@ class WS2812FX {
   private:
     uint32_t *_pixels;
     uint8_t  *_pixelCCT;
+    uint16_t *_pixels16 = nullptr; // lazily allocated side buffer (4 channels/pixel) for 16-bit realtime frames
+    size_t    _pixels16Len = 0;    // number of pixels the side buffer can hold
     std::vector<Segment> _segments;
 
     volatile bool _suspend;
@@ -1091,6 +1098,7 @@ class WS2812FX {
     uint8_t  _poweringOnOff; // global power transition in progress: TRANSITION_POWER_ON/OFF, 0 = none (suppresses new segment transitions, see Segment::startTransition())
 
     bool _isServicing;
+    bool _realtime16Pending = false; // a 16-bit realtime frame is buffered in _pixels16 (show() paints it instead of the 8-bit _pixels)
     bool _isOffRefreshRequired; //periodic refresh is required for the strip to remain off.
     bool _hasWhiteChannel ;
     bool _triggered;

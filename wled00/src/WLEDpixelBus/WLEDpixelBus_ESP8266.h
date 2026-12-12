@@ -76,6 +76,7 @@ public:
 #endif
 
   IRAM_ATTR bool setPixelColor(uint16_t pos, uint32_t c, uint16_t wwcw) override;
+  IRAM_ATTR bool setPixelColor16(uint16_t pos, uint16_t r, uint16_t g, uint16_t b, uint16_t w, uint16_t ww, uint16_t cw) override;
   IRAM_ATTR uint32_t getPixelColor(uint16_t pix) const override;
   bool allocateEncodeBuffer(uint16_t numPixels, uint8_t bytesPerPixel) override;
   void clearEncodeBuffer() override;

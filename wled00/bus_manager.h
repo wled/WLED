@@ -119,6 +119,8 @@ class Bus {
     virtual void     clearPixels()                              {} // zero encode buffer to black (no-op for non-digital buses)
     virtual void     setStatusPixel(uint32_t c)                 {}
     virtual void     setPixelColor(unsigned pix, uint32_t c)    = 0;
+    // 16-bit per channel realtime color; default truncates to 8-bit (BusDigital overrides for 16-bit buses)
+    virtual void     setPixelColor16(unsigned pix, uint16_t r, uint16_t g, uint16_t b, uint16_t w) { setPixelColor(pix, RGBW32(scale16To8(r), scale16To8(g), scale16To8(b), scale16To8(w))); }
     virtual void     setBrightness(uint8_t b)                   { setBrightness16((uint16_t)b << 8); };
     virtual void     setBrightness16(uint16_t b)                { _bri16 = b; };
     virtual void     setColorOrder(uint8_t co)                  {}
@@ -234,6 +236,7 @@ class BusDigital : public Bus {
     void clearPixels() override;
     void setStatusPixel(uint32_t c) override;
     [[gnu::hot]] void setPixelColor(unsigned pix, uint32_t c) override;
+    [[gnu::hot]] void setPixelColor16(unsigned pix, uint16_t r, uint16_t g, uint16_t b, uint16_t w) override;
     void setColorOrder(uint8_t colorOrder) override;
     [[gnu::hot]] uint32_t getPixelColor(unsigned pix) const override;
     uint8_t  getColorOrder() const override  { return _colorOrder; }
@@ -466,6 +469,7 @@ namespace BusManager {
 
   void updateGammaUse(bool forceTableUpdate = false);
   [[gnu::hot]] void     setPixelColor(unsigned pix, uint32_t c);
+  [[gnu::hot]] void     setPixelColor16(unsigned pix, uint16_t r, uint16_t g, uint16_t b, uint16_t w);
   [[gnu::hot]] uint32_t getPixelColor(unsigned pix);
   void        clearPixels(size_t n); // zero all bus encode buffers for first n physical pixels
   void        show();

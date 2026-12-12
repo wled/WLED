@@ -231,6 +231,25 @@ public:
     writeU16(out, _idxW,  cct.ww,  bri);
     writeU16(out, _idxCW, cct.cw,  bri);
   }
+  // Fast encode -- genuine 16-bit channel values (e.g. from E1.31 16-bit DMX modes), scaled by Q8.8 bri
+  inline void encodeRGB16Full(uint16_t r, uint16_t g, uint16_t b, uint8_t* out, uint16_t bri) const {
+    writeU16Full(out, _idxR, r, bri);
+    writeU16Full(out, _idxG, g, bri);
+    writeU16Full(out, _idxB, b, bri);
+  }
+  inline void encodeRGBW16Full(uint16_t r, uint16_t g, uint16_t b, uint16_t w, uint8_t* out, uint16_t bri) const {
+    writeU16Full(out, _idxR, r, bri);
+    writeU16Full(out, _idxG, g, bri);
+    writeU16Full(out, _idxB, b, bri);
+    writeU16Full(out, _idxW, w, bri);
+  }
+  inline void encodeCCT16Full(uint16_t r, uint16_t g, uint16_t b, uint16_t ww, uint16_t cw, uint8_t* out, uint16_t bri) const {
+    writeU16Full(out, _idxR,  r,  bri);
+    writeU16Full(out, _idxG,  g,  bri);
+    writeU16Full(out, _idxB,  b,  bri);
+    writeU16Full(out, _idxW,  ww, bri);
+    writeU16Full(out, _idxCW, cw, bri);
+  }
 
   // Fast decode — 16-bit
   inline uint32_t decodeRGB16(const uint8_t* in) const {
@@ -245,6 +264,7 @@ public:
 
   // Generic slow encode/decode — handles custom and inverted color channels
   void     encodeGeneric(uint32_t c, const CctPixel& cct, uint8_t* out, uint16_t bri) const;
+  void     encodeGeneric16(uint16_t r, uint16_t g, uint16_t b, uint16_t w, uint16_t ww, uint16_t cw, uint8_t* out, uint16_t bri) const;
   uint32_t decodeGeneric(const uint8_t* in) const;
 
   // pixel color scaling functions, respect color inverted channels, split 8/16 bit for faster for-loops
@@ -297,6 +317,11 @@ private:
   // 16bit pixel helper functions
   static inline void writeU16(uint8_t* out, uint8_t idx, uint8_t val8, uint16_t bri) {
     const uint16_t v = ((uint32_t)val8 * bri) >> 8; // Note: this can "only" reach 99% as "255×255" = 65025. We do not care.
+    out[idx*2]   = v >> 8;
+    out[idx*2+1] = v & 0xFF;
+  }
+  static inline void writeU16Full(uint8_t* out, uint8_t idx, uint16_t val16, uint16_t bri) {
+    const uint16_t v = (uint16_t)(((uint32_t)val16 * bri) >> 16); // bri is Q8.8 (max 255<<8), same ~99% ceiling as writeU16()
     out[idx*2]   = v >> 8;
     out[idx*2+1] = v & 0xFF;
   }
@@ -417,6 +442,23 @@ public:
       case (4*2) | NCHF_16BIT:   _encoder.encodeRGBW16(c, out, _encBri);       break; // 16-bit RGBW (8bytes per pixel)
       case (5*2) | NCHF_16BIT:   _encoder.encodeCCT16(c, cct, out, _encBri);   break; // 16-bit CCT (10 bytes per pixel)
       default:                   _encoder.encodeGeneric(c, cct, out, _encBri); break; // inverted / special cases up to MAX_CUSTOM_CHANNELS per physical pixel
+    }
+    return true;
+  }
+
+  // Encode one pixel with genuine 16-bit channel values. 8-bit buses truncate to 8-bit;
+  // ww/cw are only used by 5-channel CCT formats.
+  virtual bool setPixelColor16(uint16_t pos, uint16_t r, uint16_t g, uint16_t b, uint16_t w, uint16_t ww, uint16_t cw) {
+    const uint8_t pixelFormat = _encoder.getPixelFormat();
+    uint8_t* out = _pixelData + (size_t)pos * _encoder.getBytesPerPixel();
+    switch (pixelFormat) {
+      case (3*2) | NCHF_16BIT:   _encoder.encodeRGB16Full(r, g, b, out, _encBri);          break;
+      case (4*2) | NCHF_16BIT:   _encoder.encodeRGBW16Full(r, g, b, w, out, _encBri);       break;
+      case (5*2) | NCHF_16BIT:   _encoder.encodeCCT16Full(r, g, b, ww, cw, out, _encBri);   break;
+      case 3:                    _encoder.encodeRGB(RGBW32(scale16To8(r), scale16To8(g), scale16To8(b), 0), out); break;
+      case 4:                    _encoder.encodeRGBW(RGBW32(scale16To8(r), scale16To8(g), scale16To8(b), scale16To8(w)), out); break;
+      case 5:                    _encoder.encodeCCT(RGBW32(scale16To8(r), scale16To8(g), scale16To8(b), 0), CctPixel{(uint16_t)((scale16To8(cw) << 8) | scale16To8(ww))}, out); break; // CctPixel packs CW in high byte, WW in low byte
+      default:                   _encoder.encodeGeneric16(r, g, b, w, ww, cw, out, _encBri); break; // custom map / inverted (encodeGeneric16 truncates if not 16-bit)
     }
     return true;
   }
