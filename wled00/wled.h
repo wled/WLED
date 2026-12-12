@@ -7,7 +7,7 @@
  */
 
 // version code in format yymmddb (b = daily build)
-#define VERSION 2607201
+#define VERSION 2612022
 
 //uncomment this if you have a "my_config.h" file you'd like to use
 //#define WLED_USE_MY_CONFIG
@@ -705,8 +705,8 @@ WLED_GLOBAL std::vector<Timer> timers;
 WLED_GLOBAL bool doAdvancePlaylist _INIT(false);
 
 //improv
-WLED_GLOBAL byte improvActive _INIT(0); //0: no improv packet received, 1: improv active, 2: provisioning
-WLED_GLOBAL byte improvError _INIT(0);
+WLED_GLOBAL byte improvActive _INIT(IMPROV_INACTIVE);
+WLED_GLOBAL ImprovError improvError _INIT(ImprovError::None);
 
 //playlists
 WLED_GLOBAL int16_t currentPlaylist _INIT(-1);

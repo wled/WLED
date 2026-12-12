@@ -555,7 +555,7 @@ Sample:
 */
 static void decodeIRJson(uint32_t code)
 {
-  char objKey[10];
+  char objKey[16];
   char fileName[16];
   String cmdStr;
   JsonObject fdo;
@@ -563,7 +563,7 @@ static void decodeIRJson(uint32_t code)
 
   if (!requestJSONBufferLock(JSON_LOCK_IR)) return;
 
-  sprintf_P(objKey, PSTR("\"0x%lX\":"), (unsigned long)code);
+  snprintf_P(objKey, sizeof(objKey), PSTR("\"0x%lX\":"), (unsigned long)code);
   strcpy_P(fileName, PSTR("/ir.json")); // for FS.exists()
 
   // attempt to read command from ir.json

@@ -53,6 +53,18 @@ int getNumVal(const String &req, uint16_t pos)
   return req.substring(pos+3).toInt();
 }
 
+// parse up to maxLen bytes from a hex string (pairs of hex digits), invalid digits read as 0
+uint8_t parseHexBytes(const char* hex, uint8_t* out, uint8_t maxLen) {
+  uint8_t len = 0;
+  if (hex) for (; len < maxLen && hex[0] && hex[1]; hex += 2) out[len++] = (hex2int(hex[0]) << 4) | hex2int(hex[1]);
+  return len;
+}
+
+// write len bytes as lowercase hex string into out
+void formatHexBytes(const uint8_t* data, uint8_t len, char* out) {
+  out[0] = '\0';
+  for (unsigned i = 0; i < len; i++) sprintf_P(out + 2*i, PSTR("%02x"), data[i]);
+}
 
 //helper to get int value with in/decrementing support via ~ syntax
 void parseNumber(const char* str, byte &val, byte minv, byte maxv)
@@ -892,10 +904,15 @@ void *d_calloc(size_t count, size_t size) {
 
 // realloc with malloc fallback, original buffer is freed if realloc fails but not copied!
 void *d_realloc_malloc(void *ptr, size_t size) {
+  if (size == 0) { // we need to handle the size=0 case separately
+    d_free(ptr);
+    return nullptr;
+  }
   void *buffer = heap_caps_realloc(ptr, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  bool reallocOK = buffer != nullptr; // realloc successful? 
   buffer = validateFreeHeap(buffer);
-  if (buffer) return buffer; // realloc successful
-  d_free(ptr); // free old buffer if realloc failed (or min heap was exceeded)
+  if (buffer) return buffer; // realloc and free-heap validation successful
+  if (!reallocOK) d_free(ptr); // free old buffer if realloc failed
   return d_malloc(size); // fallback to malloc
 }
 
@@ -914,6 +931,10 @@ void *p_calloc(size_t count, size_t size) {
 
 // realloc with malloc fallback, original buffer is freed if realloc fails but not copied!
 void *p_realloc_malloc(void *ptr, size_t size) {
+  if (size == 0) { // we need to handle the size=0 case separately
+    p_free(ptr);
+    return nullptr;
+  }
   void *buffer = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (buffer) return buffer; // realloc successful
   p_free(ptr); // free old buffer if realloc failed
@@ -1339,10 +1360,7 @@ String computeSHA1(const String& input) {
 
     // Convert to hexadecimal string
     char hexString[41];
-    for (int i = 0; i < 20; i++) {
-      sprintf(&hexString[i*2], "%02x", shaResult[i]);
-    }
-    hexString[40] = '\0';
+    formatHexBytes(shaResult, 20, hexString);
 
     return String(hexString);
   #endif
