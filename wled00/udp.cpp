@@ -10,7 +10,7 @@ static constexpr size_t WLEDPACKETSIZE = SEG_OFFSET + (WS2812FX::getMaxSegments(
 #define UDP_IN_MAXSIZE 1472      // enough space for 490 RGB LEDs
 #define PRESUMED_NETWORK_DELAY 3 //how many ms could it take on avg to reach the receiver? This will be added to transmitted times
 
-#define UDP_MAX_PACKETSIZE 1460U // maxinum size for any UDP packet (hardcoded in atduino-esp32)
+#define UDP_MAX_PACKETSIZE 1460U // maxinum size for any UDP packet (hardcoded in arduino-esp32)
 #define UDP_MAX_SEGMENTS    39   // v11 format: maximum number of trailing segment records (must not exceed UDP_MAX_PACKETSIZE)
 
 typedef struct PartialEspNowPacket {
@@ -604,8 +604,8 @@ void handleNotifications()
   {
     DEBUG_PRINTF_P(PSTR("UDP notification from: %d.%d.%d.%d, %d bytes.\n"), notifierUdp.remoteIP()[0], notifierUdp.remoteIP()[1], notifierUdp.remoteIP()[2], notifierUdp.remoteIP()[3], len);
     parseNotifyPacket(udpIn, len);
-    return;
   }
+  if (udpIn[0] == 0) return; // don't pass notify "type 0" packets to other handlers
 
   if (receiveDirect) {
     //TPM2.NET
