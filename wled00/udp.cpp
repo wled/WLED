@@ -572,7 +572,7 @@ void handleNotifications()
   packetSize = min(packetSize, maxPacketSize);   // only read what's supported on this board (depends on MAX_NUM_SEGMENTS)
 
   TempBuf<UDP_STACK_BUF_SIZE> udpInBuf(packetSize +1); // use small stack buffer for up to 640 bytes, switch to heap when larger buffer is needed
-  if (!udpInBuf) return;
+  if (!udpInBuf) { udpDropRXBuffer(isSupp ? notifier2Udp : notifierUdp); return; }
   uint8_t *udpIn = udpInBuf.data;
 
   memset(udpIn, 0, packetSize +1);       // clear buffer
