@@ -34,15 +34,15 @@ var cfg = {
 		  labels:true, pcmbot:false, pid:true, seglen:false, segpwr:false, segexp:false,
 		  css:true, hdays:false, fxdef:true, on:0, off:0, idsort: false}
 };
-// [year, month (0 -> January, 11 -> December), day, duration in days, image url]
+// [year (0 for any year), month, day, duration in days, image url]
 var hol = [
-	[0, 11, 24, 4, "https://aircoookie.github.io/xmas.png"],		// christmas
-	[0, 2, 17, 1, "https://images.alphacoders.com/491/491123.jpg"],	// st. Patrick's day
-	[2026, 3, 5, 2, "https://aircoookie.github.io/easter.png"],		// easter 2026
-	[2027, 2, 28, 2, "https://aircoookie.github.io/easter.png"],	// easter 2027
-	//[2028, 3, 16, 2, "https://aircoookie.github.io/easter.png"],	// easter 2028
-	[0, 6, 4, 1, "https://images.alphacoders.com/516/516792.jpg"],	// 4th of July
-	[0, 0, 1, 1, "https://images.alphacoders.com/119/1198800.jpg"]	// new year
+	[0, 12, 24, 4, "https://aircoookie.github.io/xmas.png"],		// christmas
+	[0, 3, 17, 1, "https://images.alphacoders.com/491/491123.jpg"],	// st. Patrick's day
+	[2027, 3, 28, 2, "https://aircoookie.github.io/easter.png"],	// easter 2027
+	[2028, 4, 16, 2, "https://aircoookie.github.io/easter.png"],	// easter 2028
+	//[2029, 4, 1, 2, "https://aircoookie.github.io/easter.png"],	// easter 2029
+	[0, 7, 4, 1, "https://images.alphacoders.com/516/516792.jpg"],	// 4th of July
+	[0, 1, 1, 1, "https://images.alphacoders.com/119/1198800.jpg"]	// new year
 ];
 
 // load iro.js sequentially to avoid 503 errors, retries until successful
@@ -195,7 +195,7 @@ function loadBg() {
 		const today = new Date();
 		for (const holiday of (hol || [])) {
 			const year = holiday[0] == 0 ? today.getFullYear() : holiday[0];
-			const holidayStart = new Date(year, holiday[1], holiday[2]);
+			const holidayStart = new Date(year, holiday[1]-1, holiday[2]);
 			const holidayEnd = new Date(holidayStart);
 			holidayEnd.setDate(holidayEnd.getDate() + holiday[3]);
 			if (today >= holidayStart && today <= holidayEnd) img.src = holiday[4];
