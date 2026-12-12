@@ -4,6 +4,7 @@
 	<meta charset="UTF-8">
 	<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 	<title>WLED Settings</title>
+	<style> html { visibility: hidden; } </style> <!-- the buttons need common.js: shown once it is loaded -->
 	<script>
 		// load common.js with retry on error
 		(function loadFiles() {
@@ -12,6 +13,7 @@
 			// note: loading style.css here causes ugly white button flashes so @import url("style.css") below inlines it for this page (only costs ~30bytes of flash)
 			l.onload = () => {
 				getLoc();
+				document.documentElement.style.visibility = 'visible';
 				loadJS(getURL('/settings/s.js?p=0'), false);
 			};
 			l.onerror = () => setTimeout(loadFiles, 100);
