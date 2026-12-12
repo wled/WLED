@@ -1,17 +1,20 @@
 #include "wled.h"
+#include "TempBuf.h"
 
 /*
  * UDP sync notifier / Realtime / Hyperion / TPM2.NET
  */
 
+#define UDP_MAX_PACKETSIZE 1460U // maxinum size for any UDP packet (hardcoded in arduino-esp32)
+#define UDP_MAX_SEGMENTS    39   // v11/v12 format: maximum number of trailing segment records (must not exceed UDP_MAX_PACKETSIZE)
+static constexpr size_t UDP_STACK_BUF_SIZE = 640; // fits header + 16 segments safely on stack
+
 #define UDP_SEG_SIZE 36
 #define SEG_OFFSET (41)
-static constexpr size_t WLEDPACKETSIZE = SEG_OFFSET + (WS2812FX::getMaxSegments()*UDP_SEG_SIZE);  // size of notifier packet - make sure this is known at compile-time
+static constexpr size_t WLEDPACKETSIZE = SEG_OFFSET + (min(WS2812FX::getMaxSegments(), unsigned(UDP_MAX_SEGMENTS)) * UDP_SEG_SIZE);  // size of notifier packet - make sure this is known at compile-time
+
 #define UDP_IN_MAXSIZE 1472      // enough space for 490 RGB LEDs
 #define PRESUMED_NETWORK_DELAY 3 //how many ms could it take on avg to reach the receiver? This will be added to transmitted times
-
-#define UDP_MAX_PACKETSIZE 1460U // maxinum size for any UDP packet (hardcoded in arduino-esp32)
-#define UDP_MAX_SEGMENTS    39   // v11 format: maximum number of trailing segment records (must not exceed UDP_MAX_PACKETSIZE)
 
 typedef struct PartialEspNowPacket {
   uint8_t magic;
@@ -40,7 +43,16 @@ void notify(byte callMode, bool followUp)
     case CALL_MODE_ALEXA:         if (!notifyAlexa)  return; break;
     default: return;
   }
-  byte udpOut[WLEDPACKETSIZE] = {'\0'}; // Warning: 2345 bytes stack for devices that support 64 segments.
+
+  // calculate max buffer size based on currently active segments
+  unsigned activeSegments = strip.getActiveSegmentsNum();
+  size_t msgMaxSize = min(SEG_OFFSET + activeSegments * UDP_SEG_SIZE, UDP_MAX_PACKETSIZE);
+
+  TempBuf<UDP_STACK_BUF_SIZE> udpOutBuf(msgMaxSize); // use small stack buffer for up to 16 active segments, switch to heap when larger buffer is needed
+  if (!udpOutBuf) return;
+  byte *udpOut = udpOutBuf.data;
+  memset(udpOut, 0, msgMaxSize);
+
   Segment& mainseg = strip.getMainSegment();
   udpOut[0] = 0; //0: wled notifier protocol 1: WARLS protocol
   udpOut[1] = callMode;
@@ -110,6 +122,8 @@ void notify(byte callMode, bool followUp)
     const Segment &selseg = strip.getSegment(i);
     if (!selseg.isActive()) continue;
     unsigned ofs = SEG_OFFSET + s*UDP_SEG_SIZE; //start of segment offset byte
+    if (ofs + UDP_SEG_SIZE > msgMaxSize) break; // stop adding segments when output buffer is fully used
+
     udpOut[0 +ofs] = s;
     udpOut[1 +ofs] = selseg.start >> 8;
     udpOut[2 +ofs] = selseg.start & 0xFF;
@@ -148,6 +162,7 @@ void notify(byte callMode, bool followUp)
     udpOut[35+ofs] = selseg.stopY & 0xFF;
     ++s;
   }
+  udpOut[39] = s; // update packet header in case the loop was truncated
 
   //uint16_t offs = SEG_OFFSET;
   //next value to be added has index: udpOut[offs + 0]
@@ -555,12 +570,10 @@ void handleNotifications()
   const size_t maxPacketSize = max(size_t(UDP_IN_MAXSIZE), WLEDPACKETSIZE);
   bool tooLarge = packetSize > maxPacketSize;
   packetSize = min(packetSize, maxPacketSize);   // only read what's supported on this board (depends on MAX_NUM_SEGMENTS)
-#if (MAX_NUM_SEGMENTS < 33)
-  uint8_t udpIn[packetSize +1];          // use a VLA when expected max size is < 1500 bytes - avoids adding RAM pressure on small boards like 8266 
-#else
-  constexpr size_t BUF_CAPACITY = WLEDPACKETSIZE > size_t(UDP_IN_MAXSIZE) ? WLEDPACKETSIZE : size_t(UDP_IN_MAXSIZE);
-  static uint8_t udpIn[BUF_CAPACITY + 1]; // use static array to prevent heap smashing 
-#endif
+
+  TempBuf<UDP_STACK_BUF_SIZE> udpInBuf(packetSize +1); // use small stack buffer for up to 640 bytes, switch to heap when larger buffer is needed
+  if (!udpInBuf) return;
+  uint8_t *udpIn = udpInBuf.data;
 
   memset(udpIn, 0, packetSize +1);       // clear buffer
   int len;
