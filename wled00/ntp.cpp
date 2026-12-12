@@ -267,10 +267,11 @@ static void sendNTPPacket()
   pbuf[14]  = 49;
   pbuf[15]  = 52;
 
-  ntpUdp.beginPacket(ntpServerIP, 123); //NTP requests are to port 123
-  ntpUdp.write(pbuf, NTP_PACKET_SIZE);
-  ntpUdp.endPacket();
-  ntpPacketSentTime = millis();
+  if (ntpUdp.beginPacket(ntpServerIP, 123)) { //NTP requests are to port 123
+    ntpUdp.write(pbuf, NTP_PACKET_SIZE);
+    ntpUdp.endPacket();
+    ntpPacketSentTime = millis();
+  }
 }
 
 static bool isValidNtpResponse(const byte* ntpPacket) {
@@ -299,9 +300,10 @@ static bool checkNTPResponse()
 
   uint32_t ntpPacketReceivedTime = millis();
   DEBUG_PRINTF_P(PSTR("NTP recv, l=%d\n"), cb);
-  byte pbuf[NTP_PACKET_SIZE];
-  ntpUdp.read(pbuf, NTP_PACKET_SIZE);                // read the packet into the buffer
-  if (cb > NTP_PACKET_SIZE) udpDropRXBuffer(ntpUdp); // drop any trailing bytes
+  byte pbuf[NTP_PACKET_SIZE] = { 0 };
+  int len = ntpUdp.read(pbuf, NTP_PACKET_SIZE);      // read the packet into the buffer
+  udpDropRXBuffer(ntpUdp);                           // drop any trailing bytes
+  if (len < NTP_MIN_PACKET_SIZE) return false;       // too small or read error -1 -> cannot be a valid NTP response
   if (!isValidNtpResponse(pbuf)) return false;       // verify we have a valid response to client
 
   Toki::Time arrived  = toki.fromNTP(pbuf + 32);

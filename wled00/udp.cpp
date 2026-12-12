@@ -213,34 +213,35 @@ void notify(byte callMode, bool followUp)
   notificationCount = followUp ? notificationCount + 1 : 0;
 }
 
-static void parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
-  //ignore notification if received within a second after sending a notification ourselves
-  if (millis() - notificationSentTime < 1000) return;
-  if (bufSize < 12) return;   // the minimal packet size is 12 bytes (version 1 from WLED 0.4)
-  if (udpIn[0] != 0) return;  // only accept wled notifier protocol
-  if (udpIn[1] > 199) return; // do not receive custom versions
+static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
+  if (bufSize < 12) return false;   // the minimal packet size is 12 bytes (version 1 from WLED 0.4)
+  if (udpIn[0] != 0) return false;  // only accept wled notifier protocol
+  if (udpIn[1] > 199) return false; // do not receive custom versions
 
   //compatibilityVersionByte:
   byte version = udpIn[11];
   DEBUG_PRINTF_P(PSTR("UDP packet version: %d\n"), (int)version);
-  if ((version < 1) || (version > 127)) return; // reject ancient formats used before WLED 0.4, and impossible versions like "-1"
+  if ((version < 1) || (version > 127)) return false; // reject ancient formats used before WLED 0.4, and impossible versions like "-1"
   // Check for minimal buffer sizes needed to parse historical versions
-  if (version == 2  && bufSize < 16) return;
-  if (version == 3  && bufSize < 17) return;
-  if (version == 4  && bufSize < 19) return;
-  if (version == 5  && bufSize < 20) return;
-  if (version > 5   && version < 8 && bufSize < 29) return;
-  if (version == 8  && bufSize < 36) return;
-  if (version == 9  && bufSize < 37) return;
-  if (version > 9   && bufSize < 39) return;
-  if (version > 10  && bufSize < 41) return;
+  if (version == 2  && bufSize < 16) return false;
+  if (version == 3  && bufSize < 17) return false;
+  if (version == 4  && bufSize < 19) return false;
+  if (version == 5  && bufSize < 20) return false;
+  if (version > 5   && version < 8 && bufSize < 29) return false;
+  if (version == 8  && bufSize < 36) return false;
+  if (version == 9  && bufSize < 37) return false;
+  if (version > 9   && bufSize < 39) return false;
+  if (version > 10  && bufSize < 41) return false;
   // versions > 10 have variable size, depending on number of segments on the sender's side
+
+  // ignore a valid notification if received within a second after sending a notification ourselves
+  if (millis() - notificationSentTime < 1000) return true;
 
   // if we are not part of any sync group ignore message
   if (version < 9) {
     // legacy senders are treated as if sending in sync group 1 only
-    if (!(receiveGroups & 0x01)) return;
-  } else if (!(receiveGroups & udpIn[36])) return;
+    if (!(receiveGroups & 0x01)) return true;
+  } else if (!(receiveGroups & udpIn[36])) return true;
 
   bool someSel = (receiveNotificationBrightness || receiveNotificationColor || receiveNotificationEffects || receiveNotificationPalette);
 
@@ -429,6 +430,7 @@ static void parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
 
   if (receiveNotificationBrightness || !someSel) bri = udpIn[2];
   stateUpdated(CALL_MODE_NOTIFICATION);
+  return true;
 }
 
 // realtimeLock() is called from UDP notifications, JSON API or serial Ada
@@ -524,9 +526,9 @@ void handleNotifications()
   //hyperion / raw RGB
   if (!packetSize && udpRgbConnected) {
     packetSize = udpParse(rgbUdp, UDP_IN_MAXSIZE); // discards oversized messages
-    if (packetSize) {
+    if (packetSize > 0) {
       if (!receiveDirect) { udpDropRXBuffer(rgbUdp); return; }
-      if (packetSize > UDP_IN_MAXSIZE || packetSize < 3)  { udpDropRXBuffer(rgbUdp); return; } // packetSize must not exceed buffersize (UDP_IN_MAXSIZE)
+      if (packetSize < 3) { udpDropRXBuffer(rgbUdp); return; } // packetSize must be at least 3 bytes
       realtimeIP = rgbUdp.remoteIP();
       DEBUG_PRINTLN(rgbUdp.remoteIP());
       uint8_t lbuf[packetSize];
@@ -570,7 +572,7 @@ void handleNotifications()
 
   // WLED nodes info notifications
   if (isSupp && len >= 40 && udpIn[0] == 255 && udpIn[1] == 1) {
-    if (!nodeListEnabled || notifier2Udp.remoteIP() == localIP) { udpDropRXBuffer(notifier2Udp); return; }
+    if (!nodeListEnabled || notifier2Udp.remoteIP() == localIP) return;
 
     unsigned unit = udpIn[39];
     NodesMap::iterator it = Nodes.find(unit);
@@ -603,7 +605,7 @@ void handleNotifications()
   if (udpIn[0] == 0 && !realtimeMode && receiveGroups)
   {
     DEBUG_PRINTF_P(PSTR("UDP notification from: %d.%d.%d.%d, %d bytes.\n"), notifierUdp.remoteIP()[0], notifierUdp.remoteIP()[1], notifierUdp.remoteIP()[2], notifierUdp.remoteIP()[3], len);
-    parseNotifyPacket(udpIn, len);
+    (void) parseNotifyPacket(udpIn, len);
   }
   if (udpIn[0] == 0) return; // don't pass notify "type 0" packets to other handlers
 
@@ -1029,8 +1031,7 @@ void espNowReceiveCB(uint8_t* address, uint8_t* data, uint8_t msgLen, signed int
         DEBUG_PRINTLN(F("ESP-NOW processing complete message."));
         // Do not count missing header bytes as received data.
         size_t udpSize = headerBytes < SEG_OFFSET ? headerBytes : min(WLEDPACKETSIZE, size_t(SEG_OFFSET + segsReceived * UDP_SEG_SIZE));
-        parseNotifyPacket(udpIn, udpSize);
-        lastProcessed = millis();
+        if (parseNotifyPacket(udpIn, udpSize)) lastProcessed = millis();
       } else {
       DEBUG_PRINTLN(F("ESP-NOW ignoring complete message."));
       }
