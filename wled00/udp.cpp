@@ -546,7 +546,11 @@ void handleNotifications()
       if (packetSize < 3) { udpDropRXBuffer(rgbUdp); return; } // packetSize must be at least 3 bytes
       realtimeIP = rgbUdp.remoteIP();
       DEBUG_PRINTLN(rgbUdp.remoteIP());
-      uint8_t lbuf[packetSize];
+
+      TempBuf<UDP_STACK_BUF_SIZE> lbufBuf(packetSize);
+      if (!lbufBuf) { udpDropRXBuffer(rgbUdp); return; }
+      uint8_t *lbuf = lbufBuf.data;
+
       int rgblen = rgbUdp.read(lbuf, packetSize);
       udpDropRXBuffer(rgbUdp);              // drop remaining bytes (better safe than sorry)
       if (rgblen < int(packetSize)) return; // quit on read error
