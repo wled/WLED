@@ -23,6 +23,7 @@ This includes:
 * tachometer input pin (can be configured at compile time `-D TACHO_PIN=xx`)
 * sampling frequency in seconds
 * threshold temperature in degrees Celsius
+* invert PWM output (for fan drivers that are active-low, e.g. an inverting transistor stage; off then holds the pin high, so "off" stays off)
 
 _NOTE:_ You may also need to tweak Dallas Temperature usermod sampling frequency to match PWM fan sampling frequency.
 

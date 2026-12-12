@@ -7,30 +7,39 @@
 #include <Hash.h>            // for SHA1 on ESP8266
 #else
 #include <Update.h>
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 4, 0)
-  // for rtc_get_reset_reason()
-  #include "rom/rtc.h"
-  #if CONFIG_IDF_TARGET_ESP32P4
-    #define RTCWDT_BROWN_OUT_RESET RESET_REASON::BROWN_OUT_RESET    // P4 has BROWN_OUT_RESET instead of RTCWDT_BROWN_OUT_RESET
-  #endif
-  // for bootloop detection
-  #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
-    #include "esp_rtc_time.h"
-  #else
-    #include "esp32/rtc.h"
-  #endif
-#elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(3, 3, 0)
-  #include "soc/rtc.h"
+// for rtc_get_reset_reason()
+#include "rom/rtc.h"
+#if CONFIG_IDF_TARGET_ESP32P4
+  #define RTCWDT_BROWN_OUT_RESET RESET_REASON::BROWN_OUT_RESET    // P4 has BROWN_OUT_RESET instead of RTCWDT_BROWN_OUT_RESET
+#endif
+// for bootloop detection
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+  #include "esp_rtc_time.h"
+#else
+  #include "esp32/rtc.h"
 #endif
 #include "mbedtls/sha1.h"   // for SHA1 on ESP32
 #include "esp_efuse.h"
 #include "esp_chip_info.h"
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-  #include "SHA1Builder.h"
-  #include <esp_mac.h>      // V5 requirement
-#endif
+#include "SHA1Builder.h"
+#include <esp_mac.h>
 #endif
 
+// helper to remove leading and trailing spaces (in-place - do not use with PROGMEM or F() strings)
+void trimString(char* inOut) {
+  if ((nullptr == inOut) || (inOut[0] == '\0')) return; // empty string, nothing to do
+  size_t sLen = strlen(inOut);
+  // delete trailing spaces
+  while ((sLen > 0) && inOut[sLen - 1] == ' ') {
+    inOut[sLen - 1] = '\0'; // deletes last char
+    sLen--;
+  }
+  // delete leading spaces
+  while (((sLen > 0) && inOut[0] == ' ')) {
+    (void)memmove(inOut, inOut + 1, sLen); // shifts string left by one
+    sLen--;
+  }
+}
 
 //helper to get int value at a position in string
 int getNumVal(const String &req, uint16_t pos)
@@ -38,6 +47,18 @@ int getNumVal(const String &req, uint16_t pos)
   return req.substring(pos+3).toInt();
 }
 
+// parse up to maxLen bytes from a hex string (pairs of hex digits), invalid digits read as 0
+uint8_t parseHexBytes(const char* hex, uint8_t* out, uint8_t maxLen) {
+  uint8_t len = 0;
+  if (hex) for (; len < maxLen && hex[0] && hex[1]; hex += 2) out[len++] = (hex2int(hex[0]) << 4) | hex2int(hex[1]);
+  return len;
+}
+
+// write len bytes as lowercase hex string into out
+void formatHexBytes(const uint8_t* data, uint8_t len, char* out) {
+  out[0] = '\0';
+  for (unsigned i = 0; i < len; i++) sprintf_P(out + 2*i, PSTR("%02x"), data[i]);
+}
 
 //helper to get int value with in/decrementing support via ~ syntax
 void parseNumber(const char* str, byte &val, byte minv, byte maxv)
@@ -877,10 +898,15 @@ void *d_calloc(size_t count, size_t size) {
 
 // realloc with malloc fallback, original buffer is freed if realloc fails but not copied!
 void *d_realloc_malloc(void *ptr, size_t size) {
+  if (size == 0) { // we need to handle the size=0 case separately
+    d_free(ptr);
+    return nullptr;
+  }
   void *buffer = heap_caps_realloc(ptr, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  bool reallocOK = buffer != nullptr; // realloc successful? 
   buffer = validateFreeHeap(buffer);
-  if (buffer) return buffer; // realloc successful
-  d_free(ptr); // free old buffer if realloc failed (or min heap was exceeded)
+  if (buffer) return buffer; // realloc and free-heap validation successful
+  if (!reallocOK) d_free(ptr); // free old buffer if realloc failed
   return d_malloc(size); // fallback to malloc
 }
 
@@ -899,6 +925,10 @@ void *p_calloc(size_t count, size_t size) {
 
 // realloc with malloc fallback, original buffer is freed if realloc fails but not copied!
 void *p_realloc_malloc(void *ptr, size_t size) {
+  if (size == 0) { // we need to handle the size=0 case separately
+    p_free(ptr);
+    return nullptr;
+  }
   void *buffer = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (buffer) return buffer; // realloc successful
   p_free(ptr); // free old buffer if realloc failed
@@ -1032,11 +1062,7 @@ static inline ResetReason rebootReason() {
   return ResetReason::Power;
 }
 
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 4, 0)
 static inline uint32_t getRtcMillis() { return esp_rtc_get_time_us() / 1000; }
-#elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(3, 3, 0)
-static inline uint32_t getRtcMillis() { return rtc_time_slowclk_to_us(rtc_time_get(), rtc_clk_slow_freq_get_hz()) / 1000; }
-#endif
 
 void bootloopCheckOTA() { bl_actiontracker = BOOTLOOP_ACTION_OTA; } // swap boot image if bootloop is detected instead of restoring config
 
@@ -1308,38 +1334,21 @@ String computeSHA1(const String& input) {
     unsigned char shaResult[20]; // SHA1 produces 20 bytes
     mbedtls_sha1_context ctx;
 
-#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-    mbedtls_sha1_init(&ctx);
-    mbedtls_sha1_starts_ret(&ctx);
-    mbedtls_sha1_update_ret(&ctx, (const unsigned char*)input.c_str(), input.length());
-    mbedtls_sha1_finish_ret(&ctx, shaResult);
-    mbedtls_sha1_free(&ctx);
-#else
     mbedtls_sha1_init(&ctx);
     mbedtls_sha1_starts(&ctx);
     mbedtls_sha1_update(&ctx, (const unsigned char*)input.c_str(), input.length());
     mbedtls_sha1_finish(&ctx, shaResult);
     mbedtls_sha1_free(&ctx);
-#endif
 
     // Convert to hexadecimal string
     char hexString[41];
-    for (int i = 0; i < 20; i++) {
-      sprintf(&hexString[i*2], "%02x", shaResult[i]);
-    }
-    hexString[40] = '\0';
+    formatHexBytes(shaResult, 20, hexString);
 
     return String(hexString);
   #endif
 }
 
 #ifdef ESP32
-#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-#include "esp_adc_cal.h"
-#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(4,4,7) // backwards compatibility patch
-  #define ADC_ATTEN_DB_12 ADC_ATTEN_DB_11
-#endif
-#else // IDF V5
 #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
 // Functions to reproduce the legacy ADC calibration factors to be used as "salt" for device ID
 // AI: below section was (mostly) generated by an AI, tested and confirmed working as intended on all targets
@@ -1471,7 +1480,6 @@ uint32_t get_calib_entropy(void) {
   return entropy;
 }
 #endif // ESP32, S2, C3, S3
-#endif // IDF V5
 // AI: end
 
 String generateDeviceFingerprint() {
@@ -1480,38 +1488,11 @@ String generateDeviceFingerprint() {
   esp_chip_info(&chip_info);
   esp_efuse_mac_get_default((uint8_t*)fp);
   fp[1] ^= ESP.getFlashChipSize();
-  #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-  fp[0] ^= chip_info.full_revision | (chip_info.model << 16);
-  #else
   fp[0] ^= chip_info.revision | (chip_info.model << 16);
-  #endif
 
   #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
-  #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
- // mix in ADC calibration data - legacy adc calibration API is not supported on new MCUs (-C5, -C6, -C61, -P4)
-  esp_adc_cal_characteristics_t ch;
-  #if (SOC_ADC_MAX_BITWIDTH == 13) || (CONFIG_SOC_ADC_RTC_MAX_BITWIDTH == 13) // S2 has 13 bit ADC
-  constexpr auto myBIT_WIDTH = ADC_WIDTH_BIT_13;
-  #else
-  constexpr auto myBIT_WIDTH = ADC_WIDTH_BIT_12;
-  #endif
-  esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_12, myBIT_WIDTH, 1100, &ch); // note: deprecated in IDF V5 hence the complicated workaround
-  fp[0] ^= ch.coeff_a;
-  fp[1] ^= ch.coeff_b;
-  // note: these curves are LUT, hardcoded and only on ESP32
-  if (ch.low_curve) {
-    for (int i = 0; i < 8; i++) {
-      fp[0] ^= ch.low_curve[i];
-    }
-  }
-  if (ch.high_curve) {
-    for (int i = 0; i < 8; i++) {
-      fp[1] ^= ch.high_curve[i];
-    }
-  }
-  #else // V5
   uint32_t coeff_a = 0, coeff_b = 0;
-  // get equivalent to V4 adc coefficients without using the deprecated esp_adc_cal_characterize()
+  // get equivalent to legacy V4 adc coefficients without using the deprecated esp_adc_cal_characterize()
   getLegacyAdcCoeffs(&coeff_a, &coeff_b); // use ADC calibration coefficients
   fp[0] ^= coeff_a;
   fp[1] ^= coeff_b; // note: is zero on S3 and C3 as well as S2 "v2"
@@ -1520,7 +1501,6 @@ String generateDeviceFingerprint() {
   fp[0] ^= LUT_ADC1_LOW_XOR_8;
   fp[1] ^= LUT_ADC1_HIGH_XOR_8;
   #endif // ESP32
-  #endif // V4 or V5
 
   #else  // ESP32 family but not classic ESP32, S2, S3 or C3
   fp[0] ^= get_calib_entropy(); // add BLOCK2 efuse values containing calibration data

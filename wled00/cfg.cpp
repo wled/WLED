@@ -1,5 +1,6 @@
 #include "wled.h"
 #include "wled_ethernet.h"
+#include "bus_wrapper.h"
 
 /*
  * Serializes and parses the cfg.json and wsec.json settings files, stored in internal FS.
@@ -40,8 +41,10 @@ static constexpr bool validatePinsAndTypes(const unsigned* types, unsigned numTy
 //simple macro for ArduinoJSON's or syntax
 #define CJSON(a,b) a = b | a
 
-static inline void getStringFromJson(char* dest, const char* src, size_t len) {
-  if (src != nullptr) strlcpy(dest, src, len);
+static inline void getStringFromJson(char* dest, const char* src, size_t len, bool trim = false) {
+  if (src == nullptr) return;
+  strlcpy(dest, src, len);
+  if (trim) trimString(dest); // optinal: remove leading and trailing spaces
 }
 
 bool deserializeConfig(JsonObject doc, bool fromFS) {
@@ -52,10 +55,10 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   long vid = doc[F("vid")] | VERSION; // 2605010 note: "vid" can be used to detect an update from older versions but only on first call, it is written to the new VID after buses are initialized
 
   JsonObject id = doc["id"];
-  getStringFromJson(cmDNS, id[F("mdns")], 33);
+  getStringFromJson(cmDNS, id[F("mdns")], 33, true); // remove leading/trailing spaces (fixes #5999)
   getStringFromJson(serverDescription, id[F("name")], 33);
 #ifndef WLED_DISABLE_ALEXA
-  getStringFromJson(alexaInvocationName, id[F("inv")], 33);
+  getStringFromJson(alexaInvocationName, id[F("inv")], 33, true);
 #endif
   CJSON(simplifiedUI, id[F("sui")]);
 
@@ -165,11 +168,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
 #endif
 #ifdef ARDUINO_ARCH_ESP32
   CJSON(txPower, wifi[F("txpwr")]);
-  #if defined(ARDUINO_ARCH_ESP32) && (ESP_IDF_VERSION_MAJOR > 4)
-    txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
-  #else
-    txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_19_5dBm);
-  #endif
+  txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
 #endif
 
   JsonObject hw = doc[F("hw")];
@@ -253,11 +252,48 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
         maPerLed = 0;
         maMax = 0;
       }
-      ledType |= refresh << 7; // hack bit 7 to indicate strip requires off refresh
-      uint8_t driverType = elm[F("drv")] | 0; // 0=RMT (default), 1=I2S note: polybus may override this if driver is not available
+      uint8_t driverType = elm[F("drv")] | 0; // 0=RMT (default), 1=parallel HW (I2S/LCD/SPI/PARLIO, chip-dependent) note: polybus may override this if driver is not available
 
       String host = elm[F("text")] | String();
-      busConfigs.emplace_back(ledType, pins, start, length, colorOrder, reversed, skipFirst, AWmode, freqkHz, maPerLed, maMax, driverType, host);
+      uint8_t bsf = (uint8_t)(elm[F("bsf")] | 100);
+      busConfigs.emplace_back(ledType, pins, start, length);
+      BusConfig& bc = busConfigs.back();
+      bc.colorOrder = colorOrder;
+      bc.reversed = reversed;
+      bc.skipAmount = skipFirst;
+      bc.refreshReq = refresh;
+      bc.autoWhite = AWmode;
+      bc.frequency = freqkHz;
+      bc.milliAmpsPerLed = maPerLed;
+      bc.milliAmpsMax = maMax;
+      bc.driverType = driverType;
+      bc.text = host;
+      bc.busSpeedFactor = bsf;
+      // Wire channel-map/timing properties. Absent or cch==0 means legacy type defaults build the bus.
+      bc.properties.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
+      if (bc.properties.numChannels > 0) {
+        bc.properties.custom = (elm["cst"] | false) || ledType == TYPE_CUSTOM;
+        JsonArrayConst cmap = elm["cmap"];
+        if (!cmap.isNull()) {
+          for (uint8_t ci = 0; ci < WLEDpixelBus::MAX_CUSTOM_CHANNELS && ci < cmap.size(); ci++)
+            bc.properties.channelMap[ci] = (uint8_t)constrain((int)cmap[ci], 0, 6); // 0-6 = valid channels (R,G,B,W,WW,CW)
+        }
+        bc.properties.invertMask   = elm["cinv"] | (uint32_t)0U;
+        bc.properties.is16bit      = elm["c16"] | false;
+        bc.properties.invertOutput = elm["cio"] | false;
+        bc.properties.timing = WLEDpixelBus::LedTiming(
+          (uint16_t)(elm["ct0h"] | 300),
+          (uint16_t)(elm["ct0l"] | 900),
+          (uint16_t)(elm["ct1h"] | 700),
+          (uint16_t)(elm["ct1l"] | 500),
+          (uint16_t)(elm["crst"] | 300)
+        );
+        bc.properties.prefixLen = parseHexBytes(elm["pre"], bc.properties.prefixData, WLEDpixelBus::MAX_PREFIX_BYTES);
+        bc.properties.prefixCustom = bc.properties.prefixLen > 0;
+        bc.properties.suffixLen = parseHexBytes(elm["suf"], bc.properties.suffixData, WLEDpixelBus::MAX_SUFFIX_BYTES);
+        bc.properties.suffixCustom = bc.properties.suffixLen > 0;
+      }
+      resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       doInitBusses = true;  // finalization done in beginStrip()
       if (!Bus::isVirtual(ledType)) s++; // have as many virtual buses as you want
     }
@@ -340,13 +376,16 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       unsigned start = 0;
       // analog always has length 1
       if (Bus::isPWM(dataType) || Bus::isOnOff(dataType)) count = 1;
-      busConfigs.emplace_back(dataType, defPin, start, count, DEFAULT_LED_COLOR_ORDER, false, 0, RGBW_MODE_MANUAL_ONLY, 0, LED_MILLIAMPS_DEFAULT, ABL_MILLIAMPS_DEFAULT, 0); // driver=0 (RMT default)
+      busConfigs.emplace_back(dataType, defPin, start, count);
+      busConfigs.back().colorOrder = DEFAULT_LED_COLOR_ORDER;
+      resolveBusConfigLayout(busConfigs.back());
       doInitBusses = true;  // finalization done in beginStrip()
     }
   }
   if (hw_led["rev"] && BusManager::getNumBusses()) BusManager::getBus(0)->setReversed(true); //set 0.11 global reversed setting for first bus
 
   // read color order map configuration
+  BusManager::getColorOrderMap().reset(); // clear stale entries in case config is re-loaded without reboot
   JsonArray hw_com = hw[F("com")];
   if (!hw_com.isNull()) {
     BusManager::getColorOrderMap().reserve(std::min(hw_com.size(), (size_t)WLED_MAX_COLOR_ORDER_MAPPINGS));
@@ -540,7 +579,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     gammaCorrectBri = false;
     gammaCorrectCol = false;
   }
-  NeoGammaWLEDMethod::calcGammaTable(gammaCorrectVal); // fill look-up tables
+  BusManager::updateGammaUse(true);
 
   JsonObject light_tr = light["tr"];
   int tdd = light_tr["dur"] | -1;
@@ -1029,6 +1068,32 @@ void serializeConfig(JsonObject root) {
     setConfigValue(ins, F("ledma"), bus->getLEDCurrent());
     setConfigValue(ins, F("drv"), bus->getDriverType());
     setConfigValue(ins, F("text"), bus->getCustomText());
+    setConfigValue(ins, F("bsf"), bus->getBusSpeedFactor());
+    if (bus->isDigital() && !bus->is2Pin()) { // always store full wire layout & timings for single-wire digital buses
+      const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+      if (cb.custom) setConfigValue(ins, "cst", true);
+      setConfigValue(ins, "cch", cb.numChannels);
+      JsonArray cmap = ins.createNestedArray("cmap");
+      for (uint8_t i = 0; i < cb.numChannels; i++) cmap.add(cb.channelMap[i]); // emit only active channels; deserializer guards with cmap.size()
+      if (cb.invertMask) setConfigValue(ins, "cinv", cb.invertMask);
+      if (cb.is16bit) setConfigValue(ins, "c16", true);
+      if (cb.invertOutput) setConfigValue(ins, "cio", true);
+      setConfigValue(ins, "ct0h", cb.timing.t0h_ns);
+      setConfigValue(ins, "ct0l", cb.timing.t0l_ns);
+      setConfigValue(ins, "ct1h", cb.timing.t1h_ns);
+      setConfigValue(ins, "ct1l", cb.timing.t1l_ns);
+      setConfigValue(ins, "crst", cb.timing.reset_us);
+      if (cb.prefixLen > 0 && bus->getType() != TYPE_TM1814 && bus->getType() != TYPE_TM1815) {
+        char hex[WLEDpixelBus::MAX_PREFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.prefixData, cb.prefixLen, hex);
+        setConfigValue(ins, "pre", hex);
+      }
+      if (cb.suffixLen > 0) {
+        char hex[WLEDpixelBus::MAX_SUFFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.suffixData, cb.suffixLen, hex);
+        setConfigValue(ins, "suf", hex);
+      }
+    }
   }
 
   JsonArray hw_com = hw.createNestedArray(F("com"));
