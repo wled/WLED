@@ -12,6 +12,8 @@ static constexpr size_t UDP_STACK_BUF_SIZE = 640; // fits header + 16 segments s
 #define UDP_SEG_SIZE 36
 #define SEG_OFFSET (41)
 static constexpr size_t WLEDPACKETSIZE = SEG_OFFSET + (min(WS2812FX::getMaxSegments(), unsigned(UDP_MAX_SEGMENTS)) * UDP_SEG_SIZE);  // size of notifier packet - make sure this is known at compile-time
+static constexpr size_t ESPNOW_MAXSEGS = MAX_NUM_SEGMENTS;  // ESP-NOW is not limited by the 1460 byte UDP payload
+static constexpr size_t ESPNOW_PACKETSIZE = SEG_OFFSET + ESPNOW_MAXSEGS * UDP_SEG_SIZE;
 
 #define UDP_IN_MAXSIZE 1472      // enough space for 490 RGB LEDs
 #define PRESUMED_NETWORK_DELAY 3 //how many ms could it take on avg to reach the receiver? This will be added to transmitted times
@@ -46,7 +48,11 @@ void notify(byte callMode, bool followUp)
 
   // calculate max buffer size based on currently active segments
   unsigned activeSegments = strip.getActiveSegmentsNum();
-  size_t msgMaxSize = min(SEG_OFFSET + activeSegments * UDP_SEG_SIZE, UDP_MAX_PACKETSIZE);
+  #ifndef WLED_DISABLE_ESPNOW
+    size_t msgMaxSize = min(SEG_OFFSET + activeSegments * UDP_SEG_SIZE, ESPNOW_PACKETSIZE); // allow to sync all segments (ESP-NOW); UDP sync will cap the packet size later
+  #else
+    size_t msgMaxSize = min(SEG_OFFSET + activeSegments * UDP_SEG_SIZE, UDP_MAX_PACKETSIZE);
+  #endif
 
   TempBuf<UDP_STACK_BUF_SIZE> udpOutBuf(msgMaxSize); // use small stack buffer for up to 16 active segments, switch to heap when larger buffer is needed
   if (!udpOutBuf) return;
@@ -950,8 +956,6 @@ uint8_t realtimeBroadcast(uint8_t type, IPAddress client, uint16_t length, const
 }
 
 #ifndef WLED_DISABLE_ESPNOW
-static constexpr size_t ESPNOW_MAXSEGS = MAX_NUM_SEGMENTS;  // ESP-NOW is not limited by the 1460 byte UDP payload
-static constexpr size_t ESPNOW_PACKETSIZE = SEG_OFFSET + ESPNOW_MAXSEGS * UDP_SEG_SIZE;
 
 // ESP-NOW message sent callback function
 void espNowSentCB(uint8_t* address, uint8_t status) {
