@@ -41,6 +41,7 @@ static const char s_unlock_cfg [] PROGMEM = "Please unlock settings using PIN co
 static const char s_rebooting  [] PROGMEM = "Rebooting now...";
 static const char s_notimplemented[] PROGMEM = "Not implemented";
 static const char s_accessdenied[]   PROGMEM = "Access Denied";
+static const char s_csrf_blocked[]   PROGMEM = "Cross-site request blocked.";
 static const char s_not_found[]      PROGMEM = "Not found";
 static const char s_wsec[]           PROGMEM = "wsec.json";
 static const char s_func[]           PROGMEM = "func";
@@ -87,9 +88,9 @@ static bool inLocalSubnet(const IPAddress &client) {
 /*
  * Threat model: Malicious external website that sends a malicious OTA update or change to a known or brute-forced WLED IP address.
  * Still allow local LAN and non-browser cross-origin requests.
- * Changes blocked: update, file upload, settings, config write
+ * Changes blocked: update, file upload, settings, cfg write
  * Allowed changes: non-sensitive endpoints, local LAN requests, non-browser clients
- * Currently allowed, consider blocking: reboot (DoS) and modifying presets (allowed for now for external integrations)
+ * Currently allowed, consider blocking: reboot (DoS) and modifying presets (allowed for now for external integrations), cfg read
  *
  * Remaining possible attack vector: DNS rebinding attack (unlikely)
  *
@@ -98,8 +99,8 @@ static bool inLocalSubnet(const IPAddress &client) {
  * Browsers include an Origin (or at least Referer) header on cross-origin POSTs; non-browser clients usually send neither.
  * A request is trusted if it has no such headers (non-browser client), or if its origin is the device itself (Origin host
  * equals Host header, which also covers reverse proxies that preserve Host), or a local/private address. Reverse proxies
- * that rewrite Host are supported by a SameSite=Strict cookie set when serving the settings/update/edit pages: browsers
- * never attach it to requests initiated by a different site.
+ * that rewrite Host are supported by a SameSite=Strict cookie set when serving the built-in UI pages that write config or
+ * upload files (main UI, settings, update, edit, palette editor, PixelForge)
  */
 #define CSRF_COOKIE_NAME "wcsrf"
 constexpr size_t CSRF_COOKIE_NAME_LEN = sizeof(CSRF_COOKIE_NAME) - 1;
@@ -170,7 +171,7 @@ static bool isLocalHost(const char *host, size_t len) {
 // Check whether a request to a sensitive endpoint may be a cross-site request forgery.
 // requireEvidence: for state-changing GET requests. An attacker can suppress the Referer of a GET request
 // (e.g. referrerpolicy="no-referrer"), so a missing header is not accepted as proof of a non-browser client.
-static bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence = false) {
+bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence) {
   const AsyncWebHeader *src = request->getHeader(F("Origin"));
   if (!src) src = request->getHeader(F("Referer"));
   if (!src) {
@@ -317,7 +318,7 @@ static String msgProcessor(const String& var)
 
 static void handleUpload(AsyncWebServerRequest *request, const String& filename, size_t index, uint8_t *data, size_t len, bool isFinal) {
   if (!isTrustedSource(request)) {
-    if (isFinal) request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_accessdenied));
+    if (isFinal) request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_csrf_blocked));
     return;
   }
   if (!correctPIN) {
@@ -435,7 +436,7 @@ static void createEditHandler() {
 
     if (func == "delete") {
       if (!isTrustedSource(request, true)) {
-        request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_accessdenied));
+        request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_csrf_blocked));
         return;
       }
       if (!WLED_FS.remove(path))
@@ -560,7 +561,7 @@ void initServer()
       serveJsonError(request, 400, ERR_JSON);
       return;
     }
-    if (root.containsKey("pin")) checkSettingsPIN(root["pin"].as<const char*>());
+    if (root.containsKey("pin") && isTrustedSource(request)) checkSettingsPIN(root["pin"].as<const char*>());
 
     const String& url = request->url();
     isConfig = url.indexOf(F("cfg")) > -1;
@@ -574,7 +575,12 @@ void initServer()
       */
       verboseResponse = deserializeState(root);
     } else {
-      if ((!correctPIN && strlen(settingsPIN)>0) || !isTrustedSource(request)) {
+      if (!isTrustedSource(request)) {
+        releaseJSONBufferLock();
+        serveJsonError(request, 403, ERR_DENIED); // cross-site request blocked
+        return;
+      }
+      if (!correctPIN && strlen(settingsPIN)>0) {
         releaseJSONBufferLock();
         serveJsonError(request, 401, ERR_DENIED);
         return;
@@ -672,7 +678,7 @@ void initServer()
         return;
       }
       if (!isTrustedSource(request)) {
-        serveMessage(request, 403, FPSTR(s_accessdenied), F("Cross-site update request blocked."), 254);
+        serveMessage(request, 403, FPSTR(s_accessdenied), FPSTR(s_csrf_blocked), 254);
         setOTAReplied(request);
         return;
       }
@@ -725,7 +731,7 @@ void initServer()
         return;
       }
       if (!isTrustedSource(request)) {
-        serveMessage(request, 403, FPSTR(s_accessdenied), F("Cross-site update request blocked."), 254);
+        serveMessage(request, 403, FPSTR(s_accessdenied), FPSTR(s_csrf_blocked), 254);
         setBootloaderOTAReplied(request);
         return;
       }
@@ -759,7 +765,7 @@ void initServer()
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (captivePortal(request)) return;
     if (!showWelcomePage || request->hasArg(F("sliders"))) {
-      handleStaticContent(request, F("/index.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length);
+      handleStaticContent(request, F("/index.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length, true, 0, true);
     } else {
       serveSettings(request);
     }
@@ -783,7 +789,7 @@ void initServer()
   #ifndef WLED_DISABLE_PIXELFORGE
   static const char _pixelforge_htm[] PROGMEM = "/pixelforge.htm";
   server.on(_pixelforge_htm, HTTP_GET, [](AsyncWebServerRequest *request) {
-    handleStaticContent(request, FPSTR(_pixelforge_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_pixelforge, PAGE_pixelforge_length);
+    handleStaticContent(request, FPSTR(_pixelforge_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_pixelforge, PAGE_pixelforge_length, true, 0, true);
   });
   #else
   server.on("/pixelforge.htm", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -798,7 +804,7 @@ void initServer()
 
   static const char _cpal_htm[] PROGMEM = "/cpal.htm";
   server.on(_cpal_htm, HTTP_GET, [](AsyncWebServerRequest *request) {
-    handleStaticContent(request, FPSTR(_cpal_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_cpal, PAGE_cpal_length);
+    handleStaticContent(request, FPSTR(_cpal_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_cpal, PAGE_cpal_length, true, 0, true);
   });
 
 #ifdef WLED_ENABLE_WEBSOCKETS
@@ -919,8 +925,12 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 
   if (post) { //settings/set POST request, saving
     IPAddress client = request->client()->remoteIP();
-    if (!inLocalSubnet(client) || !isTrustedSource(request)) { // includes same subnet check
+    if (!inLocalSubnet(client)) { // includes same subnet check
       serveMessage(request, 401, FPSTR(s_accessdenied), FPSTR(s_redirecting), 123);
+      return;
+    }
+    if (!isTrustedSource(request)) {
+      serveMessage(request, 403, FPSTR(s_accessdenied), FPSTR(s_csrf_blocked), 254);
       return;
     }
     if (subPage != SUBPAGE_WIFI || !(wifiLock && otaLock)) handleSettingsSet(request, subPage);

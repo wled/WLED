@@ -615,6 +615,7 @@ void updateBaudRate(uint32_t rate);
 void initServer();
 void serveMessage(AsyncWebServerRequest* request, uint16_t code, const String& headl, const String& subl="", byte optionT=255);
 void serveJsonError(AsyncWebServerRequest* request, uint16_t code, uint16_t error);
+bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence = false); // CSRF check for sensitive endpoints
 void serveSettings(AsyncWebServerRequest* request, bool post = false);
 void serveSettingsJS(AsyncWebServerRequest* request);
 
