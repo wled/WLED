@@ -373,7 +373,9 @@ static void createEditHandler() {
         }
         if (!first) response->write(',');
         first = false;
-        response->printf_P(PSTR("{\"name\":\"%s\",\"type\":\"file\",\"size\":%u}"), name.c_str(), rootfile.size());
+        response->print(F("{\"name\":\""));
+        printEscapedString(*response, name.c_str());
+        response->printf_P(PSTR("\",\"type\":\"file\",\"size\":%u}"), rootfile.size());
         rootfile = rootdir.openNextFile();
       }
       rootfile.close();
