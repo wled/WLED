@@ -66,7 +66,7 @@ static bool inSubnet(const IPAddress &ip, const IPAddress &subnet, const IPAddre
 
 // same network as WLED: station/Ethernet subnet, or the WLED AP subnet while the AP is active
 bool inSameSubnet(const IPAddress &client) {
-  return inSubnet(client, WLEDNetwork.localIP(), WLEDNetwork.subnetMask())
+  return inSubnet(client, Network.localIP(), Network.subnetMask())
       || (apActive && inSubnet(client, IPAddress(4,3,2,0), IPAddress(255,255,255,0)));
 }
 
