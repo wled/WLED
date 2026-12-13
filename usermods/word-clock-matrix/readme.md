@@ -29,7 +29,12 @@ Back up your settings and presets before upgrading. The clock now manages segmen
 
 Use saved state presets 1–250. The clock reads just the requested segment and ignores global settings, commands and playlists. Save background and chime effects with segment 0 on. Change the word color live on segment 1. Save the usermod settings again to reload edited foreground and background presets.
 
-On a fresh installation with empty preset storage, the clock creates **Hourly Chime** in slot 1. Upgrades leave existing files alone. To add the same effect manually, save segment 0 with Lighthouse, speed 76, intensity 218, segment brightness 165, default palette, primary color `#FF8A18` and both other colors black. Set `chimePreset` to that slot. Keep WLED on and synchronized across the hour change.
+On a fresh installation with empty preset storage, the clock creates **Hourly Chime** in slot 1. Upgrades leave existing files alone. To add the effect manually, follow these steps.
+
+1. Disable **WordClockMatrix** and save so the clock releases segment 0.
+2. Select segment 0 and turn it on. Choose Lighthouse, speed 76, intensity 218, segment brightness 165, default palette, primary color `#FF8A18` and both other colors black.
+3. Save the effect as a new preset in an unused slot.
+4. Set `chimePreset` to that slot, re-enable **WordClockMatrix** and save. Keep WLED on and synchronized across the hour change.
 
 ![image](https://user-images.githubusercontent.com/371964/197094071-f8ccaf59-1d85-4dd2-8e09-1389675291e1.png)
 
