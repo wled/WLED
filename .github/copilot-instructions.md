@@ -32,7 +32,7 @@ For repository-wide coding and review guidance, see [AGENTS.md](../AGENTS.md), t
 - **Always run `npm run build` before any `pio run`** (and run `npm ci` first on fresh clones or when lockfile/dependencies change).
 - The web UI build generates required `wled00/html_*.h` and `wled00/js_*.h` headers for firmware compilation.
 - **Build firmware to validate code changes**: `pio run -e esp32dev` — must succeed, never skip this step.
-- Common firmware environments: `nodemcuv2`, `esp32dev`, `esp8266_2m`, `esp32c3dev`, `esp32s3dev_8MB_opi`
+- Common firmware environments: `esp32dev`, `esp32_eth`, `nodemcuv2`, `esp8266_2m_compat`, `esp8266_2m`, `esp32c3dev`, `esp32s3dev_8MB_opi`, `lolin_s2_mini`
 
 For detailed build timeouts, development workflows, troubleshooting, and validation steps, see [agent-build.instructions.md](agent-build.instructions.md).
 
