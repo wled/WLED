@@ -7,7 +7,6 @@
 
 #define UDP_MAX_PACKETSIZE 1460U // maxinum size for any UDP packet (hardcoded in arduino-esp32)
 #define UDP_MAX_SEGMENTS    39   // v11/v12 format: maximum number of trailing segment records (must not exceed UDP_MAX_PACKETSIZE)
-static constexpr size_t UDP_STACK_BUF_SIZE = 640; // fits header + 16 segments safely on stack
 
 #define UDP_SEG_SIZE 36
 #define SEG_OFFSET (41)
@@ -16,6 +15,7 @@ static constexpr size_t ESPNOW_MAXSEGS = MAX_NUM_SEGMENTS;  // ESP-NOW is not li
 static constexpr size_t ESPNOW_PACKETSIZE = SEG_OFFSET + ESPNOW_MAXSEGS * UDP_SEG_SIZE;
 
 #define UDP_IN_MAXSIZE 1472      // enough space for 490 RGB LEDs
+static_assert(WLEDPACKETSIZE <= UDP_IN_MAXSIZE, "UDP receive buffer must fit the largest notifier packet");
 #define PRESUMED_NETWORK_DELAY 3 //how many ms could it take on avg to reach the receiver? This will be added to transmitted times
 
 typedef struct PartialEspNowPacket {
@@ -48,13 +48,13 @@ void notify(byte callMode, bool followUp)
 
   // calculate max buffer size based on currently active segments
   unsigned activeSegments = strip.getActiveSegmentsNum();
+  size_t msgMaxSize = min(SEG_OFFSET + activeSegments * UDP_SEG_SIZE, WLEDPACKETSIZE); // UDP sync: max 39 segments
   #ifndef WLED_DISABLE_ESPNOW
-    size_t msgMaxSize = min(SEG_OFFSET + activeSegments * UDP_SEG_SIZE, ESPNOW_PACKETSIZE); // allow to sync all segments (ESP-NOW); UDP sync will cap the packet size later
-  #else
-    size_t msgMaxSize = min(SEG_OFFSET + activeSegments * UDP_SEG_SIZE, UDP_MAX_PACKETSIZE);
+  const bool sendESPNow = enableESPNow && useESPNowSync && statusESPNow == ESP_NOW_STATE_ON;
+  if (sendESPNow) msgMaxSize = min(SEG_OFFSET + activeSegments * UDP_SEG_SIZE, ESPNOW_PACKETSIZE); // allow to sync all segments via ESP-NOW; UDP sync will cap the packet size later
   #endif
 
-  TempBuf<UDP_STACK_BUF_SIZE> udpOutBuf(msgMaxSize); // use small stack buffer for up to 16 active segments, switch to heap when larger buffer is needed
+  TempBuf<WLEDPACKETSIZE> udpOutBuf(msgMaxSize); // stack buffer fits all UDP sync packets (max 39 segments); heap is only used for ESP-NOW with more than 39 segments
   if (!udpOutBuf) return;
   byte *udpOut = udpOutBuf.data;
   memset(udpOut, 0, msgMaxSize);
@@ -174,7 +174,7 @@ void notify(byte callMode, bool followUp)
   //next value to be added has index: udpOut[offs + 0]
 
 #ifndef WLED_DISABLE_ESPNOW
-  if (enableESPNow && useESPNowSync && statusESPNow == ESP_NOW_STATE_ON) {
+  if (sendESPNow) {
     partial_packet_t buffer = {'W', 0, 1, {0}};
     // send global data
     DEBUG_PRINTLN(F("ESP-NOW sending first packet."));
@@ -545,6 +545,8 @@ void handleNotifications()
     isSupp = true;
   }
 
+  uint8_t udpIn[UDP_IN_MAXSIZE +1];   // receive buffer shared by all UDP handlers below (+1 for string terminator)
+
   //hyperion / raw RGB
   if (!packetSize && udpRgbConnected) {
     packetSize = udpParse(rgbUdp, UDP_IN_MAXSIZE); // discards oversized messages
@@ -554,18 +556,14 @@ void handleNotifications()
       realtimeIP = rgbUdp.remoteIP();
       DEBUG_PRINTLN(rgbUdp.remoteIP());
 
-      TempBuf<UDP_STACK_BUF_SIZE> lbufBuf(packetSize);
-      if (!lbufBuf) { udpDropRXBuffer(rgbUdp); return; }
-      uint8_t *lbuf = lbufBuf.data;
-
-      int rgblen = rgbUdp.read(lbuf, packetSize);
+      int rgblen = rgbUdp.read(udpIn, packetSize);
       udpDropRXBuffer(rgbUdp);              // drop remaining bytes (better safe than sorry)
       if (rgblen < int(packetSize)) return; // quit on read error
       realtimeLock(realtimeTimeoutMs, REALTIME_MODE_HYPERION);
       if (realtimeOverride) return;
       unsigned totalLen = strip.getLengthTotal();
       for (size_t i = 0, id = 0; i < packetSize -2 && id < totalLen; i += 3, id++) {
-        setRealtimePixel(id, lbuf[i], lbuf[i+1], lbuf[i+2], 0);
+        setRealtimePixel(id, udpIn[i], udpIn[i+1], udpIn[i+2], 0);
       }
       if (useMainSegmentOnly) strip.trigger();
       else                    strip.show();
@@ -578,13 +576,8 @@ void handleNotifications()
   if (packetSize < 1) return; // no data received
   if (!isSupp && notifierUdp.remoteIP() == localIP) { udpDropRXBuffer(notifierUdp); return; } //don't process broadcasts we send ourselves
 
-  const size_t maxPacketSize = max(size_t(UDP_IN_MAXSIZE), WLEDPACKETSIZE);
-  bool tooLarge = packetSize > maxPacketSize;
-  packetSize = min(packetSize, maxPacketSize);   // only read what's supported on this board (depends on MAX_NUM_SEGMENTS)
-
-  TempBuf<UDP_STACK_BUF_SIZE> udpInBuf(packetSize +1); // use small stack buffer for up to 640 bytes, switch to heap when larger buffer is needed
-  if (!udpInBuf) { udpDropRXBuffer(isSupp ? notifier2Udp : notifierUdp); return; }
-  uint8_t *udpIn = udpInBuf.data;
+  bool tooLarge = packetSize > UDP_IN_MAXSIZE;
+  packetSize = min(packetSize, size_t(UDP_IN_MAXSIZE));   // only read what fits into the receive buffer
 
   memset(udpIn, 0, packetSize +1);       // clear buffer
   int len;
