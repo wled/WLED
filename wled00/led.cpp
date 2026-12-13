@@ -82,7 +82,6 @@ void applyFinalBri() {
 void handleBriChange() {
   //DEBUG_PRINTF_P(PSTR("state update: briT16: %d bri: %d briOld16: %d, isPoweron: %d , isPoweroff %d, trigger: %d\n"), (int)briT16, (int)bri, (int)briOld16, (int)strip.isPoweringOn(), (int)strip.isPoweringOff(), (int)strip.isPowerTrigger());
   if (strip.getTransition() == 0) {
-    jsonTransitionOnce = false;
     transitionActive = false;
     strip.clearPowerFlag(0xFF); // clear all power flags
     applyFinalBri();

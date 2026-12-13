@@ -570,6 +570,8 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
 
   if (stateChanged) stateUpdated(callMode);
   if (presetToRestore) currentPreset = presetToRestore;
+  // a one-shot transition ("tt", "live", "seg":{"i"}) that started no brightness transition applies to this request only (a running one restores it when it ends)
+  if (jsonTransitionOnce && !transitionActive) { jsonTransitionOnce = false; strip.setTransition(transitionDelay); }
 
   return stateResponse;
 }
