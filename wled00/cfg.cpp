@@ -822,14 +822,22 @@ bool deserializeConfigFromFS() {
   DEBUG_PRINTLN(F("Reading settings from /cfg.json..."));
 
   bool success = readObjectFromFile(s_cfg_json, nullptr, pDoc);
-  if (!success || (pDoc->overflowed())) pDoc->clear(); // corrupted/too-large → same as missing: seed defaults
+  if (!success) pDoc->clear(); // corrupted → same as missing: seed defaults
+
+  bool overflowed = pDoc->overflowed(); // overflow drops data from the end of the cfg, e.g. usermod settings
+  if (overflowed) {
+    DEBUG_PRINTLN(F("cfg.json exceeds JSON buf, partial read!"));
+    errorFlag = ERR_JSON;
+  }
   // NOTE: This routine deserializes *and* applies the configuration
   //       Therefore, must also initialize ethernet from this function
   JsonObject root = pDoc->as<JsonObject>();
   bool needsSave = deserializeConfig(root, true);
   releaseJSONBufferLock();
 
-  return needsSave;
+  // not saving when overflowed is a matter of preference, even saving partial could lead to an overflow at next read
+  // in case of overflow, preserve the complete cfg.json on disk until manual save
+  return needsSave && !overflowed;
 }
 
 void serializeConfigToFS() {
