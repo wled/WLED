@@ -178,17 +178,18 @@ void notify(byte callMode, bool followUp)
     partial_packet_t buffer = {'W', 0, 1, {0}};
     // send global data
     DEBUG_PRINTLN(F("ESP-NOW sending first packet."));
-    const size_t bufferSize = sizeof(buffer.data)/sizeof(uint8_t);
+    constexpr size_t bufferSize = sizeof(buffer.data)/sizeof(uint8_t);
+    constexpr size_t segsPerPacket = bufferSize / UDP_SEG_SIZE; // segment records per follow-up packet (6)
     size_t packetSize = SEG_OFFSET;
     size_t s0 = 0;
     memcpy(buffer.data, udpOut, packetSize);
-    // stuff as many segments in first packet as possible (normally up to 5)
-    for (size_t i = 0; packetSize < bufferSize && i < s; i++) {
+    // stuff as many segments in first packet as possible (up to 5)
+    for (size_t i = 0; packetSize + UDP_SEG_SIZE <= bufferSize && i < s; i++) {
       memcpy(buffer.data + packetSize, &udpOut[SEG_OFFSET+i*UDP_SEG_SIZE], UDP_SEG_SIZE);
       packetSize += UDP_SEG_SIZE;
       s0++;
     }
-    if (s > s0) buffer.noOfPackets += 1 + ((s - s0) * UDP_SEG_SIZE) / bufferSize; // set number of packets
+    if (s > s0) buffer.noOfPackets += (s - s0 + segsPerPacket - 1) / segsPerPacket; // number of follow-up packets (rounded up)
     auto err = wled::espNow.send(ESPNOW_BROADCAST_ADDRESS, reinterpret_cast<const uint8_t*>(&buffer), packetSize+3);
     if (!err && s0 < s) {
       // send rest of the segments
@@ -197,7 +198,7 @@ void notify(byte callMode, bool followUp)
       for (size_t i = s0; i < s; i++) {
         memcpy(buffer.data + packetSize, &udpOut[SEG_OFFSET+i*UDP_SEG_SIZE], UDP_SEG_SIZE);
         packetSize += UDP_SEG_SIZE;
-        if (packetSize + UDP_SEG_SIZE < bufferSize) continue;
+        if (packetSize + UDP_SEG_SIZE <= bufferSize) continue; // next record still fits
         DEBUG_PRINTF_P(PSTR("ESP-NOW sending packet: %d (%u)\n"), (int)buffer.packet, packetSize+3);
         err = wled::espNow.send(ESPNOW_BROADCAST_ADDRESS, reinterpret_cast<const uint8_t*>(&buffer), packetSize+3);
         buffer.packet++;
