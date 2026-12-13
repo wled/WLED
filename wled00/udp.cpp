@@ -10,7 +10,7 @@
 
 #define UDP_SEG_SIZE 36
 #define SEG_OFFSET (41)
-static constexpr size_t WLEDPACKETSIZE = SEG_OFFSET + (min(WS2812FX::getMaxSegments(), unsigned(UDP_MAX_SEGMENTS)) * UDP_SEG_SIZE);  // size of notifier packet - make sure this is known at compile-time
+static constexpr size_t WLEDPACKETSIZE = SEG_OFFSET + (MIN(WS2812FX::getMaxSegments(), unsigned(UDP_MAX_SEGMENTS)) * UDP_SEG_SIZE);  // size of notifier packet - make sure this is known at compile-time
 static constexpr size_t ESPNOW_MAXSEGS = MAX_NUM_SEGMENTS;  // ESP-NOW is not limited by the 1460 byte UDP payload
 static constexpr size_t ESPNOW_PACKETSIZE = SEG_OFFSET + ESPNOW_MAXSEGS * UDP_SEG_SIZE;
 
