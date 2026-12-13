@@ -881,7 +881,7 @@ function populateSegments(s)
 		let staY = inst.startY;
 		let stoY = inst.stopY;
 		let isMSeg = isM && staX<mw*mh; // 2D matrix segment
-		segMods[i] = Array.isArray(inst.m) ? inst.m.map(m => ({t:m.t, f:m.f??3, p:(m.p||[0,0,0]).slice()})) : [];
+		segMods[i] = Array.isArray(inst.m) ? inst.m.map(m => ({t:m.t, f:m.f??3, p:m.p?m.p.slice():[]})) : [];
 		let rvXck = `<label class="check revchkl">Reverse ${isM?'':'direction'}<input type="checkbox" id="seg${i}rev" onchange="setRev(${i})" ${inst.rev?"checked":""}><span class="checkmark"></span></label>`;
 		let miXck = `<label class="check revchkl">Mirror<input type="checkbox" id="seg${i}mi" onchange="setMi(${i})" ${inst.mi?"checked":""}><span class="checkmark"></span></label>`;
 		let rvYck = "", miYck ="";

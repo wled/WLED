@@ -339,17 +339,20 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   #ifndef WLED_DISABLE_MODIFIERS
   JsonArray mArr = elem["m"];
   if (!mArr.isNull()) {
-    uint8_t cnt = (uint8_t)min<size_t>(mArr.size(), MOD_MAX_PER_SEG);
+    static_assert(MOD_COUNT <= 16, "seenMask requires MOD_COUNT <= 16");
+    uint8_t cnt = (uint8_t)min<size_t>(mArr.size(), MOD_COUNT);
     SegMod *oldMods = seg.mods;
     uint8_t oldCnt = seg.modCnt;
     seg.mods = nullptr;
     seg.modCnt = 0;
     if (cnt == 0 || seg.allocMods(cnt)) {
       uint8_t idx = 0;
+      uint16_t seenMask = 0;
       for (JsonObject mo : mArr) {
         if (idx >= cnt) break;
         uint8_t t = mo["t"] | 255;
-        if (t >= MOD_COUNT) continue;
+        if (t >= MOD_COUNT || (seenMask & (1u << t))) continue;
+        seenMask |= (1u << t);
         SegMod &dst = seg.mods[idx++];
         dst.type  = t;
         dst.flags = mo["f"] | (MOD_FLAG_ON | MOD_FLAG_STACK);
@@ -371,7 +374,6 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
                 oldMods[j].history = nullptr;
                 oldMods[j].historyLen = 0;
               }
-              oldMods[j].type = 255; // consume match so duplicate modifier types map to subsequent entries
               break;
             }
           }
