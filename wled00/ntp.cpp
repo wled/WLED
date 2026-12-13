@@ -11,7 +11,8 @@ static bool checkNTPResponse();
 // Runtime state private to this file - previously WLED_GLOBAL, a leftover from
 // when all state lived in one big extern block regardless of who used it.
 static byte lastTimerMinute = 0;
-static unsigned long ntpPacketSentTime = NTP_NEVER;
+static unsigned long ntpPacketSentTime = NTP_NEVER; // used to calculate round trip times
+static unsigned long ntpLastTime = NTP_NEVER;       // timer for cooldown between retries
 static IPAddress ntpServerIP;
 
 
@@ -200,7 +201,7 @@ void handleNetworkTime()
   
   if (ntpEnabled && ntpConnected && millis() - ntpLastSyncTime > (1000*NTP_SYNC_INTERVAL) && WLED_CONNECTED)
   {
-    if (millis() - ntpPacketSentTime > 10000)
+    if (millis() - ntpLastTime > 10000)
     {
       #ifdef ARDUINO_ARCH_ESP32   // I had problems using udp.flush() on 8266
         do {
@@ -272,6 +273,7 @@ static void sendNTPPacket()
     ntpUdp.endPacket();
     ntpPacketSentTime = millis();
   }
+  ntpLastTime = millis();
 }
 
 static bool isValidNtpResponse(const byte* ntpPacket) {
