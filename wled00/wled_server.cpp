@@ -99,38 +99,9 @@ static bool inLocalSubnet(const IPAddress &client) {
  * Browsers include an Origin (or at least Referer) header on cross-origin POSTs; non-browser clients usually send neither.
  * A request is trusted if it has no such headers (non-browser client), or if its origin is the device itself (Origin host
  * equals Host header, which also covers reverse proxies that preserve Host), or a local/private address. Reverse proxies
- * that rewrite Host are supported by a SameSite=Strict cookie set when serving the built-in UI pages that write config or
- * upload files (main UI, settings, update, edit, palette editor, PixelForge)
+ * that rewrite Host are supported by the Fetch Metadata header Sec-Fetch-Site: browsers set it (scripts cannot), but only
+ * on requests to secure origins (HTTPS, e.g. via a reverse proxy), so it is absent for plain HTTP access on the LAN.
  */
-#define CSRF_COOKIE_NAME "wcsrf"
-constexpr size_t CSRF_COOKIE_NAME_LEN = sizeof(CSRF_COOKIE_NAME) - 1;
-constexpr size_t CSRF_TOKEN_LEN = 16; // hex characters (64 bit)
-static char csrfToken[CSRF_TOKEN_LEN+1] = ""; // random per-boot token, generated on first use when the RNG has entropy from the radio
-
-static void addCsrfCookie(AsyncWebServerResponse *response) {
-  if (!csrfToken[0]) snprintf_P(csrfToken, sizeof(csrfToken), PSTR("%08x%08x"), (unsigned)hw_random(), (unsigned)hw_random());
-  char cookie[64];
-  snprintf_P(cookie, sizeof(cookie), PSTR(CSRF_COOKIE_NAME "=%s; Path=/; SameSite=Strict; HttpOnly"), csrfToken);
-  response->addHeader(F("Set-Cookie"), cookie);
-}
-
-// checks the "name=value; name2=value2" pairs of the Cookie header for the CSRF token
-static bool hasValidCsrfCookie(AsyncWebServerRequest *request) {
-  if (!csrfToken[0]) return false; // no cookie was issued since boot
-  const AsyncWebHeader *h = request->getHeader(F("Cookie"));
-  if (!h) return false;
-  const char *p = h->value().c_str();
-  while (*p) {
-    while (*p == ' ' || *p == ';') p++;
-    size_t len = strcspn(p, ";");
-    if (len == CSRF_COOKIE_NAME_LEN + 1 + CSRF_TOKEN_LEN && p[CSRF_COOKIE_NAME_LEN] == '='
-        && strncmp_P(p, PSTR(CSRF_COOKIE_NAME), CSRF_COOKIE_NAME_LEN) == 0
-        && strncmp(p + CSRF_COOKIE_NAME_LEN + 1, csrfToken, CSRF_TOKEN_LEN) == 0) return true;
-    p += len;
-  }
-  return false;
-}
-
 // locates "host[:port]" in an Origin or Referer URL, e.g. "http://wled.local:8080/path" -> "wled.local:8080"
 // returns its length (0 if not found) and sets *host to its start within url
 static size_t getUrlHost(const char *url, const char **host) {
@@ -172,6 +143,9 @@ static bool isLocalHost(const char *host, size_t len) {
 // requireEvidence: for state-changing GET requests. An attacker can suppress the Referer of a GET request
 // (e.g. referrerpolicy="no-referrer"), so a missing header is not accepted as proof of a non-browser client.
 bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence) {
+  // same-origin, same-site or none (user-initiated navigation, e.g. typed URL or bookmark); only sent to secure origins
+  const AsyncWebHeader *fetchSite = request->getHeader(F("Sec-Fetch-Site"));
+  if (fetchSite && strcmp_P(fetchSite->value().c_str(), PSTR("cross-site")) != 0) return true;
   const AsyncWebHeader *src = request->getHeader(F("Origin"));
   if (!src) src = request->getHeader(F("Referer"));
   if (!src) {
@@ -185,7 +159,6 @@ bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence) {
       if (isLocalHost(srcHost, srcLen)) return true; // other service on the local network
     }
   }
-  if (hasValidCsrfCookie(request)) return true; // page was loaded from this device, e.g. via Host-rewriting reverse proxy
   DEBUG_PRINTF_P(PSTR("Block possible CSRF to %s from %s\n"), request->url().c_str(), src ? src->value().c_str() : "(no origin)");
   return false;
 }
@@ -216,7 +189,7 @@ static void setStaticContentCacheHeaders(AsyncWebServerResponse *response, int c
   response->addHeader(F("ETag"), etag);
 }
 
-static bool handleIfNoneMatchCacheHeader(AsyncWebServerRequest *request, int code, uint16_t eTagSuffix = 0, bool csrfCookie = false) {
+static bool handleIfNoneMatchCacheHeader(AsyncWebServerRequest *request, int code, uint16_t eTagSuffix = 0) {
   // Only send 304 (Not Modified) if response code is 200 (OK)
   if (code != 200) return false;
 
@@ -226,7 +199,6 @@ static bool handleIfNoneMatchCacheHeader(AsyncWebServerRequest *request, int cod
   if (header && header->value() == etag) {
     AsyncWebServerResponse *response = request->beginResponse(304);
     setStaticContentCacheHeaders(response, code, eTagSuffix);
-    if (csrfCookie) addCsrfCookie(response);
     request->send(response);
     return true;
   }
@@ -247,15 +219,13 @@ static bool handleIfNoneMatchCacheHeader(AsyncWebServerRequest *request, int cod
  * @param len Length of the content
  * @param gzip Optional. Defaults to true. If false, the gzip header will not be added.
  * @param eTagSuffix Optional. Defaults to 0. A suffix that will be added to the ETag header. This can be used to invalidate the cache for a specific page.
- * @param csrfCookie Optional. Defaults to false. If true, the CSRF protection cookie is set (also on 304 responses).
  */
-static void handleStaticContent(AsyncWebServerRequest *request, const String &path, int code, const String &contentType, const uint8_t *content, size_t len, bool gzip = true, uint16_t eTagSuffix = 0, bool csrfCookie = false) {
+static void handleStaticContent(AsyncWebServerRequest *request, const String &path, int code, const String &contentType, const uint8_t *content, size_t len, bool gzip = true, uint16_t eTagSuffix = 0) {
   if (path != "" && handleFileRead(request, path)) return;
-  if (handleIfNoneMatchCacheHeader(request, code, eTagSuffix, csrfCookie)) return;
+  if (handleIfNoneMatchCacheHeader(request, code, eTagSuffix)) return;
   AsyncWebServerResponse *response = request->beginResponse_P(code, contentType, content, len);
   if (gzip) response->addHeader(FPSTR(s_content_enc), F("gzip"));
   setStaticContentCacheHeaders(response, code, eTagSuffix);
-  if (csrfCookie) addCsrfCookie(response);
   request->send(response);
 }
 
@@ -371,7 +341,7 @@ static void createEditHandler() {
 
     if(func.length() == 0 && !legacyList) {
       // default: serve the editor page
-      handleStaticContent(request, FPSTR(_edit_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_edit, PAGE_edit_length, true, 0, true);
+      handleStaticContent(request, FPSTR(_edit_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_edit, PAGE_edit_length);
       return;
     }
 
@@ -380,7 +350,6 @@ static void createEditHandler() {
       AsyncResponseStream* response = request->beginResponseStream(FPSTR(CONTENT_TYPE_JSON));
       response->addHeader(FPSTR(s_cache_control), FPSTR(s_no_store));
       response->addHeader(FPSTR(s_expires), F("0"));
-      addCsrfCookie(response); // also issued here, as /edit.htm may be overridden by a file in the filesystem
       response->write('[');
 
       File rootdir = WLED_FS.open("/", "r");
@@ -765,7 +734,7 @@ void initServer()
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (captivePortal(request)) return;
     if (!showWelcomePage || request->hasArg(F("sliders"))) {
-      handleStaticContent(request, F("/index.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length, true, 0, true);
+      handleStaticContent(request, F("/index.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length);
     } else {
       serveSettings(request);
     }
@@ -789,7 +758,7 @@ void initServer()
   #ifndef WLED_DISABLE_PIXELFORGE
   static const char _pixelforge_htm[] PROGMEM = "/pixelforge.htm";
   server.on(_pixelforge_htm, HTTP_GET, [](AsyncWebServerRequest *request) {
-    handleStaticContent(request, FPSTR(_pixelforge_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_pixelforge, PAGE_pixelforge_length, true, 0, true);
+    handleStaticContent(request, FPSTR(_pixelforge_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_pixelforge, PAGE_pixelforge_length);
   });
   #else
   server.on("/pixelforge.htm", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -804,7 +773,7 @@ void initServer()
 
   static const char _cpal_htm[] PROGMEM = "/cpal.htm";
   server.on(_cpal_htm, HTTP_GET, [](AsyncWebServerRequest *request) {
-    handleStaticContent(request, FPSTR(_cpal_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_cpal, PAGE_cpal_length, true, 0, true);
+    handleStaticContent(request, FPSTR(_cpal_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_cpal, PAGE_cpal_length);
   });
 
 #ifdef WLED_ENABLE_WEBSOCKETS
@@ -1014,5 +983,5 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
     case SUBPAGE_WELCOME :  content = PAGE_welcome;       len = PAGE_welcome_length;       break;
     default:                content = PAGE_settings;      len = PAGE_settings_length;      break;
   }
-  handleStaticContent(request, "", code, contentType, content, len, true, 0, true); // set CSRF cookie for subsequent POST requests
+  handleStaticContent(request, "", code, contentType, content, len);
 }
