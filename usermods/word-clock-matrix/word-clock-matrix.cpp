@@ -15,6 +15,7 @@ constexpr uint32_t DEFAULT_WORD_COLOR = 0x00FFB400;
 constexpr uint8_t PREVIEW_BRIGHTNESS = 32;
 const char NAME[] PROGMEM = "WordClockMatrix";
 constexpr uint8_t CHIME_SLOT = 1;
+constexpr uint32_t RETRY_MS = 2000;
 // Segment 0 only. Lighthouse leaves the time visible in the word segments.
 const char HOURLY_CHIME[] PROGMEM = R"({"0":{},"1":{"n":"Hourly Chime","udpn":{"nn":true},"seg":[{"id":0,"on":true,"bri":165,"sel":false,"fx":41,"pal":0,"sx":76,"ix":218,"col":[[255,138,24],[0,0,0],[0,0,0]]}]}})";
 
@@ -328,7 +329,8 @@ class WordClockMatrix : public Usermod {
   uint32_t _lastTick = 0, _chimeStart = 0;
   uint8_t _lastHour = 24, _lastMinute = 60;
   LoadResult _presetResult = LoadResult::Ready;
-  uint32_t _lastLoad = 0;
+  uint32_t _lastLoad = 0, _lastChimeRead = 0;
+  uint8_t _requestedChime = 0, _requestHour = 24;
   bool _reload = true, _applyBrightness = true, _chimePending = false;
   bool _running = false, _incomplete = false, _wasOn = false;
   bool _framePending = false, _notify = false, _backgroundChanged = false;
@@ -410,7 +412,8 @@ class WordClockMatrix : public Usermod {
 
   void resetClock() {
     _running = _wasOn = _incomplete = _framePending = false;
-    _chiming = 0;
+    _requestedChime = _chiming = 0;
+    _requestHour = 24;
     _chimePending = _usePresetColor = false;
     _lastMinute = 60;
     _lastHour = 24;
@@ -421,6 +424,8 @@ class WordClockMatrix : public Usermod {
   // Release the slots only after a successful handoff. If memory is tight
   // the next tick retries with the word buffers already freed.
   bool stopClock() {
+    _requestedChime = _chiming = 0;
+    _chimePending = false;
     if ((_running || _incomplete) && validStrip() && strip.getSegmentsNum()) {
       for (uint8_t i = 1; i < SEGMENT_COUNT && i < strip.getSegmentsNum(); ++i) {
         Segment& word = strip.getSegment(i);
@@ -472,16 +477,41 @@ class WordClockMatrix : public Usermod {
   }
 
   // Queue the effect. Its duration starts with the first complete frame.
-  void loadChime() {
+  LoadResult loadChime() {
     DynamicJsonDocument doc(0);
     JsonVariant segments;
     Background next;
-    if (readPreset(_settings.chimePreset, doc, segments) != LoadResult::Ready ||
-        !next.load(presetSegment(segments, 0)) || !next.on) return;
+    const auto result = readPreset(_requestedChime, doc, segments);
+    if (result != LoadResult::Ready) return result;
+    if (!next.load(presetSegment(segments, 0)) || !next.on) return LoadResult::Invalid;
     _chime = next;
-    _chiming = _settings.chimePreset;
+    _chiming = _requestedChime;
     _chimePending = true;
     _backgroundChanged = true;
+    return LoadResult::Ready;
+  }
+
+  // Latch each hour boundary once. Keep the normal face updating while
+  // storage is busy, but never play a delayed request after the first minute of the hour.
+  void updateChime(uint32_t now, bool busy) {
+    if (_minute != 0) _requestHour = 24;
+    if (_running && _wasOn && bri && _settings.chimePreset && !_chiming &&
+        _minute == 0 && _lastMinute == 59 && _hour == (_lastHour + 1) % 24 && _requestHour != _hour) {
+      _requestedChime = _settings.chimePreset;
+      _requestHour = _hour;
+      _lastChimeRead = now - RETRY_MS; // First attempt is immediate.
+    }
+    if (!bri || _requestedChime != _settings.chimePreset || _requestHour != _hour) _requestedChime = 0;
+    if (_requestedChime && !busy && now - _lastChimeRead >= RETRY_MS) {
+      _lastChimeRead = now;
+      if (loadChime() != LoadResult::Retry) _requestedChime = 0;
+    }
+    if (_chiming && (!bri || _chiming != _settings.chimePreset || (_chimePending && _requestHour != _hour) ||
+                     (!_chimePending && now - _chimeStart >= _settings.chimeSeconds * 1000UL))) {
+      _chiming = 0;
+      _chimePending = false;
+      _backgroundChanged = true;
+    }
   }
 
   // Called after blending, while web handlers using waitForIt() still
@@ -489,6 +519,7 @@ class WordClockMatrix : public Usermod {
   bool render() {
     if (!_settings.enabled || !validStrip() || toki.getTimeSource() <= TOKI_TS_UDP) return stopClock();
     const bool powered = bri != 0;
+    if (!powered) _requestedChime = 0;
     if (!powered && _chiming) {
       _chiming = 0;
       _chimePending = false;
@@ -581,27 +612,18 @@ public:
       updateLocalTime();
       _hour = hour(localTime);
       _minute = minute(localTime);
-      const bool boundary = _running && _wasOn && bri && _settings.chimePreset && !_chiming &&
-                            _minute == 0 && _lastMinute == 59 && _hour == (_lastHour + 1) % 24;
       const bool busy = doCloseFile || presetNeedsSaving();
-      if (boundary && busy) return;
       // Keep drawing the last good face while a read is deferred. Retry I/O
       // failures after a delay, and wait for a new save on invalid content.
       const bool needsFile = _settings.backgroundPreset || _settings.foregroundPreset;
       if (_reload && (!needsFile || !busy) &&
-          (_presetResult != LoadResult::Retry || now - _lastLoad >= 2000UL)) {
+          (_presetResult != LoadResult::Retry || now - _lastLoad >= RETRY_MS)) {
         _presetResult = loadNormal();
         _lastLoad = now;
         _reload = _presetResult == LoadResult::Retry;
         if (_presetResult == LoadResult::Ready && !_chiming) _backgroundChanged = true;
       }
-      if (_chiming && (!bri || _chiming != _settings.chimePreset ||
-                       (!_chimePending && now - _chimeStart >= _settings.chimeSeconds * 1000UL))) {
-        _chiming = 0;
-        _chimePending = false;
-        _backgroundChanged = true;
-      }
-      if (boundary) loadChime();
+      updateChime(now, busy);
     } else if (!_running && !_incomplete) {
       publishStatus();
       return;
