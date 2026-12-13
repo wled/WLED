@@ -52,6 +52,7 @@ BitBangBus::BBstate* BitBangBus::_bitBangState = nullptr;
     return ccount;
   }
   static constexpr uint32_t LATENCY_CYCLES = 17; // best values: 16 for 160MHz, 18 for 80MHz, 17 is the compromise
+  static constexpr uint32_t GPIO16_LOOPTEST_CYCLES = 4;
 #else
 
   static inline __attribute__((always_inline)) uint32_t getCycleCount() {
@@ -94,7 +95,18 @@ bool BitBangBus::begin() {
 #if defined(ARDUINO_ARCH_ESP32)
   if (_pin < 0 || _pin >= SOC_GPIO_PIN_COUNT || !((SOC_GPIO_VALID_OUTPUT_GPIO_MASK >> _pin) & 1ULL)) return false;
 #elif defined(ESP8266)
-  if (_pin < 0 || _pin > 15) return false;
+  if (_pin < 0 || _pin > 16) return false;
+  // GPIO16 can not run in parallel due to timing issues, it needs its own bus
+  if (_pin == 16) {
+    digitalWrite(16, _inverted ? HIGH : LOW);
+    pinMode(16, OUTPUT);
+    if (!allocateEncodeBuffer(_numPixels, _encoder.getBytesPerPixel())) {
+      pinMode(16, INPUT);
+      return false;
+    }
+    _initialized = true;
+    return true;
+  }
 #endif
 
   if (!_bitBangState) {
@@ -127,11 +139,11 @@ bool BitBangBus::begin() {
   // Subtract the while-loop test overhead (one extra iteration) to compensate for the latency between the condition passing and the actual GPIO write.
   const uint32_t lo = LATENCY_CYCLES;
 
-  uint32_t t0h    = (_timing.t0h_ns  * cpuMHz) / 1000u;
-  uint32_t t1h    = (_timing.t1h_ns  * cpuMHz) / 1000u;
-  t0h             = (t0h    > lo) ? t0h    - lo : 0u;
-  t1h             = (t1h    > lo) ? t1h    - lo : 0u;
-  uint32_t period = (((uint32_t)_timing.t0h_ns + _timing.t0l_ns) * cpuMHz) / 1000u; // derive the period from the "0" bit
+  uint32_t t0h    = (_timing.t0h_ns * cpuMHz) / 1000u;
+  uint32_t t1h    = (_timing.t1h_ns * cpuMHz) / 1000u;
+  t0h             = (t0h > lo) ? t0h - lo : 0u;
+  t1h             = (t1h > lo) ? t1h - lo : 0u;
+  uint32_t period = (((uint32_t)_timing.t0h_ns + _timing.t0l_ns) * cpuMHz) / 1000u;
   period          = (period > lo) ? period - lo : 0u;
  // max time allowed before we assume a latch, use a quarter of the reset period.
  // Note: there are strips that latch after just ~10us maybe even less, users can customize this period and set it to 10us if there are issues.
@@ -188,6 +200,14 @@ bool BitBangBus::begin() {
 }
 
 void BitBangBus::end() {
+#if defined(ESP8266)
+  if (_pin == 16) {
+    if (_initialized) pinMode(16, INPUT);
+    _initialized = false;
+    releaseEncodeBuffer();
+    return;
+  }
+#endif
   if (_initialized) {
     // Find our slot by scanning _bitBangState->pins (no stored index needed).
     uint8_t slot = _bitBangState->channelCount; // sentinel: not found
@@ -235,9 +255,87 @@ void BitBangBus::end() {
   }
 }
 
+#if defined(ESP8266)
+// Sequential single-pin bit-bang for ESP8266 GPIO16 (RTC_GPIO_OUT / GP16O).
+// GPIO16 sits in the slow RTC clock domain (~260 ns per write), so it can't be mixed into a parallel bus with other pins
+static bool IRAM_ATTR __attribute__((noinline)) outputGpio16(
+    const uint8_t* ptr, size_t len, uint32_t t0h, uint32_t t1h, uint32_t period,
+    uint32_t latchCycles, bool allowInterrupts, bool inverted) {
+  if (!ptr || len == 0) return true;
+  const uint8_t* const end = ptr + len;
+  uint8_t subpix = *ptr++;
+  uint8_t mask = 0x80u;
+  uint8_t byteCount = 0;
+
+  WLEDPB_BB_ENTERCRITICAL();
+  uint32_t clearVal = READ_PERI_REG(RTC_GPIO_OUT) & ~1u; // read current value and clear bit 0
+  uint32_t setVal   = clearVal | 1u;
+  if (inverted) {
+    uint32_t tmp = setVal;
+    setVal = clearVal; // swap if inverted
+    clearVal = tmp;
+  }
+  uint32_t cyclesStart = getCycleCount() - period;
+
+  for (;;) {
+    const uint32_t cyclesBit = (subpix & mask) ? t1h : t0h;
+    while ((getCycleCount() - cyclesStart) < period) {}
+    WRITE_PERI_REG(RTC_GPIO_OUT, setVal);
+    cyclesStart = getCycleCount();
+    while ((getCycleCount() - cyclesStart) < cyclesBit) {}
+    WRITE_PERI_REG(RTC_GPIO_OUT, clearVal);
+
+    mask >>= 1;
+    if (mask == 0) {
+      if (ptr >= end) break;
+      mask = 0x80u;
+      subpix = *ptr++;
+      if (allowInterrupts && (++byteCount == 3u)) {
+        byteCount = 0;
+        const uint32_t idleStart = getCycleCount();
+        WLEDPB_BB_EXITCRITICAL();
+        WLEDPB_BB_ENTERCRITICAL();
+        if ((getCycleCount() - idleStart) > latchCycles) {
+          WLEDPB_BB_EXITCRITICAL();
+          return false;
+        }
+      }
+    }
+  }
+  WLEDPB_BB_EXITCRITICAL();
+  return true;
+}
+#endif
+// AI: end
+
 // show() stages this channel's data.  When the last channel stages, run outputParallel()
 bool BitBangBus::show() {
   if (!_initialized || !_encodeBuffer) return false;
+
+#if defined(ESP8266)
+  if (_pin == 16) {
+    const uint32_t cpuMHz = ESP.getCpuFreqMHz();
+      // Subtract the while-loop test overhead (one extra iteration) to compensate for the latency between the condition passing and the actual GPIO write.
+    const uint32_t lo = GPIO16_LOOPTEST_CYCLES;
+
+    uint32_t t0h    = (_timing.t0h_ns * cpuMHz) / 1000u;
+    uint32_t t1h    = (_timing.t1h_ns * cpuMHz) / 1000u;
+    t0h             = (t0h > lo) ? t0h - lo : 0u;
+    t1h             = (t1h > lo) ? t1h - lo : 0u;
+    uint32_t period = (((uint32_t)_timing.t0h_ns + _timing.t0l_ns) * cpuMHz) / 1000u;
+    period          = (period > lo) ? period - lo : 0u;
+    uint32_t latch_us = _timing.reset_us >> 2;
+    if (latch_us < 10) latch_us = 10;
+    const uint32_t latchCycles = latch_us * cpuMHz;
+    const bool allowInterrupts = _timing.reset_us > 0;
+    for (uint8_t retry = 0; retry < 3; ++retry) {
+      if (outputGpio16(_encodeBuffer, _encodeBufferSize, t0h, t1h, period, latchCycles, allowInterrupts, _inverted)) return true;
+      const uint32_t resetStart = getCycleCount();
+      while ((getCycleCount() - resetStart) < (latchCycles << 2)) yield();
+    }
+    return false;
+  }
+#endif
 
   _bitBangState->stagedCount++;
   if (_bitBangState->stagedCount < _bitBangState->channelCount) {
