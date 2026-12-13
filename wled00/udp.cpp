@@ -686,16 +686,16 @@ void handleNotifications()
           {
             setRealtimePixel(id, udpIn[i], udpIn[i+1], udpIn[i+2], 0);
           }
-      } else if (udpIn[0] == 3 && packetSize > 6) { //drgbw
+      } else if (udpIn[0] == 3 && packetSize > 5) { //drgbw
           for (size_t i = 2, id = 0; i < packetSize -3 && id < totalLen; i += 4, id++) {
             setRealtimePixel(id, udpIn[i], udpIn[i+1], udpIn[i+2], udpIn[i+3]);
           }
-      } else if (udpIn[0] == 4 && packetSize > 7) { //dnrgb
+      } else if (udpIn[0] == 4 && packetSize > 6) { //dnrgb
         unsigned id = ((udpIn[3] << 0) & 0xFF) + ((udpIn[2] << 8) & 0xFF00);
         for (size_t i = 4; i < packetSize -2 && id < totalLen; i += 3, id++) {
           setRealtimePixel(id, udpIn[i], udpIn[i+1], udpIn[i+2], 0);
         }
-      } else if (udpIn[0] == 5 && packetSize > 8) { //dnrgbw
+      } else if (udpIn[0] == 5 && packetSize > 7) { //dnrgbw
         unsigned id = ((udpIn[3] << 0) & 0xFF) + ((udpIn[2] << 8) & 0xFF00);
         for (size_t i = 4; i < packetSize -2 && id < totalLen; i += 4, id++) {
           setRealtimePixel(id, udpIn[i], udpIn[i+1], udpIn[i+2], udpIn[i+3]);
