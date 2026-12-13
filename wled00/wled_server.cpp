@@ -72,16 +72,17 @@ static bool inSubnet(const IPAddress &ip, const IPAddress &subnet, const IPAddre
   return (((uint32_t)ip & (uint32_t)mask) == ((uint32_t)subnet & (uint32_t)mask));
 }
 
-static bool inSameSubnet(const IPAddress &client) {
-  return inSubnet(client, WLEDNetwork.localIP(), WLEDNetwork.subnetMask());
+// same network as WLED: station/Ethernet subnet, or the WLED AP subnet while the AP is active
+bool inSameSubnet(const IPAddress &client) {
+  return inSubnet(client, WLEDNetwork.localIP(), WLEDNetwork.subnetMask())
+      || (apActive && inSubnet(client, IPAddress(4,3,2,0), IPAddress(255,255,255,0)));
 }
 
 static bool inLocalSubnet(const IPAddress &client) {
   return  inSubnet(client, IPAddress(10,0,0,0),    IPAddress(255,0,0,0))                  // 10.x.x.x
       ||  inSubnet(client, IPAddress(192,168,0,0), IPAddress(255,255,0,0))                // 192.168.x.x
       ||  inSubnet(client, IPAddress(172,16,0,0),  IPAddress(255,240,0,0))                // 172.16.x.x
-      || (inSubnet(client, IPAddress(4,3,2,0),     IPAddress(255,255,255,0)) && apActive) // WLED AP
-      ||  inSameSubnet(client);                                                           // same subnet as WLED device
+      ||  inSameSubnet(client);                                                           // same subnet as WLED device or WLED AP
 }
 
 /*
@@ -90,6 +91,8 @@ static bool inLocalSubnet(const IPAddress &client) {
  * Changes blocked: update, file upload, settings, cfg write
  * Allowed changes: non-sensitive endpoints, local LAN requests, non-browser clients
  * Currently allowed, consider blocking: reboot (DoS) and modifying presets (allowed for now for external integrations), cfg read
+ * Compile with -D WLED_ENABLE_PRESET_CSRF_BLOCK to also block cross-site preset save/delete (JSON psave/pdel/win "PS=", HTTP API PS=).
+ * For HTTP API GET requests this needs a same-origin Origin/Referer (or Sec-Fetch-Site), so scripts must send one of these headers.
  *
  * Remaining possible attack vector: DNS rebinding attack (unlikely)
  * Currently out-of-scope, consider implementing later, but would need public domain allow-list of trusted hostname.
@@ -555,6 +558,14 @@ void initServer()
         DEBUG_PRINTLN();
       #endif
       */
+      #ifdef WLED_ENABLE_PRESET_CSRF_BLOCK
+      const char *win = root[F("win")] | "";
+      if ((!root[F("psave")].isNull() || !root[F("pdel")].isNull() || strstr_P(win, PSTR("PS="))) && !isTrustedSource(request)) {
+        releaseJSONBufferLock();
+        serveJsonError(request, 403, ERR_DENIED); // cross-site preset save/delete blocked
+        return;
+      }
+      #endif
       verboseResponse = deserializeState(root);
     } else {
       if (!isTrustedSource(request)) {
