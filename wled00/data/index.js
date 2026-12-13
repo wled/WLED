@@ -71,6 +71,7 @@ function gEBCN(c) {return d.getElementsByClassName(c);}
 function isEmpty(o) {for (const i in o) return false; return true;}
 function isObj(i) {return (i && typeof i === 'object' && !Array.isArray(i));}
 function isNumeric(n) {return !isNaN(parseFloat(n)) && isFinite(n);}
+function esc(s) {return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 // returns true if dataset R, G & B values are 0
 function isRgbBlack(a) {return (parseInt(a.r) == 0 && parseInt(a.g) == 0 && parseInt(a.b) == 0);}
@@ -432,7 +433,7 @@ function pName(i)
 {
 	var n = "Preset " + i;
 	if (pJson && pJson[i] && pJson[i].n) n = pJson[i].n;
-	return n;
+	return esc(n);
 }
 
 function isPlaylist(i)
@@ -454,7 +455,7 @@ function papiVal(i)
 function qlName(i)
 {
 	if (!pJson || !pJson[i] || !pJson[i].ql) return "";
-	return pJson[i].ql;
+	return esc(pJson[i].ql);
 }
 
 function cpBck()
@@ -616,7 +617,7 @@ function populatePresets(fromls)
 		if (!isObj(key[1])) continue;
 		let i = parseInt(key[0]);
 		var qll = key[1].ql;
-		if (qll) pQL.push([i, qll, pName(i)]);
+		if (qll) pQL.push([i, esc(qll), pName(i)]);
 		is.push(i);
 
 		cn += `<div class="pres lstI" id="p${i}o">`;
@@ -645,7 +646,7 @@ function populatePresets(fromls)
 function parseInfo(i) {
 	lastinfo = i;
 	var name = i.name;
-	gId('namelabel').innerHTML = name;
+	gId('namelabel').innerHTML = esc(name);
 	if (!name.match(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\u3131-\uD79D]/))
 		gId('namelabel').style.transform = "rotate(180deg)"; // rotate if no CJK characters
 	if (name === "Dinnerbone") d.documentElement.style.transform = "rotate(180deg)"; // Minecraft easter egg
@@ -835,7 +836,7 @@ function populateSegments(s)
 				`</label>`+
 				`<div class="segname ${smpl}" onclick="selSegEx(${i})">`+
 					`<i class="icons e-icon frz" id="seg${i}frz" title="(un)Freeze" onclick="event.preventDefault();tglFreeze(${i});">&#x${inst.frz ? (li.live && li.liveseg==i?'e410':'e0e8') : 'e325'};</i>`+
-					(inst.n ? inst.n : "Segment "+i) +
+					(inst.n ? esc(inst.n) : "Segment "+i) +
 					`<div class="pop hide" onclick="event.preventDefault();event.stopPropagation();">`+
 						`<i class="icons g-icon" title="Set group" style="color:${cG};" onclick="this.nextElementSibling.classList.toggle('hide');">&#x278${String.fromCharCode(inst.set+"A".charCodeAt(0))};</i>`+
 						`<div class="pop-c hide"><span style="color:var(--c-f);" onclick="setGrp(${i},0);">&#x278A;</span><span style="color:var(--c-r);" onclick="setGrp(${i},1);">&#x278B;</span><span style="color:var(--c-g);" onclick="setGrp(${i},2);">&#x278C;</span><span style="color:var(--c-l);" onclick="setGrp(${i},3);">&#x278D;</span></div>`+
@@ -845,7 +846,7 @@ function populateSegments(s)
 				`<i class="icons e-icon flr ${smpl}" id="sege${i}" onclick="expand(${i})">&#xe395;</i>`+
 				(cfg.comp.segpwr ? segp : '') +
 				`<div class="segin ${smpl}" id="seg${i}in">`+
-					`<input type="text" class="ptxt" id="seg${i}t" autocomplete="off" maxlength=${li.arch=="esp8266"?32:64} value="${inst.n?inst.n:""}" placeholder="Enter name..."/>`+
+					`<input type="text" class="ptxt" id="seg${i}t" autocomplete="off" maxlength=${li.arch=="esp8266"?32:64} value="${inst.n?esc(inst.n):""}" placeholder="Enter name..."/>`+
 					`<table class="infot segt">`+
 					`<tr>`+
 						`<td>${isMSeg?'Start X':'Start LED'}</td>`+
@@ -916,7 +917,7 @@ function populateSegments(s)
 
 	if (Array.isArray(li.maps) && li.maps.length>1) {
 		let cont = `Ledmap:&nbsp;<select class="sel-sg" onchange="requestJson({'ledmap':parseInt(this.value)})">`;
-		for (const k of li.maps) cont += `<option ${s.ledmap===k.id?"selected":""} value="${k.id}">${k.id==0?'Default':(k.n?k.n:'ledmap'+k.id+'.json')}</option>`;
+		for (const k of li.maps) cont += `<option ${s.ledmap===k.id?"selected":""} value="${k.id}">${k.id==0?'Default':(k.n?esc(k.n):'ledmap'+k.id+'.json')}</option>`;
 		cont += "</select></div>";
 		gId("ledmap").innerHTML = cont;
 		gId("ledmap").classList.remove('hide');
@@ -1119,7 +1120,7 @@ function btype(b)
 function bname(o)
 {
 	if (o.name=="WLED") return o.ip;
-	return o.name;
+	return esc(o.name);
 }
 
 function populateNodes(i,n)
@@ -1141,7 +1142,7 @@ function populateNodes(i,n)
 	if (i.ndc < 0) cn += `Instance List is disabled.`;
 	else if (nnodes == 0) cn += `No other instances found.`;
 	cn += `<table>
-	${inforow("Current instance:",i.name)}
+	${inforow("Current instance:",esc(i.name))}
 	${urows}
 	</table>`;
 	gId('kn').innerHTML = cn;
@@ -1961,7 +1962,7 @@ function makePlSel(p, el)
 	var plSelContent = "";
 	delete pJson["0"];	// remove filler preset
 	Object.entries(pJson).sort(cmpP).forEach((a)=>{
-		var n = a[1].n ? a[1].n : "Preset " + a[0];
+		var n = a[1].n ? esc(a[1].n) : "Preset " + a[0];
 		if (isPlaylist(a[1])) n += ' &#9654;'; // mark playlist
 		if (cfg.comp.idsort) n = a[0] + ' ' + n;
 		// skip endless playlists and itself
@@ -2117,7 +2118,7 @@ ${makePlSel(i, plJson[i].end?plJson[i].end:0)}
 </label>`;
 		if (Array.isArray(lastinfo.maps) && lastinfo.maps.length>1) {
 			content += `<div class="lbl-l">Ledmap:&nbsp;<div class="sel-p"><select class="sel-p" id="p${i}lmp"><option value="">Unchanged</option>`;
-			for (const k of lastinfo.maps) content += `<option value="${k.id}"${(i>0 && pJson[i].ledmap==k.id)?" selected":""}>${k.id==0?'Default':(k.n?k.n:'ledmap'+k.id+'.json')}</option>`;
+			for (const k of lastinfo.maps) content += `<option value="${k.id}"${(i>0 && pJson[i].ledmap==k.id)?" selected":""}>${k.id==0?'Default':(k.n?esc(k.n):'ledmap'+k.id+'.json')}</option>`;
 			content += "</select></div></div>";
 		}
 	}
@@ -2577,7 +2578,7 @@ function saveP(i,pl)
 	var pQN = gId(`p${i}ql`).value;
 	if (pQN.length > 0) obj.ql = pQN;
 
-	showToast("Saving " + pN +" (" + pI + ")");
+	showToast("Saving " + esc(pN) +" (" + pI + ")");
 	requestJson(obj);
 	if (obj.o) {
 		pJson[pI] = obj;
@@ -3410,7 +3411,7 @@ function showVersionUpgradePrompt(info, oldVersion, newVersion) {
 
 	const description = isInstall
 		? `You are now running WLED <strong style="text-wrap: nowrap">${newVersion}</strong>.`
-		: `Your WLED has been upgraded from <strong style="text-wrap: nowrap">${oldVersion}</strong> to <strong style="text-wrap: nowrap">${newVersion}</strong>.`;
+		: `Your WLED has been upgraded from <strong style="text-wrap: nowrap">${esc(oldVersion)}</strong> to <strong style="text-wrap: nowrap">${newVersion}</strong>.`;
 
 	const question = 'Help make WLED better by sharing hardware details like chip type and LED count? This helps us understand how WLED is used and prioritize features — we never collect personal data or your activities.'
 
