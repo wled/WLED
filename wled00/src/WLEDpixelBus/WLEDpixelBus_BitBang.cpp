@@ -49,7 +49,15 @@ BitBangBus::BBstate* BitBangBus::_bitBangState = nullptr;
   }
   static constexpr uint32_t LATENCY_CYCLES = 17; // best values: 16 for 160MHz, 18 for 80MHz, 17 is the compromise
   static constexpr uint32_t GPIO16_LOOPTEST_CYCLES = 4;
+  static constexpr uint32_t MAX_NO_INT_MS = 250u;
+  static inline uint32_t getCpuMHz() { return ESP.getCpuFreqMHz(); }
 #else
+  static inline uint32_t getCpuMHz() { return esp_clk_cpu_freq() / 1000000u; }
+#ifdef CONFIG_ESP_INT_WDT_TIMEOUT_MS
+  static constexpr uint32_t MAX_NO_INT_MS = (CONFIG_ESP_INT_WDT_TIMEOUT_MS > 50) ? (CONFIG_ESP_INT_WDT_TIMEOUT_MS - 50) : 200u;
+#else
+  static constexpr uint32_t MAX_NO_INT_MS = 200u;
+#endif
 
   static inline __attribute__((always_inline)) uint32_t getCycleCount() {
     return esp_cpu_get_cycle_count();
@@ -131,16 +139,24 @@ bool BitBangBus::begin() {
   // Subtract the while-loop test overhead (one extra iteration) to compensate for the latency between the condition passing and the actual GPIO write.
   const uint32_t lo = LATENCY_CYCLES;
 
-  uint32_t t0h    = (_timing.t0h_ns * cpuMHz) / 1000u;
-  uint32_t t1h    = (_timing.t1h_ns * cpuMHz) / 1000u;
+  constexpr uint32_t maxHighNs = 5000u;
+  constexpr uint32_t maxLowNs = 15000u;
+  constexpr uint32_t maxResetUs = 10000u;
+  uint32_t t0hNs = (_timing.t0h_ns > maxHighNs) ? maxHighNs : _timing.t0h_ns;
+  uint32_t t1hNs = (_timing.t1h_ns > maxHighNs) ? maxHighNs : _timing.t1h_ns;
+  uint32_t t0lNs = (_timing.t0l_ns > maxLowNs) ? maxLowNs : _timing.t0l_ns;
+  uint32_t resetUs = (_timing.reset_us > maxResetUs) ? maxResetUs : _timing.reset_us;
+
+  uint32_t t0h    = (t0hNs * cpuMHz) / 1000u;
+  uint32_t t1h    = (t1hNs * cpuMHz) / 1000u;
   t0h             = (t0h > lo) ? t0h - lo : 0u;
   t1h             = (t1h > lo) ? t1h - lo : 0u;
-  uint32_t period = (((uint32_t)_timing.t0h_ns + _timing.t0l_ns) * cpuMHz) / 1000u;
+  uint32_t period = ((t0hNs + t0lNs) * cpuMHz) / 1000u;
   period          = (period > lo) ? period - lo : 0u;
  // max time allowed before we assume a latch, use a quarter of the reset period.
  // Note: there are strips that latch after just ~10us maybe even less, users can customize this period and set it to 10us if there are issues.
   //      if the reset period is set to 0, interrupts are disabled
-  uint32_t latch_us = _timing.reset_us >> 2;
+  uint32_t latch_us = resetUs >> 2;
   if (latch_us < 10) latch_us = 10; // note: below 10us the output will starve due to short interrupts
   const uint32_t latchCycles = latch_us * cpuMHz;
 
@@ -310,17 +326,27 @@ bool BitBangBus::show() {
       // Subtract the while-loop test overhead (one extra iteration) to compensate for the latency between the condition passing and the actual GPIO write.
     const uint32_t lo = GPIO16_LOOPTEST_CYCLES;
 
-    uint32_t t0h    = (_timing.t0h_ns * cpuMHz) / 1000u;
-    uint32_t t1h    = (_timing.t1h_ns * cpuMHz) / 1000u;
+    constexpr uint32_t maxHighNs = 5000u;
+    constexpr uint32_t maxLowNs = 15000u;
+    constexpr uint32_t maxResetUs = 10000u;
+    uint32_t t0hNs = (_timing.t0h_ns > maxHighNs) ? maxHighNs : _timing.t0h_ns;
+    uint32_t t1hNs = (_timing.t1h_ns > maxHighNs) ? maxHighNs : _timing.t1h_ns;
+    uint32_t t0lNs = (_timing.t0l_ns > maxLowNs) ? maxLowNs : _timing.t0l_ns;
+    uint32_t resetUs = (_timing.reset_us > maxResetUs) ? maxResetUs : _timing.reset_us;
+
+    uint32_t t0h    = (t0hNs * cpuMHz) / 1000u;
+    uint32_t t1h    = (t1hNs * cpuMHz) / 1000u;
     t0h             = (t0h > lo) ? t0h - lo : 0u;
     t1h             = (t1h > lo) ? t1h - lo : 0u;
-    uint32_t period = (((uint32_t)_timing.t0h_ns + _timing.t0l_ns) * cpuMHz) / 1000u;
+    uint32_t period = ((t0hNs + t0lNs) * cpuMHz) / 1000u;
     period          = (period > lo) ? period - lo : 0u;
-    uint32_t latch_us = _timing.reset_us >> 2;
+    uint32_t latch_us = resetUs >> 2;
     if (latch_us < 10) latch_us = 10;
     const uint32_t latchCycles = latch_us * cpuMHz;
-    const bool allowInterrupts = _timing.reset_us > 0;
+    // Guard against WDT timeout when reset_us == 0 disables interrupts for the entire frame
+    bool allowInterrupts = (_timing.reset_us > 0) || (((uint64_t)_encodeBufferSize * 8u * (t0hNs + t0lNs) / 1000000u) > MAX_NO_INT_MS);
     for (uint8_t retry = 0; retry < 3; ++retry) {
+      ESP.wdtFeed();
       if (outputGpio16(_encodeBuffer, _encodeBufferSize, t0h, t1h, period, latchCycles, allowInterrupts, _inverted)) return true;
       const uint32_t resetStart = getCycleCount();
       while ((getCycleCount() - resetStart) < (latchCycles << 2)) yield();
@@ -335,7 +361,19 @@ bool BitBangBus::show() {
   }
 
   _bitBangState->stagedCount = 0;   // reset for next frame
+  // Guard against WDT timeout when reset_us == 0 disables interrupts for the entire frame
+  if (!_bitBangState->allowInterrupts) {
+    size_t maxBytes = 0;
+    for (uint8_t ch = 0; ch < _bitBangState->channelCount; ++ch) {
+      if (_bitBangState->encodeBufferSize[ch] > maxBytes) maxBytes = _bitBangState->encodeBufferSize[ch];
+    }
+    uint64_t frameCycles = (uint64_t)maxBytes * 8u * (_bitBangState->period + LATENCY_CYCLES);
+    if (frameCycles > (uint64_t)MAX_NO_INT_MS * getCpuMHz() * 1000ULL) _bitBangState->allowInterrupts = true;
+  }
   for (uint8_t retry = 0; retry < 3; ++retry) {
+#if defined(ESP8266)
+    ESP.wdtFeed();
+#endif
     if (outputParallel()) return true;
     // Let every strip latch the partial frame before restarting from pixel zero.
     const uint32_t resetStart = getCycleCount();
