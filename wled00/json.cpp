@@ -1400,7 +1400,7 @@ void serveJson(AsyncWebServerRequest* request)
     case json_target::nodes:
       serializeNodes(lDoc); break;
     case json_target::palettes:
-      serializePalettes(lDoc, request->hasParam(F("page")) ? request->getParam(F("page"))->value().toInt() : 0); break;
+      serializePalettes(lDoc, request->hasParam(F("page")) ? max(0L, request->getParam(F("page"))->value().toInt()) : 0); break; // page parameter must not be negative
     case json_target::effects:
       serializeModeNames(lDoc); break;
     case json_target::networks:

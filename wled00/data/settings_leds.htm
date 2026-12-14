@@ -6,7 +6,7 @@
 	<title>LED Settings</title>
 	<style> html { visibility: hidden; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
 	<script>
-		var maxD=1,maxPARHW=0,maxRMT=0,maxBB=0,maxA=1,chipID=0,maxM=4000,maxPB=2048,maxL=1664,maxCO=5,maxBT=4,dmaDef=2048; // limits and constants (updated in bLimits())
+		var maxD=1,maxPARHW=0,maxRMT=0,maxBB=0,maxA=1,chipID=0,maxM=4000,maxPB=2048,maxL=1664,maxCO=5,maxBT=4,dmaDef=2048,maxCustomCh=0,hasHub75=0; // limits and constants (updated in bLimits())
 		var hasPSRAM=false; // set from /json/info on page load
 		var customStarts=false,startsDirty=[];
 		function off(n)    { let el = gN(n); freePin(parseInt(el.value)); el.value = -1; pinDropdowns(); }
@@ -59,14 +59,18 @@
 			}
 			let nch = map.length;
 			if (d.Sf["CBch"+n]) d.Sf["CBch"+n].value = nch;
-			for (let ci = 0; ci < 6; ci++) {
-				let sel = d.Sf["CBc"+ci+n];
+			const cinv = Array.isArray(type.cinv) ? type.cinv : [...String(type.cinv || "")].map(Number);
+			for (let ci = 0; ci < maxCustomCh; ci++) {
+				const id = chrID(ci);
+				let sel = d.Sf["CBc"+id+n];
 				if (sel) sel.value = ci < map.length ? map[ci] : 0;
+				if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].checked = cinv.includes(ci + 1);
 			}
 			if (d.Sf["CBb"+n]) d.Sf["CBb"+n].checked = is16b(t);
-			if (d.Sf["CBio"+n]) d.Sf["CBio"+n].checked = !!type.io;
-			for (let ci = 0; ci < 6; ci++) if (d.Sf["CBi"+ci+n]) d.Sf["CBi"+ci+n].checked = false;
-			// apply native timing defaults from firmware metadata
+			if (d.Sf["CBinv"+n]) d.Sf["CBinv"+n].checked = !!type.inv;
+			if (d.Sf["CBpre"+n]) d.Sf["CBpre"+n].value = (type.pre && type.pre !== "dyn") ? type.pre : "";
+			if (d.Sf["CBsuf"+n]) d.Sf["CBsuf"+n].value = (type.suf && type.suf !== "dyn") ? type.suf : "";
+			// apply timing from ledtypes.json
 			if (type) {
 				if (d.Sf["CBt0h"+n]) d.Sf["CBt0h"+n].value = type.t0h || 300;
 				if (d.Sf["CBt0l"+n]) d.Sf["CBt0l"+n].value = type.t0l || 900;
@@ -78,8 +82,8 @@
 		// check if custom bus has white channel  TODO: should remove hasW() or better make this into hasW()
 		function busHasWhite(n, t) {
 			if (!isCst(n)) return hasW(t);
-			const count = Number(d.Sf["CBch"+n].value);
-			for (let i=0; i<count; i++) if (Number(d.Sf["CBc"+i+n].value) >= 4) return true;
+			const count = Math.min(Number(d.Sf["CBch"+n]?.value) || 0, maxCustomCh);
+			for (let i=0; i<count; i++) if (Number(d.Sf["CBc"+chrID(i)+n]?.value) >= 4) return true;
 			return false;
 		}
 		// iterate every configured LED bus: fn(n, t, sel, idx)
@@ -106,24 +110,41 @@
 				.then(r => r.ok ? r.json() : {})
 				.then(info => { hasPSRAM = Number(info.psrSz ?? 0) > 0 || Number(info.psram ?? 0) > 0; })
 				.catch(() => {});
-			loadJS(getURL('/settings/s.js?p=2'), false, ()=>{
-				d.ledTypes = [/*{i:22,c:1,t:"D",n:"WS2812"},{i:42,c:6,t:"AA",n:"PWM CCT"}*/]; // filled from GetV()
-				d.um_p = [];
-				d.rsvd = [];
-				d.ro_gpio = [];
-				d.max_gpio = 50;
-			}, ()=>{
-				checkSi();
-				setABL();
-				d.Sf.addEventListener("submit", trySubmit);
-				if (d.um_p[0]==-1) d.um_p.shift();
-				fetchPinInfo(pinDropdowns);
-				// initialize UI after populating values
-				UI();
-			});	// If we set async false, file is loaded and executed, then next statement is processed
+			Promise.all([
+				fetch(getURL('/ledtypes.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+				fetch(getURL('/customledtypes.json')).then(r => r.ok ? r.json() : null).catch(() => null)
+			]).catch(() => { setTimeout(S, 1000); return null; }).then(res => { // retry if ledtypes.json failed to load (like common.js in loadFiles())
+				if (!res) return;
+				const [baseTypes, customTypes] = res;
+				d.ledTypes = baseTypes;
+				let nextId = 1000; // ids >= 1000 are assigned to non-legacy LED types, submitted as TYPE_CUSTOM (39)
+				d.ledTypes.forEach(tp => { if (tp.i == null) tp.i = nextId++; }); // assign ids to non-legacy types
+				// optional user file with additional single-wire digital types, firmware clamps all values
+				if (customTypes) {
+					if (Array.isArray(customTypes) && customTypes.every(tp => tp?.t === "D" && tp.n && /^[0-6]{1,16}$/.test(tp.cm = [].concat(tp.cm).join("")))) {
+						customTypes.forEach(tp => { tp.i = nextId++; d.ledTypes.push(tp); });
+					} else alert("Invalid customledtypes.json");
+				}
+				// derive capability bits (as in Bus::hasRGB() etc.) for all types from channel map (1-3: RGB, 4: W, 5: WW, 6: CW), 16bit and refr flags
+				d.ledTypes.forEach(tp => { const cm = tp.cm; if (cm) tp.c = /[123]/.test(cm) | /[456]/.test(cm)<<1 | /5.*6|6.*5/.test(cm)<<2 | !!(tp["16bit"] ?? tp.b16)<<4 | !!tp.refr<<5; });
+				loadJS(getURL('/settings/s.js?p=2'), false, ()=>{
+					d.um_p = [];
+					d.rsvd = [];
+					d.ro_gpio = [];
+					d.max_gpio = 50;
+				}, ()=>{
+					checkSi();
+					setABL();
+					d.Sf.addEventListener("submit", trySubmit);
+					if (d.um_p[0]==-1) d.um_p.shift();
+					fetchPinInfo(pinDropdowns);
+					// initialize UI after populating values
+					UI();
+				});	// If we set async false, file is loaded and executed, then next statement is processed
+			});
 			if (loc) d.Sf.action = getURL('/settings/leds');
 		}
-		function bLimits(c,p,m,l,o,di,r,i,bb,a,n,dm) {
+		function bLimits(c,p,m,l,o,di,r,i,bb,a,n,dm,cc,h75) {
 			chipID = c;		// chip/platformID - 0 = ESP8266, 1 = ESP32, 2 = C3, 3 = S2, 4 = S3, 5 = C5, 6 = C6, 7 = C61, 8 = P4
 			maxPB = p;		// maxPB - max LEDs per bus
 			maxM  = m;		// maxM - max LED memory
@@ -131,11 +152,13 @@
 			maxCO = o;		// maxCO - max Color Order mappings
 			maxD  = di;		// maxD - max digital channels (RMT + PARHW + BB), per-platform values are WLED_MAX_* in const.h
 			maxRMT = r;		// maxRMT - max RMT channels, per-platform values are WLED_MAX_RMT_CHANNELS in const.h
-			maxPARHW = i;		// maxPARHW - max parallel output channels (I2S/LCD/pSPI/PARLIO), per-platform values are WLED_MAX_PARHW_CHANNELS in const.h
+			maxPARHW = i;	// maxPARHW - max parallel output channels (I2S/LCD/pSPI/PARLIO), per-platform values are WLED_MAX_PARHW_CHANNELS in const.h
 			maxBB = bb;		// maxBB - max parallel BitBang channels
 			maxA  = a;		// maxA - max analog channels (LEDC), per-platform values are WLED_MAX_ANALOG_CHANNELS in const.h
 			maxBT = n;		// maxBT - max buttons
 			dmaDef = dm;	// DMA buffer size
+			maxCustomCh = cc;	// maxCustomCh - max channels per custom bus, WLEDpixelBus::MAX_CUSTOM_CHANNELS in WLEDpixelBus.h
+			hasHub75 = h75;  	// HUB75 support compiled in
 		}
 		function is8266() { return chipID == 0; } // NOTE: see const.h: WLED_PLATFORM_ID (TODO: use info json lookup instead)
 		// Returns true if bus n on ESP8266 uses parallel BitBang output (pin is not GPIO1/2/3 which use UART/DMA)
@@ -237,6 +260,22 @@
 				if (bquot > 80) alert("Memory usage is high, reboot recommended!\n\rSet transitions to 0 to save memory.");
 				if (!d.Sf.ABL.checked || d.Sf.PPL.checked) d.Sf.MA.value = 0; // submit 0 as ABL (PPL will handle it)
 				if (d.Sf.checkValidity()) {
+					forEachBus((n, t, s) => {
+						if (isDig(t) && !isD2P(t)) {
+							const dyn = t >= 1000 || t == 39 || !!gT(t).dyn;
+							if (!isCst(n) && dyn) presetCustomDefaults(n, t);
+							if (t >= 1000) s.value = 39; // non-legacy types without firmware ID are saved as TYPE_CUSTOM (39)
+							if (dyn) d.Sf["CBen"+n].checked = true; // dynamic types always submit their JSON layout/timings
+							if (isCst(n)) {
+								const nch = parseInt(d.Sf["CBch"+n]?.value) || 0;
+								for (let ci = 0; ci < nch && ci < maxCustomCh; ci++) {
+									const id = chrID(ci);
+									if (d.Sf["CBc"+id+n]) d.Sf["CBc"+id+n].disabled = false;
+									if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].disabled = false;
+								}
+							}
+						}
+					});
 					d.Sf.querySelectorAll("#mLC select[name^=LT]").forEach((s)=>{s.disabled=false;}); // just in case
 					d.Sf.querySelectorAll("#mLC select[name^=SF]").forEach((s)=>{s.disabled=false;}); // ensure SF values are submitted even if some are disabled
 					["CBt0h","CBt0l","CBt1h","CBt1l","CBrst"].forEach(fn => { d.Sf.querySelectorAll("#mLC input[name^="+fn+"]").forEach(el=>{el.disabled=false;}); }); // ensure custom bus timing values are submitted even if mirrored/disabled
@@ -425,7 +464,7 @@
 				setPinConfig(n,t);
 				gId("abl"+n).style.display = (!abl || !isDig(t)) ? "none" : "inline"; // show/hide individual ABL settings
 				if (change) { // did we change LED type?
-					gId("rf"+n).checked = (gId("rf"+n).checked || t == 31 || t == 35); // LEDs require data in off state (mandatory for TM1814/TM1815)
+					gId("rf"+n).checked = (gId("rf"+n).checked || mustR(t)); // LEDs require data in off state (mandatory for TM1814/TM1815 etc.)
 					if (isAna(t)) d.Sf["LC"+n].value = 1;                   // for sanity change analog count just to 1 LED
 					d.Sf["LA"+n].min = (!isDig(t) || !abl) ? 0 : 1;         // set minimum value for LED mA
 					d.Sf["MA"+n].min = (!isDig(t)) ? 0 : 250;               // set minimum value for PSU mA
@@ -439,14 +478,23 @@
 				// show/hide "Customize" toggle (single-wire digital types, only when Advanced Settings shown) and the custom bus panel + visible channel rows
 				let cstElig = canCst(t);
 				gId("custtoggle"+n).style.display = (cstElig && d.Sf.AS.checked) ? "inline":"none";
-				if (!cstElig && d.Sf["CBen"+n]) d.Sf["CBen"+n].checked = false; // type no longer eligible: disable customization
+				if (d.Sf["CBen"+n]) {
+					if (!cstElig) d.Sf["CBen"+n].checked = false; // type no longer eligible: disable customization
+					else if (t == 39) d.Sf["CBen"+n].checked = true; // TYPE_CUSTOM always uses custom bus properties
+					d.Sf["CBen"+n].disabled = (t == 39);
+				}
 				gId("custbus"+n).style.display = isCst(n) ? "inline":"none";
-				if (isCst(n)) {
-					const nch = parseInt(d.Sf["CBch"+n]?.value)||3;
-					for (let ci=0; ci<6; ci++) {
-						let row = gId("CBrow"+n+"_"+ci);
-						if (row) row.style.display = (ci < nch) ? "" : "none"; // show/hide custom-bus channel rows
-					}
+				gId("CBpre"+n).style.display = (gT(t).pre === "dyn") ? "none" : "inline";
+				gId("CBsuf"+n).style.display = (gT(t).suf === "dyn") ? "none" : "inline";
+				const cst = isCst(n);
+				const nch = parseInt(d.Sf["CBch"+n]?.value)||3;
+				for (let ci=0; ci<maxCustomCh; ci++) {
+					const show = cst && (ci < nch);
+					let row = gId("CBrow"+n+"_"+ci);
+					if (row) row.style.display = show ? "" : "none"; // show/hide custom-bus channel rows
+					const id = chrID(ci);
+					if (d.Sf["CBc"+id+n]) d.Sf["CBc"+id+n].disabled = !show;
+					if (d.Sf["CBi"+id+n]) d.Sf["CBi"+id+n].disabled = !show;
 				}
 				gId("dig"+n+"c").style.display = (isAna(t) || isHub75(t)) ? "none":"inline";              // hide count for analog
 				gId("dig"+n+"r").style.display = (isVir(t)) ? "none":"inline";              // hide reversed for virtual
@@ -642,6 +690,14 @@
 			var s = chrID(i);
 
 			if (n==1) {
+				let cbChOpts = "";
+				for (let ci = 1; ci <= maxCustomCh; ci++) cbChOpts += `<option value="${ci}"${ci===3?" selected":""}>${ci}</option>`;
+				let cbRows = "";
+				const chOpts = '<option value="0">Unused</option><option value="1">R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option>';
+				for (let ci = 0; ci < maxCustomCh; ci++) {
+					const id = chrID(ci);
+					cbRows += `<tr id="CBrow${s}_${ci}"${ci>=3?' style="display:none"':''}><td>Ch${ci+1}</td><td><select name="CBc${id}${s}">${chOpts}</select></td><td><input type="checkbox" name="CBi${id}${s}"></td></tr>`;
+				}
 // npm run build has trouble minimizing spaces inside string
 				var cn = `<div class="iST" style="background: #111; border-radius: 20px;padding: 12px;margin: 12px">
 ${i+1}:
@@ -703,11 +759,9 @@ LED Timing: <select name="SF${s}">
 <div id="dig${s}a" style="display:inline"><br>Auto-calculate W channel from RGB:<br><select name="AW${s}"><option value=0>None</option><option value=1>Brighter</option><option value=2>Accurate</option><option value=3>Dual</option><option value=4>Max</option></select>&nbsp;</div>
 <div id="custtoggle${s}" style="display:none"><br>Customize bus: <input type="checkbox" name="CBen${s}" onchange="if(this.checked) presetCustomDefaults('${s}', parseInt(d.Sf['LT${s}'].value)); UI();"></div>
 <div id="custbus${s}" style="display:none">
-<br>Custom Bus: channels: <select name="CBch${s}" onchange="UI()">
-<option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option>
-</select>
+<br>Custom Bus: channels: <select name="CBch${s}" onchange="UI()">${cbChOpts}</select>
 <br>16-bit: <input type="checkbox" name="CBb${s}" onchange="UI()">
-<div id="CBio${s}"><br>Invert Out: <input type="checkbox" name="CBio${s}"></div>
+<div id="CBinv${s}"><br>Invert Out: <input type="checkbox" name="CBinv${s}"></div>
 <br>Timing (ns/µs):
 <table style="font-size:0.85em;margin:0 auto">
 <tr><th>T0H</th><th>T0L</th><th>T1H</th><th>T1L</th><th>Reset(µs)</th></tr>
@@ -721,13 +775,10 @@ LED Timing: <select name="SF${s}">
 </table>
 <table style="font-size:0.85em;margin:0 auto">
 <tr><th></th><th>Color</th><th>Invert</th></tr>
-<tr id="CBrow${s}_0"><td>Ch1</td><td><select name="CBc0${s}"><option value="0">Unused</option><option value="1">R</option><option value="2" selected>G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi0${s}"></td></tr>
-<tr id="CBrow${s}_1"><td>Ch2</td><td><select name="CBc1${s}"><option value="0">Unused</option><option value="1" selected>R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi1${s}"></td></tr>
-<tr id="CBrow${s}_2"><td>Ch3</td><td><select name="CBc2${s}"><option value="0">Unused</option><option value="1">R</option><option value="2">G</option><option value="3" selected>B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi2${s}"></td></tr>
-<tr id="CBrow${s}_3" style="display:none"><td>Ch4</td><td><select name="CBc3${s}"><option value="0" selected>Unused</option><option value="1">R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi3${s}"></td></tr>
-<tr id="CBrow${s}_4" style="display:none"><td>Ch5</td><td><select name="CBc4${s}"><option value="0" selected>Unused</option><option value="1">R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi4${s}"></td></tr>
-<tr id="CBrow${s}_5" style="display:none"><td>Ch6</td><td><select name="CBc5${s}"><option value="0" selected>Unused</option><option value="1">R</option><option value="2">G</option><option value="3">B</option><option value="4">W</option><option value="5">WW</option><option value="6">CW</option></select></td><td><input type="checkbox" name="CBi5${s}"></td></tr>
+${cbRows}
 </table>
+<div id="CBpre${s}"><br>Prefix (hex): <input type="text" name="CBpre${s}" maxlength="32" pattern="([0-9a-fA-F]{2})*" style="width:18em"></div>
+<div id="CBsuf${s}"><br>Suffix (hex): <input type="text" name="CBsuf${s}" maxlength="32" pattern="([0-9a-fA-F]{2})*" style="width:18em"></div>
 </div>
 </div>`;
 				f.insertAdjacentHTML("beforeend", cn);
@@ -735,9 +786,11 @@ LED Timing: <select name="SF${s}">
 				f.querySelectorAll("select[name^=LT]").forEach((sel,n)=>{
 					if (sel.length == 0) { // ignore already updated
 						for (let type of d.ledTypes) {
+							if (!hasHub75 && type.t === "H") continue;
 							let opt = cE("option");
 							opt.value = type.i;
 							opt.text = type.n;
+							if (type.i == 39) opt.hidden = true; // hide TYPE_CUSTOM from dropdown; kept for saving/reloading dynamic types
 							if (type.t != undefined && type.t != "") {
 								opt.setAttribute('data-type', type.t);
 							}
@@ -745,7 +798,8 @@ LED Timing: <select name="SF${s}">
 						}
 					}
 				});
-				for (let ci = 0; ci < 6; ci++) d.Sf["CBc"+ci+s].onchange = UI;
+				d.Sf["CBc0"+s].value = 2; d.Sf["CBc1"+s].value = 1; d.Sf["CBc2"+s].value = 3;
+				for (let ci = 0; ci < maxCustomCh; ci++) d.Sf["CBc"+chrID(ci)+s].onchange = UI;
 				enLA(d.Sf["LAsel"+s],s); // update LED mA
 				// temporarily set to virtual (network) type to avoid "same type" exception during dropdown update
 				let sel = d.getElementsByName("LT"+s)[0];
@@ -937,15 +991,18 @@ Swap: <select id="xw${s}" name="XW${s}">
 							d.getElementsByName("SF"+n)[0].value   = v.bsf || 100;
 							d.getElementsByName("LA"+n)[0].value   = v.ledma;
 							d.getElementsByName("MA"+n)[0].value   = v.maxpwr;
-							if (v.cch !== undefined && Array.isArray(v.cmap)) {
+							if ((v.cst || v.type == 39) && v.cch !== undefined && Array.isArray(v.cmap)) {
 								d.getElementsByName("CBen"+n)[0].checked = true;
 								d.getElementsByName("CBch"+n)[0].value = v.cch;
 								d.getElementsByName("CBb"+n)[0].checked = v.c16;
-								d.getElementsByName("CBio"+n)[0].checked = v.cio;
+								d.getElementsByName("CBinv"+n)[0].checked = v.cio;
 								["t0h","t0l","t1h","t1l","rst"].forEach(k => d.getElementsByName("CB"+k+n)[0].value = v["c"+k]);
-								for (let j=0; j<6; j++) {
-									d.getElementsByName("CBc"+j+n)[0].value = v.cmap[j] ?? 0;
-									d.getElementsByName("CBi"+j+n)[0].checked = ((v.cinv || 0) >> j) & 1;
+								d.getElementsByName("CBpre"+n)[0].value = v.pre || "";
+								d.getElementsByName("CBsuf"+n)[0].value = v.suf || "";
+								for (let j=0; j<maxCustomCh; j++) {
+									const id = chrID(j);
+									d.getElementsByName("CBc"+id+n)[0].value = v.cmap[j] ?? 0;
+									d.getElementsByName("CBi"+id+n)[0].checked = ((v.cinv || 0) >>> j) & 1;
 								}
 							}
 						});

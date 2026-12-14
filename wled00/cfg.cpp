@@ -102,7 +102,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   JsonArray nw_ins = nw["ins"];
   if (!nw_ins.isNull()) {
     // as password are stored separately in wsec.json when reading configuration vector resize happens there, but for dynamic config we need to resize if necessary
-    if (nw_ins.size() > 1 && nw_ins.size() > multiWiFi.size()) multiWiFi.resize(nw_ins.size()); // resize constructs objects while resizing
+    size_t newSize = min((size_t)WLED_MAX_WIFI_COUNT, nw_ins.size()); // cap at WLED_MAX_WIFI_COUNT (prevent oversizing when too many Wi-Fi entries)
+    if (newSize > multiWiFi.size()) multiWiFi.resize(newSize);        // resize constructs objects while resizing
     for (JsonObject wifi : nw_ins) {
       JsonArray ip = wifi["ip"];
       JsonArray gw = wifi["gw"];
@@ -181,11 +182,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
 #endif
 #ifdef ARDUINO_ARCH_ESP32
   CJSON(txPower, wifi[F("txpwr")]);
-  #if defined(ARDUINO_ARCH_ESP32) && (ESP_IDF_VERSION_MAJOR > 4)
-    txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
-  #else
-    txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_19_5dBm);
-  #endif
+  txPower = min(max((int)txPower, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
 #endif
 
   JsonObject hw = doc[F("hw")];
@@ -292,23 +289,29 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       bc.driverType = driverType;
       bc.text = host;
       bc.busSpeedFactor = bsf;
-      // Explicit channel-map/timing override. Absent or cch==0 means the type defaults build the bus.
-      bc.channels.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
-      bc.channels.custom = bc.channels.numChannels != 0;
-      if (bc.channels.custom) {
+      // Wire channel-map/timing properties. Absent or cch==0 means legacy type defaults build the bus.
+      bc.properties.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
+      if (bc.properties.numChannels > 0) {
+        bc.properties.custom = (elm["cst"] | false) || ledType == TYPE_CUSTOM;
         JsonArrayConst cmap = elm["cmap"];
         if (!cmap.isNull()) {
           for (uint8_t ci = 0; ci < WLEDpixelBus::MAX_CUSTOM_CHANNELS && ci < cmap.size(); ci++)
-            bc.channels.channelMap[ci] = (uint8_t)constrain((int)cmap[ci], 0, 6);
+            bc.properties.channelMap[ci] = (uint8_t)constrain((int)cmap[ci], 0, 6); // 0-6 = valid channels (R,G,B,W,WW,CW)
         }
-        bc.channels.invertMask   = elm["cinv"] | 0;
-        bc.channels.is16bit      = elm["c16"] | false;
-        bc.channels.invertOutput = elm["cio"] | false;
-        bc.channels.t0h  = elm["ct0h"] | 300;
-        bc.channels.t0l  = elm["ct0l"] | 900;
-        bc.channels.t1h  = elm["ct1h"] | 700;
-        bc.channels.t1l  = elm["ct1l"] | 500;
-        bc.channels.trst = elm["crst"] | 300;
+        bc.properties.invertMask   = elm["cinv"] | (uint32_t)0U;
+        bc.properties.is16bit      = elm["c16"] | false;
+        bc.properties.invertOutput = elm["cio"] | false;
+        bc.properties.timing = WLEDpixelBus::LedTiming(
+          (uint16_t)(elm["ct0h"] | 300),
+          (uint16_t)(elm["ct0l"] | 900),
+          (uint16_t)(elm["ct1h"] | 700),
+          (uint16_t)(elm["ct1l"] | 500),
+          (uint16_t)(elm["crst"] | 300)
+        );
+        bc.properties.prefixLen = parseHexBytes(elm["pre"], bc.properties.prefixData, WLEDpixelBus::MAX_PREFIX_BYTES);
+        bc.properties.prefixCustom = bc.properties.prefixLen > 0;
+        bc.properties.suffixLen = parseHexBytes(elm["suf"], bc.properties.suffixData, WLEDpixelBus::MAX_SUFFIX_BYTES);
+        bc.properties.suffixCustom = bc.properties.suffixLen > 0;
       }
       resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       doInitBusses = true;  // finalization done in beginStrip()
@@ -913,21 +916,29 @@ void resetConfig() {
 }
 
 bool deserializeConfigFromFS() {
-  [[maybe_unused]] bool success = deserializeConfigSec();
+  (void) deserializeConfigSec(); // success/failure is ignored intentionally. We need to read cfg.json even when wsec.json has errors.
 
   if (!requestJSONBufferLock(JSON_LOCK_CFG_DES)) return false;
 
   DEBUG_PRINTLN(F("Reading settings from /cfg.json..."));
 
-  success = readObjectFromFile(s_cfg_json, nullptr, pDoc);
+  bool success = readObjectFromFile(s_cfg_json, nullptr, pDoc);
+  if (!success) pDoc->clear(); // corrupted → same as missing: seed defaults
 
+  bool overflowed = pDoc->overflowed(); // overflow drops data from the end of the cfg, e.g. usermod settings
+  if (overflowed) {
+    DEBUG_PRINTLN(F("cfg.json exceeds JSON buf, partial read!"));
+    errorFlag = ERR_JSON;
+  }
   // NOTE: This routine deserializes *and* applies the configuration
   //       Therefore, must also initialize ethernet from this function
   JsonObject root = pDoc->as<JsonObject>();
   bool needsSave = deserializeConfig(root, true);
   releaseJSONBufferLock();
 
-  return needsSave;
+  // not saving when overflowed is a matter of preference, even saving partial could lead to an overflow at next read
+  // in case of overflow, preserve the complete cfg.json on disk until manual save
+  return needsSave && !overflowed;
 }
 
 void serializeConfigToFS() {
@@ -1129,19 +1140,30 @@ void serializeConfig(JsonObject root) {
     setConfigValue(ins, F("drv"), bus->getDriverType());
     setConfigValue(ins, F("text"), bus->getCustomText());
     setConfigValue(ins, F("bsf"), bus->getBusSpeedFactor());
-    if (bus->getChannelLayout().custom) {
-      const BusChannelLayout& cb = bus->getChannelLayout();
+    if (bus->isDigital() && !bus->is2Pin()) { // always store full wire layout & timings for single-wire digital buses
+      const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+      if (cb.custom) setConfigValue(ins, "cst", true);
       setConfigValue(ins, "cch", cb.numChannels);
       JsonArray cmap = ins.createNestedArray("cmap");
       for (uint8_t i = 0; i < cb.numChannels; i++) cmap.add(cb.channelMap[i]); // emit only active channels; deserializer guards with cmap.size()
-      setConfigValue(ins, "cinv", cb.invertMask);
-      setConfigValue(ins, "c16", cb.is16bit);
-      setConfigValue(ins, "cio", cb.invertOutput);
-      setConfigValue(ins, "ct0h", cb.t0h);
-      setConfigValue(ins, "ct0l", cb.t0l);
-      setConfigValue(ins, "ct1h", cb.t1h);
-      setConfigValue(ins, "ct1l", cb.t1l);
-      setConfigValue(ins, "crst", cb.trst);
+      if (cb.invertMask) setConfigValue(ins, "cinv", cb.invertMask);
+      if (cb.is16bit) setConfigValue(ins, "c16", true);
+      if (cb.invertOutput) setConfigValue(ins, "cio", true);
+      setConfigValue(ins, "ct0h", cb.timing.t0h_ns);
+      setConfigValue(ins, "ct0l", cb.timing.t0l_ns);
+      setConfigValue(ins, "ct1h", cb.timing.t1h_ns);
+      setConfigValue(ins, "ct1l", cb.timing.t1l_ns);
+      setConfigValue(ins, "crst", cb.timing.reset_us);
+      if (cb.prefixLen > 0 && bus->getType() != TYPE_TM1814 && bus->getType() != TYPE_TM1815) {
+        char hex[WLEDpixelBus::MAX_PREFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.prefixData, cb.prefixLen, hex);
+        setConfigValue(ins, "pre", hex);
+      }
+      if (cb.suffixLen > 0) {
+        char hex[WLEDpixelBus::MAX_SUFFIX_BYTES * 2 + 1];
+        formatHexBytes(cb.suffixData, cb.suffixLen, hex);
+        setConfigValue(ins, "suf", hex);
+      }
     }
   }
 
@@ -1415,7 +1437,7 @@ bool deserializeConfigSec() {
   if (!requestJSONBufferLock(JSON_LOCK_CFG_SEC_DES)) return false;
 
   bool success = readObjectFromFile(s_wsec_json, nullptr, pDoc);
-  if (!success) {
+  if (!success || pDoc->size() < 1) { // reject if corrupted or empty
     releaseJSONBufferLock();
     return false;
   }
@@ -1425,7 +1447,8 @@ bool deserializeConfigSec() {
   size_t n = 0;
   JsonArray nw_ins = root["nw"]["ins"];
   if (!nw_ins.isNull()) {
-    if (nw_ins.size() > 1 && nw_ins.size() > multiWiFi.size()) multiWiFi.resize(nw_ins.size()); // resize constructs objects while resizing
+    size_t newSize = min((size_t)WLED_MAX_WIFI_COUNT, nw_ins.size()); // cap at WLED_MAX_WIFI_COUNT (prevent oversizing when too many Wi-Fi entries)
+    if (newSize > multiWiFi.size()) multiWiFi.resize(newSize);        // resize constructs objects while resizing
     for (JsonObject wifi : nw_ins) {
       char pw[65] = "";
       getStringFromJson(pw, wifi["psk"], 65);
