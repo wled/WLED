@@ -11,7 +11,8 @@ static bool checkNTPResponse();
 // Runtime state private to this file - previously WLED_GLOBAL, a leftover from
 // when all state lived in one big extern block regardless of who used it.
 static byte lastTimerMinute = 0;
-static unsigned long ntpPacketSentTime = NTP_NEVER;
+static unsigned long ntpPacketSentTime = NTP_NEVER; // used to calculate round trip times
+static unsigned long ntpLastTime = NTP_NEVER;       // timer for cooldown between retries
 static IPAddress ntpServerIP;
 
 
@@ -200,14 +201,12 @@ void handleNetworkTime()
   
   if (ntpEnabled && ntpConnected && millis() - ntpLastSyncTime > (1000*NTP_SYNC_INTERVAL) && WLED_CONNECTED)
   {
-    if (millis() - ntpPacketSentTime > 10000)
+    if (millis() - ntpLastTime > 10000)
     {
       #ifdef ARDUINO_ARCH_ESP32   // I had problems using udp.flush() on 8266
-      #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-        while (ntpUdp.parsePacket() > 0) ntpUdp.clear();  // flush() is deprecated in arduino-esp32 3.x.y
-      #else
-        while (ntpUdp.parsePacket() > 0) ntpUdp.flush(); // flush any existing packets
-      #endif
+        do {
+          udpDropRXBuffer(ntpUdp);                // remove any pending / unprocessed packets
+        } while (ntpUdp.parsePacket() > 0);
       #endif
       if (!ntpServerIP.fromString(ntpServerName)) // check if server is IP or domain
       {
@@ -269,10 +268,12 @@ static void sendNTPPacket()
   pbuf[14]  = 49;
   pbuf[15]  = 52;
 
-  ntpUdp.beginPacket(ntpServerIP, 123); //NTP requests are to port 123
-  ntpUdp.write(pbuf, NTP_PACKET_SIZE);
-  ntpUdp.endPacket();
-  ntpPacketSentTime = millis();
+  if (ntpUdp.beginPacket(ntpServerIP, 123)) { //NTP requests are to port 123
+    ntpUdp.write(pbuf, NTP_PACKET_SIZE);
+    ntpUdp.endPacket();
+    ntpPacketSentTime = millis();
+  }
+  ntpLastTime = millis();
 }
 
 static bool isValidNtpResponse(const byte* ntpPacket) {
@@ -295,21 +296,17 @@ static bool checkNTPResponse()
 {
   int cb = ntpUdp.parsePacket();
   if (cb < NTP_MIN_PACKET_SIZE) {
-    #ifdef ARDUINO_ARCH_ESP32   // I had problems using udp.flush() on 8266
-    #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-      if (cb > 0) ntpUdp.clear();  // flush() is deprecated in arduino-esp32 3.x.y
-    #else
-      if (cb > 0) ntpUdp.flush();  // this avoids memory leaks on esp32
-    #endif
-    #endif
+    if (cb > 0) udpDropRXBuffer(ntpUdp);  // this avoids memory leaks on esp32
     return false;
   }
 
   uint32_t ntpPacketReceivedTime = millis();
   DEBUG_PRINTF_P(PSTR("NTP recv, l=%d\n"), cb);
-  byte pbuf[NTP_PACKET_SIZE];
-  ntpUdp.read(pbuf, NTP_PACKET_SIZE); // read the packet into the buffer
-  if (!isValidNtpResponse(pbuf)) return false;  // verify we have a valid response to client
+  byte pbuf[NTP_PACKET_SIZE] = { 0 };
+  int len = ntpUdp.read(pbuf, NTP_PACKET_SIZE);      // read the packet into the buffer
+  udpDropRXBuffer(ntpUdp);                           // drop any trailing bytes
+  if (len < NTP_MIN_PACKET_SIZE) return false;       // too small or read error -1 -> cannot be a valid NTP response
+  if (!isValidNtpResponse(pbuf)) return false;       // verify we have a valid response to client
 
   Toki::Time arrived  = toki.fromNTP(pbuf + 32);
   Toki::Time departed = toki.fromNTP(pbuf + 40);

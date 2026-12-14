@@ -269,26 +269,7 @@ bool initEthernet()
     return false;
   }
 
-  /*
-  For LAN8720 the most correct way is to perform clean reset each time before init
-  applying LOW to power or nRST pin for at least 100 us (please refer to datasheet, page 59)
-  ESP_IDF > V4 implements it (150 us, lan87xx_reset_hw(esp_eth_phy_t *phy) function in 
-  /components/esp_eth/src/esp_eth_phy_lan87xx.c, line 280)
-  but ESP_IDF < V4 does not. Lets do it:
-  [not always needed, might be relevant in some EMI situations at startup and for hot resets]
-  */
-  #if ESP_IDF_VERSION_MAJOR==3
-  if(es.eth_power>0 && es.eth_type==ETH_PHY_LAN8720) {
-    pinMode(es.eth_power, OUTPUT);
-    digitalWrite(es.eth_power, 0);
-    delayMicroseconds(150);
-    digitalWrite(es.eth_power, 1);
-    delayMicroseconds(10);
-  }
-  #endif
-
-#if defined(ESP_IDF_VERSION) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0))
-  if (!ETH.begin(    // parameter order in V5 has changed
+  if (!ETH.begin(
                 (eth_phy_type_t)   es.eth_type,
                 (int32_t) es.eth_address,
                 (int)     es.eth_mdc,
@@ -296,16 +277,6 @@ bool initEthernet()
                 (int)     es.eth_power,
                 (eth_clock_mode_t) es.eth_clk_mode
                 )) {
-#else
-  if (!ETH.begin(
-                (uint8_t) es.eth_address,
-                (int)     es.eth_power,
-                (int)     es.eth_mdc,
-                (int)     es.eth_mdio,
-                (eth_phy_type_t)   es.eth_type,
-                (eth_clock_mode_t) es.eth_clk_mode
-                )) {
-#endif
     DEBUG_PRINTLN(F("initE: ETH.begin() failed"));
     // de-allocate the allocated pins
     for (managed_pin_type mpt : pinsToAllocate) {
@@ -412,48 +383,6 @@ bool isWiFiConfigured() {
   #define ARDUINO_EVENT_WIFI_STA_GOT_IP         WIFI_EVENT_STAMODE_GOT_IP
   #define ARDUINO_EVENT_WIFI_STA_CONNECTED      WIFI_EVENT_STAMODE_CONNECTED
   #define ARDUINO_EVENT_WIFI_STA_DISCONNECTED   WIFI_EVENT_STAMODE_DISCONNECTED
-#elif defined(ARDUINO_ARCH_ESP32) && !defined(ESP_ARDUINO_VERSION_MAJOR) //ESP_IDF_VERSION_MAJOR==3
-  // not strictly IDF v3 but Arduino core related
-  #define ARDUINO_EVENT_WIFI_AP_STADISCONNECTED SYSTEM_EVENT_AP_STADISCONNECTED
-  #define ARDUINO_EVENT_WIFI_AP_STACONNECTED    SYSTEM_EVENT_AP_STACONNECTED
-  #define ARDUINO_EVENT_WIFI_STA_GOT_IP         SYSTEM_EVENT_STA_GOT_IP
-  #define ARDUINO_EVENT_WIFI_STA_CONNECTED      SYSTEM_EVENT_STA_CONNECTED
-  #define ARDUINO_EVENT_WIFI_STA_DISCONNECTED   SYSTEM_EVENT_STA_DISCONNECTED
-  #define ARDUINO_EVENT_WIFI_AP_START           SYSTEM_EVENT_AP_START
-  #define ARDUINO_EVENT_WIFI_AP_STOP            SYSTEM_EVENT_AP_STOP
-  #define ARDUINO_EVENT_WIFI_SCAN_DONE          SYSTEM_EVENT_SCAN_DONE
-  #define ARDUINO_EVENT_ETH_START               SYSTEM_EVENT_ETH_START
-  #define ARDUINO_EVENT_ETH_CONNECTED           SYSTEM_EVENT_ETH_CONNECTED
-  #define ARDUINO_EVENT_ETH_DISCONNECTED        SYSTEM_EVENT_ETH_DISCONNECTED
-#endif
-
-#if defined(ARDUINO_ARCH_ESP32) && defined(LWIP_IPV6)
-#include "lwip/raw.h"
-#include "lwip/icmp6.h"
-// This is a terrible workaround for a terrible bug: on ESP32 platforms, unsolicited IPv6 router
-// advertisements will cause LwIP to overwrite the IPv4 DNS servers with the IPv6 DNS servers
-// mentioned in the RA packet.  As a workaround, we just blackhole those packets using the raw
-// callback, since we don't yet support IPv6.
-//
-// This may have been improved in IDF v5 -- Espressif has added a feature to store DNS servers
-// on a per interface basis in their LwIP fork.
-//
-// References:
-// https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/lwip.html (see the "Note" block under "Adapted APIs" -- though it very much undersells the problem.)
-// https://github.com/espressif/arduino-esp32/discussions/9988 - links to older discussions
-static u8_t blockRouterAdvertisements(void* arg, struct raw_pcb* pcb, struct pbuf* p, const ip_addr_t* addr) {
-  // ICMPv6 type is the first byte of the payload, so we skip the header
-  if (p->len > 0 && (pbuf_get_at(p, sizeof(struct ip6_hdr)) == ICMP6_TYPE_RA)) {
-    pbuf_free(p);
-    return 1; // claim the packet — lwIP will not pass it further
-  }
-  return 0; // not consumed, pass it on
-}
-
-void installIPv6RABlocker() {
-  struct raw_pcb* ra_blocker = raw_new_ip_type(IPADDR_TYPE_V6, IP6_NEXTH_ICMP6);
-  raw_recv(ra_blocker, blockRouterAdvertisements, NULL);
-}
 #endif
 
 // Runtime state private to this file - previously WLED_GLOBAL, a leftover from
