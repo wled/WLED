@@ -146,7 +146,8 @@ bool RmtBus::begin() {
   }
   #endif
 
-  const uint32_t resetUs = (_timing.reset_us > 0) ? _timing.reset_us : 300;
+  constexpr uint32_t maxResetUs = 10000u;
+  uint32_t resetUs = (_timing.reset_us > maxResetUs) ? maxResetUs : ((_timing.reset_us > 0) ? _timing.reset_us : 300u);
   err = RmtHiDriver::Install(_channel, bit0.val, bit1.val, resetUs * rmtTicksPerUs, blocksToUse);
   if (err != ESP_OK) {
     _channel = -1;

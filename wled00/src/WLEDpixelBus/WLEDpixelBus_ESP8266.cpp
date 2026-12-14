@@ -66,8 +66,12 @@ void Esp8266UartBus::end() {
 }
 
 void Esp8266UartBus::updateUartTiming() {
-  uint32_t periodNs = _timing.bitPeriod(); 
-  if (periodNs < 200) periodNs = 1250;
+  constexpr uint32_t minPeriodNs = 500u;   // max 8 Mbaud (safe ESP8266 UART limit)
+  constexpr uint32_t maxPeriodNs = 20000u; // cap bit period at 20us (t0h <= 5000ns) to prevent WDT reset
+  uint32_t periodNs = _timing.bitPeriod();
+  if (periodNs < 200u) periodNs = 1250u;
+  else if (periodNs < minPeriodNs) periodNs = minPeriodNs;
+  else if (periodNs > maxPeriodNs) periodNs = maxPeriodNs;
   uint32_t baud = 4000000000ULL / periodNs;
 
   uint8_t uartNum = (_pin == 2) ? 1 : 0;
@@ -100,6 +104,7 @@ bool Esp8266UartBus::show() {
   uint8_t* end = _encodeBuffer + _encodeBufferSize;
 
   // poll the 128-byte hardware TX FIFO (do not yield() to avoid FIFO underrun)
+  ESP.wdtFeed();
   while (ptr < end) {
     uint8_t txCount = (USS(uartNum) >> USTXC) & 0xffu;
     if (txCount > 124u) continue;
@@ -129,7 +134,8 @@ bool Esp8266UartBus::isIdle() const {
     _fifoEmptySeen = true;
     return false;
   }
-  const uint32_t latchUs = ((_timing.reset_us > 0) ? _timing.reset_us : 300u) + 10u;
+  constexpr uint32_t maxResetUs = 10000u;
+  uint32_t latchUs = ((_timing.reset_us > maxResetUs) ? maxResetUs : ((_timing.reset_us > 0) ? _timing.reset_us : 300u)) + 10u;
   if ((uint32_t)(micros() - _fifoEmptyMicros) < latchUs) return false;
   _sending = false;
   return true;
@@ -209,7 +215,9 @@ bool Esp8266DmaBus::allocateEncodeBuffer(uint16_t numPixels, uint8_t bytesPerPix
 void Esp8266DmaBus::buildDescriptorChain() {
   uint32_t bitPeriod = _timing.bitPeriod();
   if (bitPeriod == 0) bitPeriod = 1250;
+  constexpr uint32_t maxResetUs = 10000u;
   uint32_t resetUs = (_timing.reset_us > 300) ? _timing.reset_us : 300;
+  if (resetUs > maxResetUs) resetUs = maxResetUs; // cap reset duration to bound DMA descriptor allocation
   // 4 I2S bits (= 0.5 I2S bytes) per LED bit -> 500.0f / bitPeriod_ns I2S bytes per microsecond
   size_t resetBytes = (size_t)((500.0f / (float)bitPeriod) * (float)resetUs + 0.5f);
   resetBytes = (resetBytes + 3) & ~3u; // round up to 4-byte boundary
@@ -378,6 +386,7 @@ bool Esp8266DmaBus::begin() {
       }
   }
 
+  if (best_error == UINT64_MAX) return false; // timing out of achievable I2S clock divisor range
   _bckDiv = best_baseclkdiv;
   _clkDiv = best_clkdiv;
 
