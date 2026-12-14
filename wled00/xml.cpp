@@ -11,7 +11,7 @@ static void appendGPIOinfo(Print& settingsScript);
 //build XML response to HTTP /win API request
 void XML_response(Print& dest)
 {
-  dest.printf_P(PSTR("<?xml version=\"1.0\" ?><vs><ac>%d</ac>"), (nightlightActive && nightlightMode > NL_MODE_SET) ? briT : bri);
+  dest.printf_P(PSTR("<?xml version=\"1.0\" ?><vs><ac>%d</ac>"), (nightlightActive && nightlightMode > NL_MODE_SET) ? (briT16 >> 8) : bri);
   for (int i = 0; i < 3; i++)
   {
    dest.printf_P(PSTR("<cl>%d</cl>"), colPri[i]);
@@ -229,26 +229,23 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       memset(fpass,'*',l);
       char bssid[13];
       fillMAC2Str(bssid, multiWiFi[n].bssid);
-#ifdef WLED_ENABLE_WPA_ENTERPRISE
-      settingsScript.printf_P(PSTR("addWiFi(\"%s\",\"%s\",\"%s\",0x%X,0x%X,0x%X,\"%u\",\"%s\",\"%s\");"),
-        multiWiFi[n].clientSSID,
-        fpass,
-        bssid,
-        (uint32_t) multiWiFi[n].staticIP, // explicit cast required as this is a struct
-        (uint32_t) multiWiFi[n].staticGW,
-        (uint32_t) multiWiFi[n].staticSN,
-        multiWiFi[n].encryptionType,
-        multiWiFi[n].enterpriseAnonIdentity,
-        multiWiFi[n].enterpriseIdentity);
-#else
-      settingsScript.printf_P(PSTR("addWiFi(\"%s\",\"%s\",\"%s\",0x%X,0x%X,0x%X);"),
-        multiWiFi[n].clientSSID,
+
+      settingsScript.print(F("addWiFi(\""));
+      printEscapedString(settingsScript, multiWiFi[n].clientSSID);
+      settingsScript.printf_P(PSTR("\",\"%s\",\"%s\",0x%X,0x%X,0x%X"),
         fpass,
         bssid,
         (uint32_t) multiWiFi[n].staticIP, // explicit cast required as this is a struct
         (uint32_t) multiWiFi[n].staticGW,
         (uint32_t) multiWiFi[n].staticSN);
+#ifdef WLED_ENABLE_WPA_ENTERPRISE
+      settingsScript.printf_P(PSTR(",\"%u\",\""), multiWiFi[n].encryptionType);
+      printEscapedString(settingsScript, multiWiFi[n].enterpriseAnonIdentity);
+      settingsScript.print(F("\",\""));
+      printEscapedString(settingsScript, multiWiFi[n].enterpriseIdentity);
+      settingsScript.print('"');
 #endif
+      settingsScript.print(F(");"));
     }
 
     printSetFormValue(settingsScript,PSTR("D0"),dnsAddress[0]);
@@ -285,7 +282,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     printSetFormCheckbox(settingsScript,PSTR("RE"),enableESPNow);
     settingsScript.printf_P(PSTR("rstR();")); // reset remote list
     for (size_t i = 0; i < linked_remotes.size(); i++) {
-      settingsScript.printf_P(PSTR("aR(\"RM%u\",\"%s\");"), i, linked_remotes[i].data()); // add remote to list
+      settingsScript.printf_P(PSTR("aR(\"RM%u\",\""), i); // add remote to list
+      printEscapedString(settingsScript, linked_remotes[i].data());
+      settingsScript.print(F("\");"));
     }
     settingsScript.print(F("tE();")); // fill fields
     #else
@@ -337,10 +336,8 @@ void getSettingsJS(byte subPage, Print& settingsScript)
   {
     appendGPIOinfo(settingsScript);
 
-    settingsScript.printf_P(PSTR("d.ledTypes=%s;"), BusManager::getLEDTypesJSONString().c_str());
-
     // set limits
-    settingsScript.printf_P(PSTR("bLimits(%d,%d,%d,%d,%d,%d,%d,%d,%d,%d);"),
+    settingsScript.printf_P(PSTR("bLimits(%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d);"),
       WLED_PLATFORM_ID, // TODO: replace with a info json lookup
       MAX_LEDS_PER_BUS,
       MAX_LED_MEMORY,
@@ -348,9 +345,17 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       WLED_MAX_COLOR_ORDER_MAPPINGS,
       WLED_MAX_DIGITAL_CHANNELS,
       WLED_MAX_RMT_CHANNELS,
-      WLED_MAX_I2S_CHANNELS,
+      WLED_MAX_PARHW_CHANNELS,
+      WLED_MAX_BB_CHANNELS,
       WLED_MAX_ANALOG_CHANNELS,
-      WLED_MAX_BUTTONS
+      WLED_MAX_BUTTONS,
+      WLEDpixelBus::DEFAULT_DMA_BUFFER_SIZE,
+      WLEDpixelBus::MAX_CUSTOM_CHANNELS,
+      #ifdef WLED_ENABLE_HUB75MATRIX // show or hide hub75 bus type
+      1 // hub75 enabled
+      #else
+      0 // hub75 disabled
+      #endif
     );
 
     printSetFormCheckbox(settingsScript,PSTR("MS"),strip.autoSegments);
@@ -378,6 +383,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       char aw[4] = "AW"; aw[2] = offset+s; aw[3] = 0; //auto white mode
       char wo[4] = "WO"; wo[2] = offset+s; wo[3] = 0; //swap channels
       char sp[4] = "SP"; sp[2] = offset+s; sp[3] = 0; //bus clock speed
+      char sf[4] = "SF"; sf[2] = offset+s; sf[3] = 0; //bus speed factor (percent)
       char la[4] = "LA"; la[2] = offset+s; la[3] = 0; //LED current
       char ma[4] = "MA"; ma[2] = offset+s; ma[3] = 0; //max per-port PSU current
       char hs[4] = "HS"; hs[2] = offset+s; hs[3] = 0; //hostname (for network types, custom text for others)
@@ -419,9 +425,52 @@ void getSettingsJS(byte subPage, Print& settingsScript)
         }
       }
       printSetFormValue(settingsScript,sp,speed);
+      printSetFormValue(settingsScript,sf,bus->getBusSpeedFactor());
       printSetFormValue(settingsScript,la,bus->getLEDCurrent());
       printSetFormValue(settingsScript,ma,bus->getMaxCurrent());
       printSetFormValue(settingsScript,hs,bus->getCustomText().c_str());
+      // Custom bus: send per-channel config fields (active for any digital type when customized)
+      if (bus->getBusProperties().custom) {
+        const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+        char cben[7]  = "CBen";  cben[4]  = offset+s; cben[5]  = 0; // customize enabled
+        char cbch[7]  = "CBch";  cbch[4]  = offset+s; cbch[5]  = 0; // channel count
+        char cbinv[7] = "CBinv"; cbinv[5] = offset+s; cbinv[6] = 0; // invert output
+        char cbb[6]   = "CBb";   cbb[3]   = offset+s; cbb[4]   = 0; // is16bit
+        char cbt0h[7] = "CBt0h"; cbt0h[5] = offset+s; cbt0h[6] = 0;
+        char cbt0l[7] = "CBt0l"; cbt0l[5] = offset+s; cbt0l[6] = 0;
+        char cbt1h[7] = "CBt1h"; cbt1h[5] = offset+s; cbt1h[6] = 0;
+        char cbt1l[7] = "CBt1l"; cbt1l[5] = offset+s; cbt1l[6] = 0;
+        char cbrst[7] = "CBrst"; cbrst[5] = offset+s; cbrst[6] = 0;
+        printSetFormCheckbox(settingsScript, cben, true);
+        printSetFormValue(settingsScript, cbch, cb.numChannels);
+        printSetFormCheckbox(settingsScript, cbinv, cb.invertOutput);
+        printSetFormCheckbox(settingsScript, cbb,  cb.is16bit);
+        printSetFormValue(settingsScript, cbt0h, cb.timing.t0h_ns);
+        printSetFormValue(settingsScript, cbt0l, cb.timing.t0l_ns);
+        printSetFormValue(settingsScript, cbt1h, cb.timing.t1h_ns);
+        printSetFormValue(settingsScript, cbt1l, cb.timing.t1l_ns);
+        printSetFormValue(settingsScript, cbrst,  cb.timing.reset_us);
+
+        for (uint8_t ci = 0; ci < cb.numChannels && ci < WLEDpixelBus::MAX_CUSTOM_CHANNELS; ci++) {
+          const char chChar = (ci < 10 ? '0' : 'A' - 10) + ci;
+          char cbc[7] = "CBc"; cbc[3] = chChar; cbc[4] = offset+s; cbc[5] = 0; // channel color
+          char cbi[7] = "CBi"; cbi[3] = chChar; cbi[4] = offset+s; cbi[5] = 0; // invert bit
+          printSetFormValue(settingsScript, cbc, cb.channelMap[ci]);
+          printSetFormCheckbox(settingsScript, cbi, (cb.invertMask >> ci) & 1U);
+        }
+        if (cb.prefixCustom) {
+          char cbpre[7] = "CBpre"; cbpre[5] = offset+s; cbpre[6] = 0;
+          char hex[WLEDpixelBus::MAX_PREFIX_BYTES * 2 + 1];
+          formatHexBytes(cb.prefixData, cb.prefixLen, hex);
+          printSetFormValue(settingsScript, cbpre, hex);
+        }
+        if (cb.suffixCustom) {
+          char cbsuf[7] = "CBsuf"; cbsuf[5] = offset+s; cbsuf[6] = 0;
+          char hex[WLEDpixelBus::MAX_SUFFIX_BYTES * 2 + 1];
+          formatHexBytes(cb.suffixData, cb.suffixLen, hex);
+          printSetFormValue(settingsScript, cbsuf, hex);
+        }
+      }
       sumMa += bus->getMaxCurrent();
     }
     printSetFormValue(settingsScript,PSTR("MA"),BusManager::ablMilliampsMax() ? BusManager::ablMilliampsMax() : sumMa);
@@ -455,6 +504,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     printSetFormValue(settingsScript,PSTR("RL"),rlyPin);
     printSetFormCheckbox(settingsScript,PSTR("RM"),rlyMde);
     printSetFormCheckbox(settingsScript,PSTR("RO"),rlyOpenDrain);
+    printSetFormValue(settingsScript,PSTR("RLD"),relayDelay);
     int i = 0;
     for (const auto &button : buttons) {
       settingsScript.printf_P(PSTR("addBtn(%d,%d,%d);"), i++, button.pin, button.type);
@@ -464,6 +514,13 @@ void getSettingsJS(byte subPage, Print& settingsScript)
 #ifndef WLED_DISABLE_INFRARED
     printSetFormValue(settingsScript,PSTR("IR"),irPin);
     printSetFormValue(settingsScript,PSTR("IT"),irEnabled);
+    // AI: below section was generated by an AI
+    if (lastIRCode != 0) { // last received code, needed to write ir.json for an unknown remote
+      char irCode[11];
+      snprintf_P(irCode, sizeof(irCode), PSTR("0x%lX"), (unsigned long)lastIRCode);
+      printSetClassElementHTML(settingsScript,PSTR("irlc"),0,irCode);
+    }
+    // AI: end
 #endif    
     printSetFormCheckbox(settingsScript,PSTR("MSO"),!irApplyToAllSelected);
   }
@@ -663,7 +720,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     char tmp_buf[128];
     fillWLEDVersion(tmp_buf,sizeof(tmp_buf));
     printSetClassElementHTML(settingsScript,PSTR("sip"),0,tmp_buf);
-    settingsScript.printf_P(PSTR("sd=\"%s\";"), serverDescription);
+    settingsScript.print(F("sd=\""));
+    printEscapedString(settingsScript, serverDescription);
+    settingsScript.print(F("\";"));
     //hide settings if not compiled
     #ifdef WLED_DISABLE_OTA
     settingsScript.print(F("toggle('OTA');"));  // hide update section

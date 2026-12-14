@@ -376,8 +376,9 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
   #endif
 
   bool onBefore = bri;
+  byte briBefore = bri;
   getVal(root["bri"], bri);
-  if (bri != briOld) stateChanged = true;
+  if (bri != briBefore) stateChanged = true; // compare to request start, not briOld (transition origin)
 
   bool on = root["on"] | (bri > 0);
   if (!on != !bri) toggleOnOff();
@@ -838,8 +839,8 @@ void serializeInfo(JsonObject root)
   wifi_info[F("ap")] = apActive;
 
   JsonObject fs_info = root.createNestedObject("fs");
-  fs_info["u"] = fsBytesUsed / 1000;
-  fs_info["t"] = fsBytesTotal / 1000;
+  fs_info["u"] = getFsBytesUsed() / 1000;
+  fs_info["t"] = getFsBytesTotal() / 1000;
   fs_info[F("pmt")] = presetsModifiedTime;
 
   root[F("ndc")] = nodeListEnabled ? (int)Nodes.size() : -1;
@@ -886,7 +887,7 @@ void serializeInfo(JsonObject root)
   // Total PSRAM size in MB, round up to correct for allocator overhead
   root[F("psrSz")] = (ESP.getPsramSize() + (1024U * 1024U - 1)) / (1024U * 1024U); 
   #endif
-  root[F("uptime")] = millis()/1000 + rolloverMillis*4294967;
+  root[F("uptime")] = millis()/1000 + getRolloverMillis()*4294967;
 
   char time[32];
   getTimeString(time);
@@ -1399,7 +1400,7 @@ void serveJson(AsyncWebServerRequest* request)
     case json_target::nodes:
       serializeNodes(lDoc); break;
     case json_target::palettes:
-      serializePalettes(lDoc, request->hasParam(F("page")) ? request->getParam(F("page"))->value().toInt() : 0); break;
+      serializePalettes(lDoc, request->hasParam(F("page")) ? max(0L, request->getParam(F("page"))->value().toInt()) : 0); break; // page parameter must not be negative
     case json_target::effects:
       serializeModeNames(lDoc); break;
     case json_target::networks:

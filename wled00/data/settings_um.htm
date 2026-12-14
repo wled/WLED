@@ -34,7 +34,7 @@
 			urows="";
 			if (isO(umCfg)) {
 				for (const [k,o] of Object.entries(umCfg)) {
-					urows += `<div class="sec"><h3>${k}</h3>`;
+					urows += `<div class="sec"><h3>${esc(k)}</h3>`;
 					addField(k,'unknown',o);
 					urows += `</div>`;
 				}
@@ -122,7 +122,7 @@
 					}
 					break;
 				default:
-					t = "text"; c = `value="${o}" style="width:250px;"`;
+					t = "text"; c = `value="${esc(o)}" style="width:250px;"`;
 					break;
 			}
 			urows += ` ${initCap(f)} `; //only show field (key is shown in grouping)

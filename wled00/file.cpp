@@ -4,13 +4,17 @@
  * Utility for SPIFFS filesystem
  */
 
-#ifdef ARDUINO_ARCH_ESP32 //FS info bare IDF function until FS wrapper is available for ESP32
-#if WLED_FS != LITTLEFS && ESP_IDF_VERSION_MAJOR < 4
-  #include "esp_spiffs.h"
-#endif
-#endif
-
 #define FS_BUFSIZE 256
+
+// Filesystem usage stats, refreshed by updateFSInfo() - previously WLED_GLOBAL,
+// a leftover from when all state lived in one big extern block regardless of
+// who used it. json.cpp only ever reads these (status report), so it gets
+// by-value getters rather than a mutable reference - an accidental write from
+// outside this file is now a build error instead of a silent bug.
+static size_t fsBytesUsed = 0;
+static size_t fsBytesTotal = 0;
+size_t getFsBytesUsed()  { return fsBytesUsed;  }
+size_t getFsBytesTotal() { return fsBytesTotal; }
 
 /*
  * Structural requirements for files managed by writeObjectToFile() and readObjectFromFile() utilities:
@@ -355,22 +359,67 @@ bool readObjectFromFile(const char* file, const char* key, JsonDocument* dest, c
     return false;
   }
 
-  if (filter) deserializeJson(*dest, f, DeserializationOption::Filter(*filter));
-  else        deserializeJson(*dest, f);
+  DeserializationError jsonErr = DeserializationError::Ok;
+  if (filter) jsonErr = deserializeJson(*dest, f, DeserializationOption::Filter(*filter));
+  else        jsonErr = deserializeJson(*dest, f);
 
   f.close();
   DEBUGFS_PRINTF("Read, took %lu ms\n", millis() - s);
+
+  if (jsonErr) {   // EmptyInput, IncompleteInput, InvalidInput, NoMemory, TooDeep
+    DEBUG_PRINTF_P(PSTR("readObjectFromFile(%s): JSON %s !\n"), fileName, jsonErr.c_str());
+    if (jsonErr != DeserializationError::NoMemory) dest->clear(); // prevent callers from using partial invalid data
+    return jsonErr == DeserializationError::NoMemory || jsonErr == DeserializationError::EmptyInput; // NoMemory => data is partial but usable; empty => handled by caller
+  } else return true;
+}
+
+// helper to read comma-separated integers from a JSON array
+// reads until it finds "-" or a number char, converts the number, reads until ',' (discarded) or ']' (kept for next call)
+// returns false when the array terminator ']' or EOF is reached without a valid number
+// sets value to -1 if not a number, discards garbage values following a valid number
+bool readNextIntFromFile(File &f, int &value) {
+  value = 0;
+  bool foundDigit = false;
+  bool negative = false;
+  while (f.available()) {
+    char c = (char)f.peek();
+    if (c >= '0' && c <= '9') {
+      if (value < (0x7FFFFFFF / 10)) value = value * 10 + (c - '0'); // saturate instead of overflowing if too large
+      foundDigit = true;
+    } else if (c == '-' && !foundDigit) {
+      negative = true; // leading minus, return negative value of number
+    } else if (c == ',') {
+      f.read(); // consume separator comma
+      if (!foundDigit) {
+        value = -1;  // invalid input, make it -1
+        return true; // not end of file yet
+      }
+      break; // number complete
+    } else if (c == ']') {
+      if (foundDigit) break; // leave ']' available for the next call to terminate with "false"
+      f.read();                    // consume array terminator (support multiple arrays in a file)
+      return false;
+    } else if (foundDigit) {
+      // number followed by a char/whitespace - malformed, skip everything up to the next ',' or ']'
+      while (f.available()) {
+        char d = (char)f.peek();
+        if (d == ',') { f.read(); break; } // consume the ','
+        if (d == ']') { break; } // leave ']' for the next call to terminate the array
+        f.read(); // consume malformed char
+      }
+      break; // might be EOF, but we have foundDigit, let the next call handle termination
+    }
+    f.read(); // consume the peeked character
+  }
+  if (!foundDigit) return false;
+  if (negative) value = -value;
   return true;
 }
 
 void updateFSInfo() {
   #ifdef ARDUINO_ARCH_ESP32
-    #if WLED_FS == LITTLEFS || ESP_IDF_VERSION_MAJOR >= 4
     fsBytesTotal = WLED_FS.totalBytes();
     fsBytesUsed = WLED_FS.usedBytes();
-    #else
-    esp_spiffs_info(nullptr, &fsBytesTotal, &fsBytesUsed);
-    #endif
   #else
     FSInfo fsi;
     WLED_FS.info(fsi);
@@ -402,6 +451,7 @@ static const uint8_t *getPresetCache(size_t &size) {
   }
 
   if (!presetsCached) {
+    strip.waitForBus(); // accessing FS can cause output glitches on single core MCUs
     File file = WLED_FS.open(FPSTR(getPresetsFileName()), "r");
     if (file) {
       presetsCachedTime = presetsModifiedTime;
@@ -437,6 +487,9 @@ bool handleFileRead(AsyncWebServerRequest* request, String path){
     }
   }
   #endif
+
+  strip.waitForBus(); // accessing FS can cause output glitches on single core MCUs
+
   if(WLED_FS.exists(path) || WLED_FS.exists(path + ".gz")) {
     request->send(request->beginResponse(WLED_FS, path, {}, request->hasArg(F("download")), {}));
     return true;
