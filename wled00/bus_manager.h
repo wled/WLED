@@ -129,7 +129,7 @@ class Bus {
     virtual unsigned skippedLeds() const                        { return 0; }
     virtual uint16_t getFrequency() const                       { return 0U; }
     virtual uint16_t getLEDCurrent() const                      { return 0; }
-    virtual uint16_t getUsedCurrent() const                     { return 0; }
+    virtual uint32_t getUsedCurrent() const                     { return 0; }
     virtual uint16_t getMaxCurrent() const                      { return 0; }
     virtual uint8_t  getDriverType() const                      { return BUSDRV_RMT; }  // default to RMT (overridden by BusDigital)
     virtual size_t   getBusSize() const                         { return sizeof(Bus); } // currently unused
@@ -241,7 +241,7 @@ class BusDigital : public Bus {
     unsigned skippedLeds() const override    { return _skip; }
     uint16_t getFrequency() const override   { return _frequencykHz; }
     uint16_t getLEDCurrent() const override  { return _milliAmpsPerLed; }
-    uint16_t getUsedCurrent() const override { return _milliAmpsTotal; }
+    uint32_t getUsedCurrent() const override { return _milliAmpsTotal; }
     uint16_t getMaxCurrent() const override  { return _milliAmpsMax; }
     uint8_t  getDriverType() const override  { return _driverType; }
     void     setCurrentLimit(uint16_t milliAmps) { _milliAmpsLimit = milliAmps; }
@@ -270,7 +270,7 @@ class BusDigital : public Bus {
     WLEDpixelBus::PixelBus* _busPtr = nullptr;
     WLEDpixelBus::BusProperties _properties; // configured properties retained for UI/config readback
 
-    static uint16_t _milliAmpsTotal; // is overwitten/recalculated on each show()
+    static uint32_t _milliAmpsTotal; // is overwitten/recalculated on each show()
 };
 
 
@@ -434,7 +434,7 @@ namespace BusManager {
 
   extern std::vector<std::unique_ptr<Bus>> busses;
   //extern std::vector<Bus*> busses;
-  extern uint16_t _gMilliAmpsUsed;
+  extern uint32_t _gMilliAmpsUsed;
   extern uint16_t _gMilliAmpsMax;
   extern bool     _useABL;
 
@@ -447,7 +447,7 @@ namespace BusManager {
     return j;
   }
 
-  inline uint16_t currentMilliamps()            { return _gMilliAmpsUsed + MA_FOR_ESP; }
+  inline uint32_t currentMilliamps()            { return _gMilliAmpsUsed + MA_FOR_ESP; }
   //inline uint16_t ablMilliampsMax()             { unsigned sum = 0; for (auto &bus : busses) sum += bus->getMaxCurrent(); return sum; }
   inline uint16_t ablMilliampsMax()             { return _gMilliAmpsMax; }  // used for compatibility reasons (and enabling virtual global ABL)
   inline void     setMilliampsMax(uint16_t max) { _gMilliAmpsMax = max;}
