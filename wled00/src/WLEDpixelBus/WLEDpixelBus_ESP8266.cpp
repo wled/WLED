@@ -27,19 +27,13 @@ Supports UART and I2S DMA output as well as parallel bit-banging
 namespace WLEDpixelBus {
 
 
-// ESP8266 UART Bus
-// -----------------
-
-// Global static tracking for the shared UART ISR
-Esp8266UartBus* Esp8266UartBus::_uartInstances[2] = {nullptr, nullptr};
+// ESP8266 UART Bus using TX FIFO polling: using ISR can clash with UART on GPIO3
+// ------------------------------------------------------------------------------------
 
 Esp8266UartBus::Esp8266UartBus(int8_t pin, const LedTiming& timing, uint8_t ledType)
   : _pin(pin)
   , _timing(timing)
   , _initialized(false)
-  , _asyncBuf(nullptr)
-  , _asyncBufEnd(nullptr)
-  , _txStartMillis(0)
 {
   // encoder is installed by createBus() from BusProperties
   _ledType = ledType;
@@ -49,69 +43,16 @@ Esp8266UartBus::~Esp8266UartBus() {
   end();
 }
 
-// Shared Interrupt Service Routine (must be in IRAM)
-void IRAM_ATTR Esp8266UartBus::uartISR(void* arg, void* exceptionFrame) {
-  for (uint8_t uartNum = 0; uartNum < 2; uartNum++) {
-    Esp8266UartBus* instance = _uartInstances[uartNum];
-    const uint32_t usis = USIS(uartNum);
-    if (!usis) continue;
-
-    // Check if this UART triggered a TX FIFO Empty interrupt
-    if (instance && (usis & (1 << UIFE))) {
-      // Logic for bit expansion (Replaces the LUT)
-      const uint8_t uartData[4] = {0b110111, 0b000111, 0b110100, 0b000100};
-
-      // Calculate remaining space in the 128-byte hardware FIFO
-      uint8_t avail = (128 - ((USS(uartNum) >> USTXC) & 0xff)) / 4;
-
-      while (avail > 0 && instance->_asyncBuf < instance->_asyncBufEnd) {
-        uint8_t v = *instance->_asyncBuf++;
-        USF(uartNum) = uartData[(v >> 6) & 0x03];
-        USF(uartNum) = uartData[(v >> 4) & 0x03];
-        USF(uartNum) = uartData[(v >> 2) & 0x03];
-        USF(uartNum) = uartData[v & 0x03];
-        avail--;
-      }
-
-      // If finished, disable interrupt for this UART
-      if (instance->_asyncBuf >= instance->_asyncBufEnd) {
-        USIE(uartNum) &= ~(1 << UIFE);
-      }
-
-      // Clear all interrupt flags for this UART
-      USIC(uartNum) = 0xffff;
-    } else if (!instance) {
-      // Unowned UART (e.g. Serial on UART0 while UART1 drives LEDs): drain RX FIFO and clear status to prevent an infinite ISR storm (Serial RX data is discarded while this bus is active)
-      while ((USS(uartNum) >> USRXC) & 0xff) {
-        (void)USF(uartNum);
-      }
-      USIC(uartNum) = usis;
-    } else {
-      USIC(uartNum) = usis;
-    }
-  }
-}
-
 bool Esp8266UartBus::begin() {
   if (_initialized) return true;
   if (_pin != 1 && _pin != 2) return false;
-  uint8_t uartNum = (_pin == 2) ? 1 : 0;
-  _uartInstances[uartNum] = this;
 
   // set LED timing and (re)init the serial
   updateUartTiming();
 
-  ETS_UART_INTR_DISABLE();
-  // Attach the shared ISR
-  ETS_UART_INTR_ATTACH(uartISR, nullptr);
-
-  // Set threshold: Interrupt when FIFO drops below 80 bytes
-  USC1(uartNum) = (80 << UCFET);
-  USIC(uartNum) = 0xffff; // Clear pending
-  USIE(uartNum) &= ~((1 << UIFF) | (1 << UIFE)); // Start with interrupts off
-  ETS_UART_INTR_ENABLE();
-
   _initialized = true;
+  // Wait for latch time in case inverting TX generated a startup glitch
+  delay(5);
   if (!allocateEncodeBuffer(_numPixels, _encoder.getBytesPerPixel())) { end(); return false; }
   return true;
 }
@@ -119,23 +60,6 @@ bool Esp8266UartBus::begin() {
 void Esp8266UartBus::end() {
   if (!_initialized) return;
   waitForIdle();
-  uint8_t uartNum = (_pin == 2) ? 1 : 0;
-
-  ETS_UART_INTR_DISABLE();
-  USIE(uartNum) = 0;
-  _uartInstances[uartNum] = nullptr;
-
-  // If no buses are left, detach ISR and restore Arduino Serial ISR on UART0 if this was UART1
-  if (_uartInstances[0] == nullptr && _uartInstances[1] == nullptr) {
-    ETS_UART_INTR_ATTACH(nullptr, nullptr);
-    if (_pin == 2 && Serial) {
-      int baud = Serial.baudRate();
-      if (baud > 0) Serial.begin(baud);
-    }
-  } else {
-    ETS_UART_INTR_ENABLE();
-  }
-
   if (_pin == 2) Serial1.end();
   else Serial.end();
   _initialized = false;
@@ -168,24 +92,35 @@ bool Esp8266UartBus::show() {
   // workaround for a bug: after bootup, something changes the pin mux AFTER the bus is initialized, breaking the UART output. it only starts working after a bus re-init. could not find out what causes it.
   // since pinMode() is computationally cheap, it is an acceptable fix
   pinMode(_pin, SPECIAL);
-
+  // look up table, each byte encodes 2 bits, 4-step cadence (start=0+data+stop=1), sent LSB first and inverted
+  // 0b110111 becomes 0|111011|1 as a payload and 1|000100|0 on the wire
+  uint8_t uartData[4] = {0b110111, 0b000111, 0b110100, 0b000100};
   uint8_t uartNum = (_pin == 2) ? 1 : 0;
-  _asyncBuf = _encodeBuffer;
-  _asyncBufEnd = _encodeBuffer + _encodeBufferSize;
-  _txStartMillis = millis();
+  uint8_t* ptr = _encodeBuffer;
+  uint8_t* end = _encodeBuffer + _encodeBufferSize;
+
+  // poll the 128-byte hardware TX FIFO (do not yield() to avoid FIFO underrun)
+  while (ptr < end) {
+    uint8_t txCount = (USS(uartNum) >> USTXC) & 0xffu;
+    if (txCount > 124u) continue;
+    uint8_t avail = (128u - txCount) >> 2;
+    while (avail > 0 && ptr < end) {
+      uint8_t v = *ptr++;
+      USF(uartNum) = uartData[(v >> 6) & 0x03];
+      USF(uartNum) = uartData[(v >> 4) & 0x03];
+      USF(uartNum) = uartData[(v >> 2) & 0x03];
+      USF(uartNum) = uartData[v & 0x03];
+      avail--;
+    }
+  }
+
   _sending = true;
   _fifoEmptySeen = false;
-
-  // note: no initial fill required, the ISR will fire and fill the FIFO
-  // Enable the "TX FIFO Empty" interrupt to trigger the ISR
-  USIE(uartNum) |= (1 << UIFE);
-
   return true;
 }
 
 bool Esp8266UartBus::isIdle() const {
   if (!_sending) return true;
-  if (_asyncBuf < _asyncBufEnd) return false;
   const uint8_t uartNum = (_pin == 2) ? 1 : 0;
   if (((USS(uartNum) >> USTXC) & 0xff) != 0) return false;
   // Wait for the final byte to finish shifting out of the TX shift register plus the strip reset/latch time
@@ -200,33 +135,15 @@ bool Esp8266UartBus::isIdle() const {
   return true;
 }
 
-void Esp8266UartBus::abortTransmit() const {
-  const uint8_t uartNum = (_pin == 2) ? 1 : 0;
-  ETS_UART_INTR_DISABLE();
-  USIE(uartNum) &= ~(1 << UIFE);
-  _asyncBuf = nullptr;
-  _asyncBufEnd = nullptr;
-  _sending = false;
-  _fifoEmptySeen = false;
-  ETS_UART_INTR_ENABLE();
-}
-
-bool Esp8266UartBus::ensureIdle() const {
-  if (isIdle()) return true;
-  if ((uint32_t)(millis() - _txStartMillis) <= WLEDPB_TRANSFER_TIMEOUT_MS) return false;
-  abortTransmit();
-  return true;
-}
-
 void Esp8266UartBus::waitForIdle() const {
   const uint32_t start = millis();
-  while (!ensureIdle() && (uint32_t)(millis() - start) <= WLEDPB_TRANSFER_TIMEOUT_MS) delay(1);
-  if (!isIdle()) abortTransmit();
+  while (!isIdle() && (uint32_t)(millis() - start) <= WLEDPB_TRANSFER_TIMEOUT_MS) yield();
+  _sending = false;
 }
 
 bool Esp8266UartBus::canShow() const {
   if (!_initialized) return true; // do not block if init failed! busmanager waits until all buses can show
-  return ensureIdle();
+  return isIdle();
 }
 
 

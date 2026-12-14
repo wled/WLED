@@ -14,7 +14,7 @@ written by Damian Schneider @dedehai 2026
 namespace WLEDpixelBus {
 
 
-// ESP8266 UART Bus (Asynchronous via UART1/UART0)
+// ESP8266 UART Bus (Synchronous FIFO polling via UART1/UART0)
 class Esp8266UartBus : public PixelBus {
 public:
   Esp8266UartBus(int8_t pin, const LedTiming& timing, uint8_t ledType = 0);
@@ -28,25 +28,18 @@ public:
 #ifdef WLED_DEBUG_BUS
   const char* getTypeStr() const override { return "UART"; }
 #endif
-  static void uartISR(void* arg, void* exceptionFrame);
-  static Esp8266UartBus* _uartInstances[2];
 
 private:
   int8_t _pin;
   LedTiming _timing;
   bool _initialized;
-  mutable volatile uint8_t* _asyncBuf = nullptr;
-  mutable volatile uint8_t* _asyncBufEnd = nullptr;
-  mutable uint32_t _txStartMillis = 0;
   mutable uint32_t _fifoEmptyMicros = 0;
   mutable bool _sending = false;
   mutable bool _fifoEmptySeen = false;
 
   void updateUartTiming();
   bool isIdle() const;
-  bool ensureIdle() const;
   void waitForIdle() const;
-  void abortTransmit() const;
 };
 
 
