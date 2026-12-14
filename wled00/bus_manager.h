@@ -15,6 +15,7 @@
 
 #include "const.h"
 #include "bus_config.h"
+#include "colors.h"
 #include "pin_manager.h"
 #include <vector>
 #include <memory>
@@ -94,13 +95,6 @@ struct ColorOrderMap {
 };
 
 
-typedef struct {
-  uint8_t id;
-  const char *type;
-  const char *name;
-} LEDType;
-
-
 //parent class of BusDigital, BusPwm, and BusNetwork
 class Bus {
   public:
@@ -149,7 +143,7 @@ class Bus {
     inline  bool     isOnOff() const                            { return isOnOff(_type); }
     inline  bool     isPWM() const                              { return isPWM(_type); }
     inline  bool     isVirtual() const                          { return isVirtual(_type); }
-    inline  bool     is16bit() const                            { return is16bit(_type); }
+    inline  bool     is16bit() const                            { return getBusProperties().is16bit; }
     virtual bool     isPlaceholder() const                      { return false; }
     inline  bool     mustRefresh() const                        { return mustRefresh(_type); }
     inline  void     setReversed(bool reversed)                 { _reversed = reversed; }
@@ -163,9 +157,8 @@ class Bus {
     inline  bool     isOffRefreshRequired() const               { return _needsRefresh; }
     inline  bool     containsPixel(uint16_t pix) const          { return pix >= _start && pix < _start + _len; }
     inline  uint8_t  getBusSpeedFactor() const                  { return _busSpeedFactor; }
-    virtual const BusChannelLayout& getChannelLayout() const; // returns default layout for non-digital buses (placeholder stores it too)
+    virtual const WLEDpixelBus::BusProperties& getBusProperties() const; // returns defaults for non-digital buses
 
-    static inline std::vector<LEDType> getLEDTypes()            { return {{TYPE_NONE, "", PSTR("None")}}; } // not used. just for reference for derived classes
     // Type traits delegate to the free functions in bus_config.h (single source of truth).
     static constexpr size_t getNumberOfPins(uint8_t type)       { return busTypeGetNumberOfPins(type); }
     static constexpr size_t getNumberOfChannels(uint8_t type)   { return busTypeGetNumberOfChannels(type); }
@@ -195,7 +188,7 @@ class Bus {
         if (_cctBlend > WLED_MAX_CCT_BLEND) _cctBlend = WLED_MAX_CCT_BLEND;
       #endif
     }
-    static void calculateCCT(uint32_t c, uint8_t &ww, uint8_t &cw);
+    static CctPixel calculateCCT(uint32_t c, int16_t cctValue);
 
   protected:
     uint8_t  _type;
@@ -227,7 +220,7 @@ class Bus {
 
     uint8_t _busSpeedFactor = 100; // percent, default 100 = default timings
 
-    uint32_t autoWhiteCalc(uint32_t c, uint8_t &ww, uint8_t &cw) const;
+    uint32_t autoWhiteCalc(uint32_t c, CctPixel &cctResult, int16_t cctValue) const;
 };
 
 
@@ -252,7 +245,6 @@ class BusDigital : public Bus {
     uint16_t getMaxCurrent() const override  { return _milliAmpsMax; }
     uint8_t  getDriverType() const override  { return _driverType; }
     void     setCurrentLimit(uint16_t milliAmps) { _milliAmpsLimit = milliAmps; }
-    void     setBrightness(uint8_t b) override;
     void     setBrightness16(uint16_t b) override;
     void     estimateCurrent(); // estimate used current from summed colors
     void     applyBriLimit(uint8_t newBri);
@@ -260,9 +252,8 @@ class BusDigital : public Bus {
     bool isParHw(); // true if this bus uses a parallel hardware driver (I2S/LCD/SPI/PARLIO)
     void begin() override;
     void cleanup();
-    const BusChannelLayout& getChannelLayout() const override { return _channels; }
-
-    static std::vector<LEDType> getLEDTypes();
+    uint32_t restoreColorLossy(uint32_t c, uint8_t restoreBri) const;
+    const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
 
   private:
     uint8_t  _skip;
@@ -276,22 +267,10 @@ class BusDigital : public Bus {
     uint16_t _milliAmpsLimit;
     uint16_t _frequencykHz;
     uint32_t _colorSum = 0;           // sum of brightness-scaled channel bytes; updated in setPixelColor() when ABL active
-    WLEDpixelBus::BusProperties _busProperties; // assembled wire descriptor (from BusConfig), also used by begin() for the prefix upload
     WLEDpixelBus::PixelBus* _busPtr = nullptr;
-    BusChannelLayout _channels; // configured channel layout as passed in BusConfig (user-entered when custom)
+    WLEDpixelBus::BusProperties _properties; // configured properties retained for UI/config readback
 
     static uint16_t _milliAmpsTotal; // is overwitten/recalculated on each show()
-
-    inline uint32_t restoreColorLossy(uint32_t c, uint8_t restoreBri) const {
-      if (restoreBri < 255) {
-        uint8_t* chan = (uint8_t*) &c;
-        for (uint_fast8_t i=0; i<4; i++) {
-          uint_fast16_t val = chan[i];
-          chan[i] = ((val << 8) + restoreBri) / (restoreBri + 1); //adding brightness slightly improves recovery / stops degradation on re-scale
-        }
-      }
-      return c;
-    }
 };
 
 
@@ -308,11 +287,10 @@ class BusPwm : public Bus {
     void show() override;
     inline void cleanup() { deallocatePins(); }
 
-    static std::vector<LEDType> getLEDTypes();
-
   private:
     uint8_t _pins[OUTPUT_MAX_PINS];
-    uint8_t _data[OUTPUT_MAX_PINS];
+    uint32_t _color = 0;
+    int16_t  _PWMcct = -1;
     #ifdef ARDUINO_ARCH_ESP32
     uint8_t _ledcStart;
     #endif
@@ -334,8 +312,6 @@ class BusOnOff : public Bus {
     size_t   getBusSize() const override { return sizeof(BusOnOff); }
     void show() override;
     inline void cleanup() { PinManager::deallocatePin(_pin, PinOwner::BusOnOff); }
-
-    static std::vector<LEDType> getLEDTypes();
 
   private:
     uint8_t _pin = 255;
@@ -359,8 +335,6 @@ class BusNetwork : public Bus {
     void   resolveHostname();
     const String getCustomText() const override { return _hostname; }
     #endif
-
-    static std::vector<LEDType> getLEDTypes();
 
   private:
     IPAddress _client;
@@ -396,7 +370,7 @@ class BusPlaceholder : public Bus {
     uint8_t  getDriverType() const override  { return _driverType; }
     const String getCustomText() const override { return _text; }
     bool     isPlaceholder() const override  { return true; }
-    const BusChannelLayout& getChannelLayout() const override { return _channels; }
+    const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
 
     size_t   getBusSize() const override   { return sizeof(BusPlaceholder); }
 
@@ -409,7 +383,7 @@ class BusPlaceholder : public Bus {
     uint8_t _milliAmpsPerLed;
     uint16_t _milliAmpsMax;
     String _text;
-    BusChannelLayout _channels; // configured channel layout as passed in BusConfig (user-entered when custom)
+    WLEDpixelBus::BusProperties _properties; // configured properties retained when hardware initialization fails
 };
 
 #ifdef WLED_ENABLE_HUB75MATRIX
@@ -419,7 +393,6 @@ class BusHub75Matrix : public Bus {
     [[gnu::hot]] void setPixelColor(unsigned pix, uint32_t c) override;
     [[gnu::hot]] uint32_t getPixelColor(unsigned pix) const override;
     void show() override;
-    void setBrightness(uint8_t b) override;
     void setBrightness16(uint16_t b) override;
     size_t getPins(uint8_t* pinArray = nullptr) const override;
     void deallocatePins();
@@ -428,8 +401,6 @@ class BusHub75Matrix : public Bus {
     ~BusHub75Matrix() {
       cleanup();
     }
-
-    static std::vector<LEDType> getLEDTypes(void);
 
   private:
     MatrixPanel_I2S_DMA *display = nullptr;
@@ -493,6 +464,7 @@ namespace BusManager {
   void on();
   void off();
 
+  void updateGammaUse(bool forceTableUpdate = false);
   [[gnu::hot]] void     setPixelColor(unsigned pix, uint32_t c);
   [[gnu::hot]] uint32_t getPixelColor(unsigned pix);
   void        clearPixels(size_t n); // zero all bus encode buffers for first n physical pixels
@@ -515,7 +487,6 @@ namespace BusManager {
     for (const auto &bus : busses) if (!(bus->isVirtual() && onlyPhysical)) len += bus->getLength();
     return len;
   }
-  void           printLEDTypesJSON(Print& dest);
   ColorOrderMap& getColorOrderMap();
 };
 #endif

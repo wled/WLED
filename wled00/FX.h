@@ -369,8 +369,9 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define FX_MODE_SLOW_TRANSITION        219
 #define FX_MODE_2DANALOGCLOCK          220  // new in 16.1
 #define FX_MODE_MORSECODE              221
+#define FX_MODE_XMASTWINKLE            222
 
-#define MODE_COUNT                     222
+#define MODE_COUNT                     223
 
 
 #define TRANSITION_FADE            0x00  // universal
@@ -434,7 +435,7 @@ typedef enum mapping1D2D {
 class WS2812FX;
 class FontManager;
 
-// segment, 76 bytes
+// segment, 96 bytes
 class Segment {
   public:
     friend class FontManager; // Allow FontManager to access protected members
@@ -510,11 +511,11 @@ class Segment {
     static CRGBPalette16 _randomPalette;      // actual random palette
     static CRGBPalette16 _newRandomPalette;   // target random palette
     static uint16_t      _lastPaletteChange;  // last random palette change time (in seconds)
-    static uint16_t      _nextPaletteBlend;   // next due time for random palette morph (in millis())
-    static bool          _modeBlend;          // mode/effect blending semaphore
+    static uint16_t      _lastPaletteBlend;   // last random palette morph step (in millis(), 16 bit)
     // clipping rectangle used for blending
     static uint16_t      _clipStart, _clipStop;
     static uint8_t       _clipStartY, _clipStopY;
+    static bool          _modeBlend;          // mode/effect blending semaphore
 
     // transition data, holds values during transition (76 bytes/28 bytes)
     struct Transition {

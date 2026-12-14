@@ -21,6 +21,7 @@
 #endif
 #include "html_cpal.h"
 #include "html_edit.h"
+#include "json_ledtypes.h"
 
 // forward declarations
 static void createEditHandler();
@@ -40,6 +41,7 @@ static const char s_unlock_cfg [] PROGMEM = "Please unlock settings using PIN co
 static const char s_rebooting  [] PROGMEM = "Rebooting now...";
 static const char s_notimplemented[] PROGMEM = "Not implemented";
 static const char s_accessdenied[]   PROGMEM = "Access Denied";
+static const char s_csrf_blocked[]   PROGMEM = "Cross-site request blocked.";
 static const char s_not_found[]      PROGMEM = "Not found";
 static const char s_wsec[]           PROGMEM = "wsec.json";
 static const char s_func[]           PROGMEM = "func";
@@ -50,6 +52,7 @@ static const char s_no_store[]       PROGMEM = "no-store";
 static const char s_expires[]        PROGMEM = "Expires";
 static const char _common_js[]       PROGMEM = "/common.js";
 static const char _iro_js[]          PROGMEM = "/iro.js";
+static const char _ledtypes_json[]   PROGMEM = "/ledtypes.json";
 #ifdef WLED_ENABLE_GIF
 static const char _omggif_js[]       PROGMEM = "/omggif.js";
 #endif
@@ -69,16 +72,121 @@ static bool inSubnet(const IPAddress &ip, const IPAddress &subnet, const IPAddre
   return (((uint32_t)ip & (uint32_t)mask) == ((uint32_t)subnet & (uint32_t)mask));
 }
 
-static bool inSameSubnet(const IPAddress &client) {
-  return inSubnet(client, WLEDNetwork.localIP(), WLEDNetwork.subnetMask());
+// same network as WLED: station/Ethernet subnet, or the WLED AP subnet while the AP is active
+bool inSameSubnet(const IPAddress &client) {
+  return inSubnet(client, WLEDNetwork.localIP(), WLEDNetwork.subnetMask())
+      || (apActive && inSubnet(client, IPAddress(4,3,2,0), IPAddress(255,255,255,0)));
 }
 
 static bool inLocalSubnet(const IPAddress &client) {
   return  inSubnet(client, IPAddress(10,0,0,0),    IPAddress(255,0,0,0))                  // 10.x.x.x
       ||  inSubnet(client, IPAddress(192,168,0,0), IPAddress(255,255,0,0))                // 192.168.x.x
       ||  inSubnet(client, IPAddress(172,16,0,0),  IPAddress(255,240,0,0))                // 172.16.x.x
-      || (inSubnet(client, IPAddress(4,3,2,0),     IPAddress(255,255,255,0)) && apActive) // WLED AP
-      ||  inSameSubnet(client);                                                           // same subnet as WLED device
+      ||  inSameSubnet(client);                                                           // same subnet as WLED device or WLED AP
+}
+
+/*
+ * Threat model: Malicious external website that sends a malicious OTA update or change to a known or brute-forced WLED IP address.
+ * Still allow local LAN and non-browser cross-origin requests.
+ * Changes blocked: update, file upload, settings, cfg write
+ * Allowed changes: non-sensitive endpoints, local LAN requests, non-browser clients
+ * Currently allowed, consider blocking: reboot (DoS) and modifying presets (allowed for now for external integrations), cfg read
+ * Compile with -D WLED_ENABLE_PRESET_CSRF_BLOCK to also block cross-site preset save/delete (JSON psave/pdel/win "PS=", HTTP API PS=).
+ * For HTTP API GET requests this needs a same-origin Origin/Referer (or Sec-Fetch-Site), so scripts must send one of these headers.
+ *
+ * Cross-site request forgery (CSRF) protection for sensitive endpoints (OTA, file upload, settings, config write).
+ * Peer IP check above cannot detect CSRF: the forged request originates from user's own browser on the LAN.
+ * Browsers include an Origin (or at least Referer) header on cross-origin POSTs; non-browser clients usually send neither.
+ * A request is trusted if it has no such headers (non-browser client), or if its origin is a local/private address,
+ * or the device itself accessed by IP address (Origin host equals Host header). Reverse proxies are supported by the
+ * Fetch Metadata header Sec-Fetch-Site: browsers set it (scripts cannot), but only on requests to secure origins
+ * (HTTPS, e.g. via a reverse proxy), so it is absent for plain HTTP access on the LAN.
+ * DNS rebinding: a malicious website can point its own (public) domain name at the device IP, so its requests are
+ * same-origin (Origin host equals Host header). Same-origin is therefore only trusted for IP addresses and local host
+ * names. This is plain HTTP only (the device does not serve HTTPS), so the attacker never gets a Sec-Fetch-Site header.
+ * Consequence: with plain HTTP, sensitive changes need an IP address or a local host name (see isLocalHost()) in the
+ * address bar; public domain names (split DNS, plain HTTP reverse proxy) are refused. HTTPS reverse proxies still work.
+ */
+// locates "host[:port]" in an Origin or Referer URL, e.g. "http://wled.local:8080/path" -> "wled.local:8080"
+// returns its length (0 if not found) and sets *host to its start within url
+static size_t getUrlHost(const char *url, const char **host) {
+  const char *p = strstr_P(url, PSTR("://"));
+  if (!p) return 0;
+  *host = p + 3;
+  return strcspn(*host, "/?#");
+}
+
+// domain suffixes that are only resolved locally: mDNS and names assigned by local routers
+static const char s_sfxLocal[]       PROGMEM = ".local";
+static const char s_sfxLan[]         PROGMEM = ".lan";
+static const char s_sfxInternal[]    PROGMEM = ".internal";
+static const char s_sfxHomeArpa[]    PROGMEM = ".home.arpa";
+static const char s_sfxLocalDomain[] PROGMEM = ".localdomain";
+static const char s_sfxFritzBox[]    PROGMEM = ".fritz.box";
+static const char *const localHostSuffixes[] PROGMEM = { s_sfxLocal, s_sfxLan, s_sfxInternal, s_sfxHomeArpa, s_sfxLocalDomain, s_sfxFritzBox };
+
+// true if host (length len) ends with one of localHostSuffixes preceded by at least one character, case-insensitive
+static bool hasLocalHostSuffix(const char *host, size_t len) {
+  for (const auto &entry : localHostSuffixes) {
+    const char *suffix = (const char *)pgm_read_ptr(&entry);
+    size_t n = strlen_P(suffix);
+    if (len > n && strncasecmp_P(host + len - n, suffix, n) == 0) return true;
+  }
+  return false;
+}
+
+// true for host names / addresses that cannot belong to a public website: private, loopback and link-local IPs,
+// names with a local-only suffix (see localHostSuffixes) and single-label names (e.g. "wled").
+// host is not null-terminated and may include a port.
+static bool isLocalHost(const char *host, size_t len) {
+  if (len == 0) return false;
+  if (host[0] == '[') { // IPv6 literal (browsers send it in compressed lowercase form), prep for eventual IPv6 support
+    if (len >= 5 && strncmp_P(host, PSTR("[::1]"), 5) == 0) return true; // loopback
+    char *end;
+    unsigned long hextet = strtoul(host + 1, &end, 16); // first 16 bits of the address
+    if (*end != ':' || end - host > 5) return false;
+    return (hextet & 0xFE00) == 0xFC00  // unique local fc00::/7
+        || (hextet & 0xFFC0) == 0xFE80; // link-local fe80::/10
+  }
+  const char *colon = (const char *)memchr(host, ':', len);
+  if (colon) len = colon - host; // strip port
+  if (len == 0) return false;
+  if (!memchr(host, '.', len)) return true; // single-label name
+  if (hasLocalHostSuffix(host, len)) return true;
+  if (len > 15) return false; // longer than any IPv4 address
+  char buf[16];
+  memcpy(buf, host, len);
+  buf[len] = '\0';
+  IPAddress ip;
+  if (strspn(buf, "0123456789.") != len || !ip.fromString(buf)) return false; // only IPv4 literals
+  return inLocalSubnet(ip)
+      || inSubnet(ip, IPAddress(127,0,0,0),   IPAddress(255,0,0,0))    // loopback
+      || inSubnet(ip, IPAddress(169,254,0,0), IPAddress(255,255,0,0)); // link-local
+}
+
+// Check whether a request to a sensitive endpoint may be a cross-site request forgery.
+// requireEvidence: for state-changing GET requests. An attacker can suppress the Referer of a GET request
+// (e.g. referrerpolicy="no-referrer"), so a missing header is not accepted as proof of a non-browser client.
+bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence) {
+  // same-origin, same-site or none (user-initiated navigation, e.g. typed URL or bookmark); only sent to secure origins
+  const AsyncWebHeader *fetchSite = request->getHeader(F("Sec-Fetch-Site"));
+  if (fetchSite && strcmp_P(fetchSite->value().c_str(), PSTR("cross-site")) != 0) return true;
+  const AsyncWebHeader *src = request->getHeader(F("Origin"));
+  if (!src) src = request->getHeader(F("Referer"));
+  if (!src) {
+    if (!requireEvidence) return true; // non-browser client (apps, home automation, scripts)
+  } else { // a "null" origin (sandboxed frame, no-referrer policy) has no "://" and is never trusted by itself
+    const char *srcHost;
+    size_t srcLen = getUrlHost(src->value().c_str(), &srcHost);
+    if (srcLen > 0) {
+      const AsyncWebHeader *host = request->getHeader(F("Host"));
+      bool isIpAddress = srcHost[0] == '[' || strspn(srcHost, "0123456789.:") == srcLen; // IPv4[:port] or [IPv6]
+      if (isIpAddress && host && host->value().length() == srcLen && strncasecmp(srcHost, host->value().c_str(), srcLen) == 0) return true; // same origin by (public) IP address; host names must be local (DNS rebinding)
+      if (isLocalHost(srcHost, srcLen)) return true; // other service on the local network
+    }
+  }
+  DEBUG_PRINTF_P(PSTR("Block possible CSRF to %s from %s\n"), request->url().c_str(), src ? src->value().c_str() : "(no origin)");
+  return false;
 }
 
 /*
@@ -204,6 +312,14 @@ static String msgProcessor(const String& var)
 
 
 static void handleUpload(AsyncWebServerRequest *request, const String& filename, size_t index, uint8_t *data, size_t len, bool isFinal) {
+  if (filename.indexOf(FPSTR(s_wsec)) >= 0) { // never overwrite secrets (passwords, OTA lock), regardless of PIN or source
+    if (isFinal) request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_accessdenied));
+    return;
+  }
+  if (!isTrustedSource(request)) {
+    if (isFinal) request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_csrf_blocked));
+    return;
+  }
   if (!correctPIN) {
     if (isFinal) request->send(401, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_unlock_cfg));
     return;
@@ -275,7 +391,9 @@ static void createEditHandler() {
         }
         if (!first) response->write(',');
         first = false;
-        response->printf_P(PSTR("{\"name\":\"%s\",\"type\":\"file\",\"size\":%u}"), name.c_str(), rootfile.size());
+        response->print(F("{\"name\":\""));
+        printEscapedString(*response, name.c_str());
+        response->printf_P(PSTR("\",\"type\":\"file\",\"size\":%u}"), rootfile.size());
         rootfile = rootdir.openNextFile();
       }
       rootfile.close();
@@ -317,6 +435,10 @@ static void createEditHandler() {
     }
 
     if (func == "delete") {
+      if (!isTrustedSource(request, true)) {
+        request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_csrf_blocked));
+        return;
+      }
       if (!WLED_FS.remove(path))
         request->send(500, FPSTR(CONTENT_TYPE_PLAIN), F("Delete failed"));
       else
@@ -370,6 +492,10 @@ void initServer()
 
   server.on(_iro_js, HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, FPSTR(_iro_js), 200, FPSTR(CONTENT_TYPE_JAVASCRIPT), JS_iro, JS_iro_length);
+  });
+
+  server.on(_ledtypes_json, HTTP_GET, [](AsyncWebServerRequest *request) {
+    handleStaticContent(request, FPSTR(_ledtypes_json), 200, FPSTR(CONTENT_TYPE_JSON), JSON_ledtypes, JSON_ledtypes_length);
   });
 
 #ifdef WLED_ENABLE_GIF
@@ -435,7 +561,7 @@ void initServer()
       serveJsonError(request, 400, ERR_JSON);
       return;
     }
-    if (root.containsKey("pin")) checkSettingsPIN(root["pin"].as<const char*>());
+    if (root.containsKey("pin") && isTrustedSource(request)) checkSettingsPIN(root["pin"].as<const char*>());
 
     const String& url = request->url();
     isConfig = url.indexOf(F("cfg")) > -1;
@@ -447,8 +573,21 @@ void initServer()
         DEBUG_PRINTLN();
       #endif
       */
+      #ifdef WLED_ENABLE_PRESET_CSRF_BLOCK
+      const char *win = root[F("win")] | "";
+      if ((!root[F("psave")].isNull() || !root[F("pdel")].isNull() || strstr_P(win, PSTR("PS="))) && !isTrustedSource(request)) {
+        releaseJSONBufferLock();
+        serveJsonError(request, 403, ERR_DENIED); // cross-site preset save/delete blocked
+        return;
+      }
+      #endif
       verboseResponse = deserializeState(root);
     } else {
+      if (!isTrustedSource(request)) {
+        releaseJSONBufferLock();
+        serveJsonError(request, 403, ERR_DENIED); // cross-site request blocked
+        return;
+      }
       if (!correctPIN && strlen(settingsPIN)>0) {
         releaseJSONBufferLock();
         serveJsonError(request, 401, ERR_DENIED);
@@ -546,6 +685,11 @@ void initServer()
         setOTAReplied(request);
         return;
       }
+      if (!isTrustedSource(request)) {
+        serveMessage(request, 403, FPSTR(s_accessdenied), FPSTR(s_csrf_blocked), 254);
+        setOTAReplied(request);
+        return;
+      }
       if (!correctPIN) {
         serveMessage(request, 401, FPSTR(s_accessdenied), FPSTR(s_unlock_cfg), 254);
         setOTAReplied(request);
@@ -591,6 +735,11 @@ void initServer()
       if (((otaSameSubnet && !inSameSubnet(client)) && !strlen(settingsPIN)) || (!otaSameSubnet && !inLocalSubnet(client))) {
         DEBUG_PRINTLN(F("Attempted bootloader update from different/non-local subnet!"));
         serveMessage(request, 401, FPSTR(s_accessdenied), F("Client is not on local subnet."), 254);
+        setBootloaderOTAReplied(request);
+        return;
+      }
+      if (!isTrustedSource(request)) {
+        serveMessage(request, 403, FPSTR(s_accessdenied), FPSTR(s_csrf_blocked), 254);
         setBootloaderOTAReplied(request);
         return;
       }
@@ -788,6 +937,10 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
       serveMessage(request, 401, FPSTR(s_accessdenied), FPSTR(s_redirecting), 123);
       return;
     }
+    if (!isTrustedSource(request)) {
+      serveMessage(request, 403, FPSTR(s_accessdenied), FPSTR(s_csrf_blocked), 254);
+      return;
+    }
     if (subPage != SUBPAGE_WIFI || !(wifiLock && otaLock)) handleSettingsSet(request, subPage);
 
     char s[32];
@@ -842,7 +995,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #ifndef WLED_DISABLE_OTA
     case SUBPAGE_UPDATE  :  content = PAGE_update;        len = PAGE_update_length;
       #ifdef ARDUINO_ARCH_ESP32
-      if (request->hasArg(F("revert")) && inLocalSubnet(request->client()->remoteIP()) && Update.canRollBack()) {
+      if (request->hasArg(F("revert")) && inLocalSubnet(request->client()->remoteIP()) && isTrustedSource(request, true) && Update.canRollBack()) {
         doReboot = Update.rollBack();
         if (doReboot) {
           serveMessage(request, 200, F("Reverted to previous version!"), FPSTR(s_rebooting), 133);
