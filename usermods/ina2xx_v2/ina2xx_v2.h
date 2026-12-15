@@ -2,6 +2,7 @@
 #pragma once
 
 #include "wled.h"
+#include <atomic>
 
 // Choose sensor type: 219 or 226
 #ifndef INA_SENSOR_TYPE
@@ -89,6 +90,11 @@
 // Wait this long after MQTT connects for the retained energy state before counting from zero.
 #ifndef INA2XX_RESTORE_TIMEOUT_MS
   #define INA2XX_RESTORE_TIMEOUT_MS 30000UL
+#endif
+// Longest wait for the restore lock. It is only held for a few instructions; on a timeout the
+// caller retries later instead of touching the shared state.
+#ifndef INA2XX_LOCK_TIMEOUT_MS
+  #define INA2XX_LOCK_TIMEOUT_MS 10
 #endif
 
 #ifndef INA2XX_MQTT_PUBLISH
@@ -191,7 +197,7 @@ private:
   unsigned long dailyResetTimestamp = 0;
   unsigned long monthlyResetTimestamp = 0;
 
-  // Restore state shared by the MQTT callbacks (AsyncTCP task) and loop(). Except for loop()
+  // Restore state shared by the MQTT message callback (AsyncTCP task) and loop(). Except for loop()
   // reading mqttStateRestored (only loop() writes it), every access holds the restore lock.
   bool mqttStateRestored = false;
   bool mqttRestorePending = false;
@@ -199,10 +205,14 @@ private:
   unsigned long mqttRestoreWaitStart = 0;
   bool mqttRestoreWaiting = false;
   bool mqttRestoreDeferredLogged = false;
+  // loop() only: the pending state was added to the counters, but the shared flags are not cleared yet.
+  bool mqttRestoreApplied = false;
   // Set by readFromConfig() (web task); loop() re-creates the sensor, so it never uses a freed _ina2xx.
   volatile bool reinitPending = false;
-  // Set when the usermod gets enabled at runtime; loop() then subscribes if MQTT is already connected.
-  volatile bool mqttSetupPending = false;
+  // Set by onMqttConnect() (AsyncTCP task), by readFromConfig() when the usermod or HA discovery
+  // gets toggled, or when the message callback could not hand over a retained state. loop() then
+  // (re)subscribes and owns the publish flags (mqttDataPublished, haDiscoverySent).
+  std::atomic<bool> mqttSetupPending{false};
 
   #ifdef ARDUINO_ARCH_ESP32
   // Restore lock (created in setup()). A mutex, not a critical section, so the LED output is
@@ -242,6 +252,8 @@ private:
   void scheduleInitRetry();
   bool isTimeValid() const;
   void applyMqttRestoreIfReady();
+  void finishMqttRestore();
+  void handleMqttConnect();
   bool updateINA2xxSettings();
   String sanitizeMqttClientID(const String &clientID);
   void rollEnergyWindows();

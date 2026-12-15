@@ -6,10 +6,11 @@ UsermodINA2xx ina2xx_v2;
 REGISTER_USERMOD(ina2xx_v2);
 
 #ifdef ARDUINO_ARCH_ESP32
-	#define INA2XX_RESTORE_LOCK()   xSemaphoreTake(restoreMutex, portMAX_DELAY)
+	// true if the lock was taken; only then may the caller access the shared state and unlock
+	#define INA2XX_RESTORE_LOCK()   (xSemaphoreTake(restoreMutex, pdMS_TO_TICKS(INA2XX_LOCK_TIMEOUT_MS)) == pdTRUE)
 	#define INA2XX_RESTORE_UNLOCK() xSemaphoreGive(restoreMutex)
 #else
-	#define INA2XX_RESTORE_LOCK()   do {} while (0)
+	#define INA2XX_RESTORE_LOCK()   (true)
 	#define INA2XX_RESTORE_UNLOCK() do {} while (0)
 #endif
 
@@ -72,11 +73,18 @@ void UsermodINA2xx::applyMqttRestoreIfReady() {
 	if (mqttStateRestored) {
 		return;
 	}
+	// Already added to the counters, only the shared flags are left (lock was busy last time)
+	if (mqttRestoreApplied) {
+		finishMqttRestore();
+		return;
+	}
 
 	// Decided under the lock: either the callback handed over a state first (applied below),
 	// or the timeout wins and the callback then drops a late message.
 	// While pending, the callback does not touch mqttRestoreData.
-	INA2XX_RESTORE_LOCK();
+	if (!INA2XX_RESTORE_LOCK()) {
+		return; // busy, retried on the next loop()
+	}
 	bool pending = mqttRestorePending;
 	bool timedOut = !pending && mqttRestoreWaiting &&
 		millis() - mqttRestoreWaitStart > INA2XX_RESTORE_TIMEOUT_MS;
@@ -217,12 +225,23 @@ void UsermodINA2xx::applyMqttRestoreIfReady() {
 		}
 	}
 
-	INA2XX_RESTORE_LOCK();
+	// Never apply twice: until the flags are cleared, mqttRestorePending stays set,
+	// so the callback hands over nothing new.
+	mqttRestoreApplied = true;
+	finishMqttRestore();
+}
+
+// Clears the shared restore flags after the restore was applied. Retried from loop() while the lock is busy.
+void UsermodINA2xx::finishMqttRestore() {
+	if (!INA2XX_RESTORE_LOCK()) {
+		return;
+	}
 	mqttStateRestored = true;
 	mqttRestorePending = false;
 	mqttRestoreWaiting = false;
 	mqttRestoreData = MqttRestoreData{};
 	INA2XX_RESTORE_UNLOCK();
+	mqttRestoreApplied = false;
 	mqttDataPublished = false; // publish (retained, with energy fields) on the next check, also with heartbeat 0
 	_logUsermodInaSensor("MQTT energy restore applied");
 }
@@ -735,12 +754,17 @@ bool UsermodINA2xx::onMqttMessage(char* topic, char* payload) {
 			}
 
 			if (data.hasTotalEnergy) {
-				INA2XX_RESTORE_LOCK();
-				if (!mqttStateRestored && !mqttRestorePending) {
-					mqttRestoreData = data;
-					mqttRestorePending = true; // applied from loop()
+				if (INA2XX_RESTORE_LOCK()) {
+					if (!mqttStateRestored && !mqttRestorePending) {
+						mqttRestoreData = data;
+						mqttRestorePending = true; // applied from loop()
+					}
+					INA2XX_RESTORE_UNLOCK();
+				} else {
+					// Not handed over: re-subscribe from loop(), the broker then sends the retained state again
+					mqttSetupPending = true;
+					_logUsermodInaSensor("Restore lock busy, requesting the retained state again");
 				}
-				INA2XX_RESTORE_UNLOCK();
 			} else {
 				_logUsermodInaSensor("Ignoring retained state with invalid total_energy_kWh");
 			}
@@ -753,26 +777,37 @@ bool UsermodINA2xx::onMqttMessage(char* topic, char* payload) {
 /**
 ** Subscribe to MQTT topic for controlling the usermod
 **/
+// Runs in the AsyncTCP task: only hand the (re)connect to loop(), which owns the publish state.
 void UsermodINA2xx::onMqttConnect(bool sessionPresent) {
 	if (!enabled) return;
+	mqttSetupPending = true;
+}
+
+/**
+** Handle an MQTT (re)connect in loop(): publish again and subscribe to the retained state
+**/
+void UsermodINA2xx::handleMqttConnect() {
+	if (!WLED_MQTT_CONNECTED) return; // onMqttConnect() runs again on the next connect
+	if (mqttDeviceTopic[0] != 0) {
+		// Arm the restore timeout before subscribing, so the retained state cannot arrive first
+		if (!INA2XX_RESTORE_LOCK()) {
+			mqttSetupPending = true; // busy, retried on the next loop()
+			return;
+		}
+		if (!mqttStateRestored) {
+			mqttRestoreWaitStart = millis();
+			mqttRestoreWaiting = true;
+		}
+		INA2XX_RESTORE_UNLOCK();
+		char subuf[64];
+		snprintf_P(subuf, sizeof(subuf), PSTR("%s/sensor/ina2xx"), mqttDeviceTopic);
+		mqtt->subscribe(subuf, 0);
+		_logUsermodInaSensor("Subscribed to MQTT topic: %s", subuf);
+	}
 	mqttDataPublished = false; // publish fresh data on the next check after (re)connect
 	// Queued QoS-0 messages are dropped on disconnect, so re-send the discovery
 	// configs (or their removal) after every (re)connect; both are retained.
 	haDiscoverySent = !haDiscovery;
-	if (WLED_MQTT_CONNECTED) {
-		char subuf[64];
-		if (mqttDeviceTopic[0] != 0) {
-			snprintf_P(subuf, sizeof(subuf), PSTR("%s/sensor/ina2xx"), mqttDeviceTopic);
-			mqtt->subscribe(subuf, 0);
-			_logUsermodInaSensor("Subscribed to MQTT topic: %s", subuf);
-			INA2XX_RESTORE_LOCK();
-			if (!mqttStateRestored) {
-				mqttRestoreWaitStart = millis();
-				mqttRestoreWaiting = true;
-			}
-			INA2XX_RESTORE_UNLOCK();
-		}
-	}
 }
 #endif
 
@@ -911,10 +946,12 @@ void UsermodINA2xx::loop() {
 		}
 	}
 #ifndef WLED_DISABLE_MQTT
-	// Enabled while MQTT was already connected: onMqttConnect() will not run again by itself
+	// MQTT (re)connected, or enabled while MQTT was already connected. Cleared before handling,
+	// so a connect that sets it again meanwhile is handled on the next loop().
+	// (No exchange(): the ESP8266 toolchain has no atomic read-modify-write.)
 	if (mqttSetupPending) {
 		mqttSetupPending = false;
-		if (enabled && WLED_MQTT_CONNECTED) onMqttConnect(false);
+		if (enabled) handleMqttConnect();
 	}
 #endif
 
@@ -1392,7 +1429,8 @@ bool UsermodINA2xx::readFromConfig(JsonObject& root) {
 
 	bool tempHaDiscovery = haDiscovery;
 	UPDATE_CONFIG(top, "ha_discovery", haDiscovery, "%u");
-	if (haDiscovery != tempHaDiscovery) haDiscoverySent = !haDiscovery;
+	// loop() then re-sends or removes the discovery configs (it owns haDiscoverySent)
+	if (haDiscovery != tempHaDiscovery) mqttSetupPending = true;
 #endif
 
 	uint16_t tempInterval = 0;
