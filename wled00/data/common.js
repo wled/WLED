@@ -79,7 +79,7 @@ function tooltip(cont=null) {
 	});
 };
 // sequential loading of external resources (JS or CSS) with retry, calls init() when done
-function loadResources(files, init, cssRetries = 10) {
+function loadResources(files, init, retries = 10) {
 	let i = 0, tries = 0;
 	const loadNext = () => {
 		if (i >= files.length) {
@@ -105,7 +105,7 @@ function loadResources(files, init, cssRetries = 10) {
 		el.onload = () => { tries = 0; loadNext(); };
 		el.onerror = () => {
 			el.remove();
-			if (isCSS && ++tries > cssRetries) { tries = 0; loadNext(); return; } // don't block page visibility/init forever if CSS stays unavailable
+			if (isCSS && ++tries > retries) { tries = 0; loadNext(); return; } // don't block page visibility/init forever if CSS stays unavailable
 			i--; // load this file again
 			setTimeout(loadNext, 100);
 		};
