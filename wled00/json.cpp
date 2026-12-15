@@ -350,8 +350,10 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
       uint16_t seenMask = 0;
       for (JsonObject mo : mArr) {
         if (idx >= cnt) break;
-        uint8_t t = mo["t"] | 255;
-        if (t >= MOD_COUNT || (seenMask & (1u << t))) continue;
+        int ti = mo["t"] | -1;
+        if (ti < 0 || ti >= MOD_COUNT) continue;
+        uint8_t t = (uint8_t)ti;
+        if (seenMask & (1u << t)) continue;
         seenMask |= (1u << t);
         SegMod &dst = seg.mods[idx++];
         dst.type  = t;
@@ -379,15 +381,22 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
           }
         }
       }
-      seg.modCnt = idx;
-      if (idx == 0) seg.clearMods();
-      if (oldMods) {
-        for (uint8_t j = 0; j < oldCnt; j++) p_free(oldMods[j].history);
-        p_free(oldMods);
+      if (cnt > 0 && idx == 0) { // malformed non-empty list: keep existing modifiers
+        seg.clearMods();
+        seg.mods = oldMods;
+        seg.modCnt = oldCnt;
+      } else {
+        seg.modCnt = idx;
+        if (idx == 0) seg.clearMods();
+        if (oldMods) {
+          for (uint8_t j = 0; j < oldCnt; j++) p_free(oldMods[j].history);
+          p_free(oldMods);
+        }
       }
     } else {
       seg.mods = oldMods;
       seg.modCnt = oldCnt;
+      errorFlag = ERR_NORAM;
     }
   } else if (presetId) {
     seg.clearMods(); // presets omit "m" when empty, so clear active modifiers on preset load

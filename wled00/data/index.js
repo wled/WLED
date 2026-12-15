@@ -993,6 +993,7 @@ function populateSegments(s)
 			`</div>`;
 	}
 
+	hideTooltip();
 	gId('segcont').innerHTML = cn;
 	if (focusedModSlider) {
 		let slider = gId(focusedModSlider);

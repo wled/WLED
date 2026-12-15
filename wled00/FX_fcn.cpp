@@ -238,6 +238,7 @@ void Segment::resetIfRequired() {
     DEBUG_PRINTF_P(PSTR("-- Segment %p reset, data cleared\n"), this);
   }
   if (pixels) for (size_t i = 0; i < length(); i++) pixels[i] = BLACK; // clear pixel buffer
+  freeModBufs();
   step = 0; call = 0; aux0 = 0; aux1 = 0;
   reset = false;
   #ifdef WLED_ENABLE_GIF
@@ -1611,10 +1612,13 @@ void WS2812FX::service() {
         _currentSegment = &seg;             // set current segment for effect functions (SEGMENT & SEGENV)
         // workaround for on/off transition to respect blending style
 #ifndef WLED_DISABLE_MODIFIERS
-        if (!seg.hasMod(MOD_COPY))          // no need to render anything if copy is active (done in show())
+        if (!seg.hasMod(MOD_COPY)) {        // no need to render anything if copy is active (done in show())
 #endif
           _mode[seg.mode]();                // run new/current mode (needed for bri workaround)
-        seg.call++;
+          seg.call++;
+#ifndef WLED_DISABLE_MODIFIERS
+        }
+#endif
         // if segment is in transition and no old segment exists we don't need to run the old mode
         // (blendSegments() takes care of On/Off transitions and clipping)
         Segment *segO = seg.getOldSegment();
@@ -1625,10 +1629,13 @@ void WS2812FX::service() {
           _currentSegment = segO;           // set current segment
           // workaround for on/off transition to respect blending style
 #ifndef WLED_DISABLE_MODIFIERS
-          if (!segO->hasMod(MOD_COPY))      // no need to render anything if copy is active (done in show())
+          if (!segO->hasMod(MOD_COPY)) {    // no need to render anything if copy is active (done in show())
 #endif
             _mode[segO->mode]();              // run old mode (needed for bri workaround; semaphore!!)
-          segO->call++;                     // increment old mode run counter
+            segO->call++;                     // increment old mode run counter
+#ifndef WLED_DISABLE_MODIFIERS
+          }
+#endif
           Segment::modeBlend(false);        // unset flag
         }
       }
@@ -2134,8 +2141,15 @@ void Segment::copyMods(const Segment &orig) {
   if (!nm) return;
   memcpy(nm, orig.mods, orig.modCnt * sizeof(SegMod));
   for (uint8_t i = 0; i < orig.modCnt; i++) {
-    nm[i].history = nullptr;
-    nm[i].historyLen = 0;
+    if (orig.mods[i].history && orig.mods[i].historyLen > 0) {
+      const size_t bytes = orig.mods[i].historyLen * sizeof(uint32_t);
+      nm[i].history = static_cast<uint32_t*>(allocate_buffer(bytes, BFRALLOC_PREFER_PSRAM | BFRALLOC_NOBYTEACCESS));
+      if (nm[i].history) memcpy(nm[i].history, orig.mods[i].history, bytes);
+      else nm[i].historyLen = 0;
+    } else {
+      nm[i].history = nullptr;
+      nm[i].historyLen = 0;
+    }
   }
   mods = nm;
   modCnt = orig.modCnt;
@@ -2666,7 +2680,7 @@ void WS2812FX::show() {
     // clear frame buffer
     memset(_pixels, 0, sizeof(uint32_t) * totalLen);
 #ifndef WLED_DISABLE_MODIFIERS
-    bool usedScratch = false;
+    uint32_t maxScratch = 0;
     bool needsTransformScratch = false;
 #endif
     // blend all segments in z-order and apply segment modifiers inline
@@ -2695,14 +2709,28 @@ void WS2812FX::show() {
           else hasLocalMods = true;
         }
       }
+      Segment *segO = seg.getOldSegment();
+      const bool hasOldLocalMods = segO && segO->isActive() && segO->pixels && segHasLocalMods(*segO);
       uint32_t *origPx = seg.pixels;
-      const uint32_t segLen = seg.rawLength();
-      // Local modifiers run on a scratch copy so stateful effects keep their unmodified seg.pixels buffer
-      if (hasLocalMods && origPx && segLen > 0 && allocateModBuf(_modScratch, _modScratchLen, segLen)) {
-        usedScratch = true;
-        memcpy(_modScratch, origPx, segLen * sizeof(uint32_t));
-        applyModifiers(seg, false, diff, _modScratch, segLen, needsTransformScratch);
-        seg.pixels = _modScratch;
+      uint32_t *origOldPx = hasOldLocalMods ? segO->pixels : nullptr;
+      const uint32_t segLen = (hasLocalMods && origPx) ? seg.rawLength() : 0;
+      const uint32_t segOLen = hasOldLocalMods ? segO->rawLength() : 0;
+      const uint32_t totalScratch = segLen + segOLen;
+      // Local modifiers run on a scratch copy so stateful effects keep their unmodified pixels buffer;
+      // during a transition, segO gets the trailing slice of _modScratch so blendSegment() sees both modified buffers
+      if (totalScratch > 0 && allocateModBuf(_modScratch, _modScratchLen, totalScratch)) {
+        if (totalScratch > maxScratch) maxScratch = totalScratch;
+        if (segLen > 0) {
+          memcpy(_modScratch, origPx, segLen * sizeof(uint32_t));
+          applyModifiers(seg, false, diff, _modScratch, segLen, needsTransformScratch);
+          seg.pixels = _modScratch;
+        }
+        if (segOLen > 0) {
+          uint32_t *oldScratch = _modScratch + segLen;
+          memcpy(oldScratch, origOldPx, segOLen * sizeof(uint32_t));
+          applyModifiers(*segO, false, diff, oldScratch, segOLen, needsTransformScratch);
+          segO->pixels = oldScratch;
+        }
       }
 #endif
       blendSegment(seg);              // blend segment's buffer into frame buffer
@@ -2720,11 +2748,13 @@ void WS2812FX::show() {
         }
       }
       seg.pixels = origPx;
+      if (origOldPx) segO->pixels = origOldPx;
       if (hasStackMods) applyModifiers(seg, true, diff, _pixels, totalLen, needsTransformScratch);
 #endif
     }
 #ifndef WLED_DISABLE_MODIFIERS
-    if (!usedScratch) freeModBuf(_modScratch, _modScratchLen);
+    if (maxScratch == 0) freeModBuf(_modScratch, _modScratchLen);
+    else if (maxScratch < _modScratchLen) allocateModBuf(_modScratch, _modScratchLen, maxScratch, true);
     if (!needsTransformScratch) freeModBuf(_modTransformScratch, _modTransformScratchLen);
 #endif
     #endif
