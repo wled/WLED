@@ -229,26 +229,23 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       memset(fpass,'*',l);
       char bssid[13];
       fillMAC2Str(bssid, multiWiFi[n].bssid);
-#ifdef WLED_ENABLE_WPA_ENTERPRISE
-      settingsScript.printf_P(PSTR("addWiFi(\"%s\",\"%s\",\"%s\",0x%X,0x%X,0x%X,\"%u\",\"%s\",\"%s\");"),
-        multiWiFi[n].clientSSID,
-        fpass,
-        bssid,
-        (uint32_t) multiWiFi[n].staticIP, // explicit cast required as this is a struct
-        (uint32_t) multiWiFi[n].staticGW,
-        (uint32_t) multiWiFi[n].staticSN,
-        multiWiFi[n].encryptionType,
-        multiWiFi[n].enterpriseAnonIdentity,
-        multiWiFi[n].enterpriseIdentity);
-#else
-      settingsScript.printf_P(PSTR("addWiFi(\"%s\",\"%s\",\"%s\",0x%X,0x%X,0x%X);"),
-        multiWiFi[n].clientSSID,
+
+      settingsScript.print(F("addWiFi(\""));
+      printEscapedString(settingsScript, multiWiFi[n].clientSSID);
+      settingsScript.printf_P(PSTR("\",\"%s\",\"%s\",0x%X,0x%X,0x%X"),
         fpass,
         bssid,
         (uint32_t) multiWiFi[n].staticIP, // explicit cast required as this is a struct
         (uint32_t) multiWiFi[n].staticGW,
         (uint32_t) multiWiFi[n].staticSN);
+#ifdef WLED_ENABLE_WPA_ENTERPRISE
+      settingsScript.printf_P(PSTR(",\"%u\",\""), multiWiFi[n].encryptionType);
+      printEscapedString(settingsScript, multiWiFi[n].enterpriseAnonIdentity);
+      settingsScript.print(F("\",\""));
+      printEscapedString(settingsScript, multiWiFi[n].enterpriseIdentity);
+      settingsScript.print('"');
 #endif
+      settingsScript.print(F(");"));
     }
 
     printSetFormValue(settingsScript,PSTR("D0"),dnsAddress[0]);
@@ -285,7 +282,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     printSetFormCheckbox(settingsScript,PSTR("RE"),enableESPNow);
     settingsScript.printf_P(PSTR("rstR();")); // reset remote list
     for (size_t i = 0; i < linked_remotes.size(); i++) {
-      settingsScript.printf_P(PSTR("aR(\"RM%u\",\"%s\");"), i, linked_remotes[i].data()); // add remote to list
+      settingsScript.printf_P(PSTR("aR(\"RM%u\",\""), i); // add remote to list
+      printEscapedString(settingsScript, linked_remotes[i].data());
+      settingsScript.print(F("\");"));
     }
     settingsScript.print(F("tE();")); // fill fields
     #else
@@ -721,7 +720,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     char tmp_buf[128];
     fillWLEDVersion(tmp_buf,sizeof(tmp_buf));
     printSetClassElementHTML(settingsScript,PSTR("sip"),0,tmp_buf);
-    settingsScript.printf_P(PSTR("sd=\"%s\";"), serverDescription);
+    settingsScript.print(F("sd=\""));
+    printEscapedString(settingsScript, serverDescription);
+    settingsScript.print(F("\";"));
     //hide settings if not compiled
     #ifdef WLED_DISABLE_OTA
     settingsScript.print(F("toggle('OTA');"));  // hide update section
