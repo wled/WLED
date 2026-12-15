@@ -145,13 +145,15 @@ bool BitBangBus::begin() {
   uint32_t t0hNs = (_timing.t0h_ns > maxHighNs) ? maxHighNs : _timing.t0h_ns;
   uint32_t t1hNs = (_timing.t1h_ns > maxHighNs) ? maxHighNs : _timing.t1h_ns;
   uint32_t t0lNs = (_timing.t0l_ns > maxLowNs) ? maxLowNs : _timing.t0l_ns;
+  uint32_t t1lNs = (_timing.t1l_ns > maxLowNs) ? maxLowNs : _timing.t1l_ns;
+  uint32_t periodNs = (t0hNs + t0lNs >= t1hNs + t1lNs) ? (t0hNs + t0lNs) : (t1hNs + t1lNs);
   uint32_t resetUs = (_timing.reset_us > maxResetUs) ? maxResetUs : _timing.reset_us;
 
   uint32_t t0h    = (t0hNs * cpuMHz) / 1000u;
   uint32_t t1h    = (t1hNs * cpuMHz) / 1000u;
   t0h             = (t0h > lo) ? t0h - lo : 0u;
   t1h             = (t1h > lo) ? t1h - lo : 0u;
-  uint32_t period = ((t0hNs + t0lNs) * cpuMHz) / 1000u;
+  uint32_t period = (periodNs * cpuMHz) / 1000u;
   period          = (period > lo) ? period - lo : 0u;
  // max time allowed before we assume a latch, use a quarter of the reset period.
  // Note: there are strips that latch after just ~10us maybe even less, users can customize this period and set it to 10us if there are issues.
@@ -332,19 +334,21 @@ bool BitBangBus::show() {
     uint32_t t0hNs = (_timing.t0h_ns > maxHighNs) ? maxHighNs : _timing.t0h_ns;
     uint32_t t1hNs = (_timing.t1h_ns > maxHighNs) ? maxHighNs : _timing.t1h_ns;
     uint32_t t0lNs = (_timing.t0l_ns > maxLowNs) ? maxLowNs : _timing.t0l_ns;
+    uint32_t t1lNs = (_timing.t1l_ns > maxLowNs) ? maxLowNs : _timing.t1l_ns;
+    uint32_t periodNs = (t0hNs + t0lNs >= t1hNs + t1lNs) ? (t0hNs + t0lNs) : (t1hNs + t1lNs);
     uint32_t resetUs = (_timing.reset_us > maxResetUs) ? maxResetUs : _timing.reset_us;
 
     uint32_t t0h    = (t0hNs * cpuMHz) / 1000u;
     uint32_t t1h    = (t1hNs * cpuMHz) / 1000u;
     t0h             = (t0h > lo) ? t0h - lo : 0u;
     t1h             = (t1h > lo) ? t1h - lo : 0u;
-    uint32_t period = ((t0hNs + t0lNs) * cpuMHz) / 1000u;
+    uint32_t period = (periodNs * cpuMHz) / 1000u;
     period          = (period > lo) ? period - lo : 0u;
     uint32_t latch_us = resetUs >> 2;
     if (latch_us < 10) latch_us = 10;
     const uint32_t latchCycles = latch_us * cpuMHz;
     // Guard against WDT timeout when reset_us == 0 disables interrupts for the entire frame
-    bool allowInterrupts = (_timing.reset_us > 0) || (((uint64_t)_encodeBufferSize * 8u * (t0hNs + t0lNs) / 1000000u) > MAX_NO_INT_MS);
+    bool allowInterrupts = (_timing.reset_us > 0) || (((uint64_t)_encodeBufferSize * 8u * periodNs / 1000000u) > MAX_NO_INT_MS);
     for (uint8_t retry = 0; retry < 3; ++retry) {
       ESP.wdtFeed();
       if (outputGpio16(_encodeBuffer, _encodeBufferSize, t0h, t1h, period, latchCycles, allowInterrupts, _inverted)) return true;
@@ -367,7 +371,8 @@ bool BitBangBus::show() {
     for (uint8_t ch = 0; ch < _bitBangState->channelCount; ++ch) {
       if (_bitBangState->encodeBufferSize[ch] > maxBytes) maxBytes = _bitBangState->encodeBufferSize[ch];
     }
-    uint64_t frameCycles = (uint64_t)maxBytes * 8u * (_bitBangState->period + LATENCY_CYCLES);
+    uint32_t bitCycles = ((_bitBangState->period > _bitBangState->t1h) ? _bitBangState->period : _bitBangState->t1h) + LATENCY_CYCLES;
+    uint64_t frameCycles = (uint64_t)maxBytes * 8u * bitCycles;
     if (frameCycles > (uint64_t)MAX_NO_INT_MS * getCpuMHz() * 1000ULL) _bitBangState->allowInterrupts = true;
   }
   for (uint8_t retry = 0; retry < 3; ++retry) {
