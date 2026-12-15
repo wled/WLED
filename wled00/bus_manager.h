@@ -112,7 +112,7 @@ class Bus {
       _autoWhiteMode = Bus::hasWhite(type) ? aw : RGBW_MODE_MANUAL_ONLY;
     };
 
-    virtual ~Bus() { delete _cal; } //throw the bus under the bus
+    virtual ~Bus() { if (_cal != _gCal) delete _cal; } //throw the bus under the bus
 
     virtual void     begin()                                    {};
     virtual void     show()                                     = 0;
@@ -198,6 +198,7 @@ class Bus {
     void                         updateColorCal();
     static void                  setGlobalColorCal(bool en, const ColorCalConfig& cfg, bool updateBusses = true);
     static inline bool           isGlobalColorCalEnabled()    { return _gColorCalEn; }
+    static inline void           freeGlobalColorCal()         { delete _gCal; _gCal = nullptr; }
     static inline const ColorCalConfig& getGlobalColorCalConfig() { return _gColorCalCfg; }
     static inline void           setColorCalBypass(bool bypass) { _colorCalBypass = bypass; }
 
@@ -216,9 +217,11 @@ class Bus {
       bool _hasWhite;//     : 1;
       bool _hasCCT;//       : 1;
     //} __attribute__ ((packed));
-    bool           _colorCalEn = false;
-    ColorCalConfig _colorCalCfg;
     ColorCalState* _cal = nullptr;
+    ColorCalConfig _colorCalCfg;
+    uint8_t _busSpeedFactor = 100; // percent, default 100 = default timings
+    bool    _colorCalEn = false;
+    static ColorCalState* _gCal;
     static uint8_t _gAWM;
     static bool    _gColorCalEn;
     static bool    _colorCalBypass;
@@ -234,8 +237,6 @@ class Bus {
     //   63 - semi additive/nonlinear (CCT 127 => 66% warm, 66% cold)
     //  127 - additive CCT blending (CCT 127 => 100% warm, 100% cold)
     static int8_t _cctBlend;
-
-    uint8_t _busSpeedFactor = 100; // percent, default 100 = default timings
 
     uint32_t autoWhiteCalc(uint32_t c, CctPixel &cctResult, int16_t cctValue) const;
 };

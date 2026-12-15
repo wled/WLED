@@ -767,9 +767,22 @@ uint32_t WLEDGamma::inverseGamma32(uint32_t color)
 #define LED_VCAP_W       LED_FRAC_Q16_(LED_COOL_MCD)
 #define LED_VCAP_CCT     LED_FRAC_Q16_((LED_COOL_MCD) < (LED_WARM_MCD) ? (LED_COOL_MCD) : (LED_WARM_MCD))
 
-// 16-bit linear decode LUT (512 bytes), allocated only when a calibrated PWM or 16-bit bus is active.
-// When null, 8-bit digital buses decode directly from WLED's 8-bit gamma table.
+// 16-bit linear decode LUT (512 bytes), allocated once when a calibrated >8-bit bus is active (PWM, 16bit)
 static uint16_t *calDecodeLut16 = nullptr;
+
+// Shared runtime CCT/tint cache (single render thread; keyed by active ColorCalState*).
+struct ColorCalCctCache {
+  const ColorCalState *mixOwner  = nullptr;
+  const ColorCalState *tintOwner = nullptr;
+  uint16_t mixDrive[3];
+  uint16_t mixMaxScale = 0;
+  uint16_t mixWarmWeight = 0, mixCoolWeight = 0;
+  uint16_t tintGain[3] = { 256, 256, 256 }; // linear sRGB white-point tint (Q8, max = 256)
+  int16_t  lastTintCct = -2;
+  uint8_t  lastCct = 255;
+  bool     mixValid = false;
+};
+static ColorCalCctCache calCct;
 
 const ColorCalField colorCalFields[11] = {
   { "kc", (uint8_t)offsetof(ColorCalConfig, kCool),     LED_K_COOL,    LED_K_MIN, LED_K_MAX },
@@ -795,10 +808,6 @@ static void updateColorCalGamma(const GammaCurve &curve) {
   for (int i = 0; i < 256; i++) {
     calDecodeLut16[i] = (uint16_t)(curve.decode((float)i * (1.0f / 255.0f)) * 65535.0f + 0.5f);
   }
-}
-
-void colorCalFreeTable() {
-  if (calDecodeLut16) { free(calDecodeLut16); calDecodeLut16 = nullptr; }
 }
 
 [[gnu::noinline]] static bool invertMatrix3x3(const float m[3][3], float out[3][3]) {
@@ -914,41 +923,33 @@ bool colorCalInit(ColorCalState &state, const ColorCalConfig &config, bool use16
     kelvinToXY(whiteK[w], x, y);
     xyYToXYZ(x, y, whiteMcd[w], xyz);
     mulMatrix3x3Vec3(xyzToLed, xyz, coeff);
-    for (int i = 0; i < 3; i++) {
-      whiteDst[w][i] = toQ14(coeff[i]);
-      if (w == 0) {
-        float r = coeff[i] > 1e-4f ? 4096.f / coeff[i] + .5f : 65535.f;
-        state.coolWhiteRecip[i] = r > 65535.f ? 65535 : (uint16_t)r;
-      }
-    }
+    for (int i = 0; i < 3; i++) whiteDst[w][i] = toQ14(coeff[i]);
   }
   const uint32_t viv = config.vividness > 100 ? 100 : config.vividness;
   state.vividnessQ12 = (uint16_t)((viv * 4096u + 50u) / 100u);
   state.config       = &config;
-  state.kelvinScale    = (config.kCool > config.kWarm) ? (255u << 16) / (config.kCool - config.kWarm) : 0;
-  state.lastTintCct    = -2;
-  state.gainsValid     = false;
-  state.mixValid       = false;
+  state.kelvinScale  = (config.kCool > config.kWarm) ? (255u << 16) / (config.kCool - config.kWarm) : 0;
+  state.gainsValid   = false;
+  if (calCct.mixOwner == &state)  { calCct.mixOwner = nullptr;  calCct.mixValid = false; }
+  if (calCct.tintOwner == &state) { calCct.tintOwner = nullptr; calCct.lastTintCct = -2; }
   return true;
 }
 
-static void prepareWhiteMix(ColorCalState &state, uint8_t cctRel) {
+static void prepareWhiteMix(const ColorCalState &state, uint8_t cctRel) {
   uint32_t coolW = cctRel + (cctRel >> 7);
   uint32_t warmW = 256u - coolW;
   for (int i = 0; i < 3; i++) {
-    state.mixDrive[i] = (uint16_t)((warmW * state.warmWhiteDrive[i] + coolW * state.coolWhiteDrive[i]) >> 8);
-    uint32_t recip = state.mixDrive[i] ? (1u << 26) / state.mixDrive[i] : 65535u;
-    state.mixRecip[i] = recip > 65535u ? 65535u : recip;
+    calCct.mixDrive[i] = (uint16_t)((warmW * state.warmWhiteDrive[i] + coolW * state.coolWhiteDrive[i]) >> 8);
   }
   uint32_t maxW = coolW > warmW ? coolW : warmW;
   uint32_t maxScale = (1u << 23) / maxW;
-  state.mixMaxScale   = maxScale > 65535u ? 65535u : maxScale;
-  state.mixWarmWeight = warmW;
-  state.mixCoolWeight = coolW;
+  calCct.mixMaxScale   = maxScale > 65535u ? 65535u : maxScale;
+  calCct.mixWarmWeight = warmW;
+  calCct.mixCoolWeight = coolW;
 }
 
 // Select the warm/cool white mix. cctValue: 0-255 = relative CCT, >=1900 = Kelvin, otherwise derive from RGB.
-static void updateWhiteMix(ColorCalState &state, int16_t cctValue, uint32_t color) {
+static void updateWhiteMix(const ColorCalState &state, int16_t cctValue, uint32_t color) {
   uint8_t cctRel;
   if (cctValue >= 0 && cctValue <= 255) cctRel = (uint8_t)cctValue;
   else if (!state.kelvinScale) cctRel = 128;
@@ -960,49 +961,62 @@ static void updateWhiteMix(ColorCalState &state, int16_t cctValue, uint32_t colo
     // color-derived CCT changes per pixel: quantize so the mix is not recomputed every pixel
     if (cctValue < 1900) { unsigned q = (cctRel + 2u) & 0xFCu; cctRel = q > 255u ? 255 : q; }
   }
-  if (!state.mixValid || state.lastCct != cctRel) {
+  if (!calCct.mixValid || calCct.mixOwner != &state || calCct.lastCct != cctRel) {
     prepareWhiteMix(state, cctRel);
-    state.lastCct  = cctRel;
-    state.mixValid = true;
+    calCct.mixOwner = &state;
+    calCct.lastCct  = cctRel;
+    calCct.mixValid = true;
   }
 }
 
-// Tint RGB toward the active CCT so RGBCCT calibration reproduces the requested color temperature.
-static inline uint32_t applyCctTint(ColorCalState &state, int16_t cctValue, uint32_t color) {
-  if (cctValue >= 1900) return colorBalanceFromKelvin((uint16_t)cctValue, color);
-  if (cctValue >= 0 && cctValue <= 255) {
-    if (state.lastTintCct != cctValue) {
-      const uint16_t kW = state.config->kWarm, kC = state.config->kCool;
-      state.lastTintKelvin = (kC > kW) ? (uint16_t)(kW + (((uint32_t)cctValue * (kC - kW) * 257u + 32768u) >> 16)) : kW;
-      state.lastTintCct = cctValue;
-    }
-    return colorBalanceFromKelvin(state.lastTintKelvin, color);
-  }
-  return color;
+// Cache linear sRGB white-point tint (Q8) from Kelvin / CCT so WB and RGBCCT tinting act in linear light.
+static void updateCctTint(const ColorCalState &state, int16_t cctValue, ColorCalMode mode) {
+  const int16_t key = (cctValue >= 1900) ? cctValue : (mode == ColorCalMode::RGBCCT && cctValue >= 0 && cctValue <= 255) ? cctValue : -1;
+  if (calCct.tintOwner == &state && calCct.lastTintCct == key) return;
+  calCct.tintOwner   = &state;
+  calCct.lastTintCct = key;
+  if (key < 0) { calCct.tintGain[0] = calCct.tintGain[1] = calCct.tintGain[2] = 256; return; }
+  const uint16_t kW = state.config->kWarm, kC = state.config->kCool;
+  const float k = (key >= 1900) ? (float)key : (kC > kW ? kW + (float)key * (kC - kW) * (1.0f / 255.0f) : (float)kW);
+  static const float xyzToSrgb[3][3] = {
+    {  3.2404542f, -1.5371385f, -0.4985314f },
+    { -0.9692660f,  1.8760108f,  0.0415560f },
+    {  0.0556434f, -0.2040259f,  1.0572252f }
+  };
+  float x, y, xyz[3], rgb[3];
+  kelvinToXY(k, x, y);
+  xyYToXYZ(x, y, 1.0f, xyz);
+  mulMatrix3x3Vec3(xyzToSrgb, xyz, rgb);
+  float maxC = 0.0f;
+  for (int i = 0; i < 3; i++) { if (rgb[i] < 0.0f) rgb[i] = 0.0f; if (rgb[i] > maxC) maxC = rgb[i]; }
+  const float s = maxC > 1e-4f ? 256.0f / maxC : 0.0f;
+  for (int i = 0; i < 3; i++) calCct.tintGain[i] = s ? (uint16_t)(rgb[i] * s + 0.5f) : 256;
 }
 
-// gain = linear brightness * trim in [0..65536], so (v16 * gain) fits in uint32_t and hits full 255 / 65535
+// gain = linear brightness * trim in [0..32768] (Q15), fits in uint16_t and hits full 255 / 65535
 static void prepareChannelGains(ColorCalState &state, uint8_t bri) {
   const ColorCalConfig &cfg = *state.config;
-  const uint32_t b = (uint32_t)bri * 257u;
+  const uint32_t b = ((uint32_t)bri * 32768u + 127u) / 255u;
   const uint8_t trim[5] = { cfg.trimR, cfg.trimG, cfg.trimB, cfg.trimCool, cfg.trimWarm };
   for (int i = 0; i < 5; i++) {
     uint32_t pct = trim[i] > 100 ? 100 : trim[i];
-    uint32_t g = (b * pct + 50u) / 100u;
-    state.channelGain[i] = g + (g >> 15);
+    state.channelGain[i] = (uint16_t)((b * pct + 50u) / 100u);
   }
   state.lastBri    = bri;
   state.gainsValid = true;
 }
 
 // RGB -> drive space (negative values clamped to 0). Returns the brightest linear input channel.
-static inline uint32_t rgbToDrive(const ColorCalState &state, uint8_t r, uint8_t g, uint8_t b, int32_t drive[3]) {
+static inline uint32_t rgbToDrive(const ColorCalState &state, uint8_t r, uint8_t g, uint8_t b, int32_t drive[3], bool use16bit) {
   int32_t l0, l1, l2;
-  if (calDecodeLut16) {
+  if (use16bit && calDecodeLut16) {
     l0 = calDecodeLut16[r]; l1 = calDecodeLut16[g]; l2 = calDecodeLut16[b];
   } else {
     l0 = (int32_t)gamma8(r) * 257; l1 = (int32_t)gamma8(g) * 257; l2 = (int32_t)gamma8(b) * 257;
   }
+  l0 = (l0 * calCct.tintGain[0]) >> 8;
+  l1 = (l1 * calCct.tintGain[1]) >> 8;
+  l2 = (l2 * calCct.tintGain[2]) >> 8;
   for (int i = 0; i < 3; i++) {
     int32_t v = (state.matrix[3*i] * l0 + state.matrix[3*i+1] * l1 + state.matrix[3*i+2] * l2) >> 14;
     drive[i] = v & ~(v >> 31);
@@ -1012,9 +1026,14 @@ static inline uint32_t rgbToDrive(const ColorCalState &state, uint8_t r, uint8_t
 }
 
 // take the largest white amount the drive values can supply and subtract it from them
-static inline uint32_t extractWhiteChannel(const int32_t drive[3], const uint16_t whiteDrive[3], const uint16_t whiteRecip[3], uint32_t maxScale, int32_t rem[3]) {
+static inline uint32_t extractWhiteChannel(const int32_t drive[3], const uint16_t whiteDrive[3], uint32_t maxScale, int32_t rem[3]) {
   uint32_t amount = maxScale;
-  for (int i = 0; i < 3; i++) { uint32_t w = ((uint32_t)drive[i] * whiteRecip[i]) >> 13; if (w < amount) amount = w; }
+  for (int i = 0; i < 3; i++) {
+    if (whiteDrive[i]) {
+      uint32_t w = ((uint32_t)drive[i] << 13) / whiteDrive[i];
+      if (w < amount) amount = w;
+    }
+  }
   for (int i = 0; i < 3; i++) {
     int32_t v = drive[i] - (int32_t)(((uint32_t)amount * whiteDrive[i]) >> 13);
     rem[i] = v & ~(v >> 31);
@@ -1053,13 +1072,13 @@ static inline uint32_t rgbLuminance(const int32_t drive[3]) {
          (((uint32_t)LED_Y_B * (uint32_t)drive[2]) >> 16);
 }
 
-static inline uint8_t  scaleChannel8(uint32_t v16, uint32_t gain)  { return (uint8_t)((v16 * gain) >> 24); }
-static inline uint16_t scaleChannel16(uint32_t v16, uint32_t gain) { return (uint16_t)((v16 * gain) >> 16); }
+static inline uint8_t  scaleChannel8(uint32_t v16, uint16_t gain)  { return (uint8_t)((v16 * gain) >> 23); }
+static inline uint16_t scaleChannel16(uint32_t v16, uint16_t gain) { return (uint16_t)((v16 * gain) >> 15); }
 
-static void computeCalibratedChannels(const ColorCalState &state, ColorCalMode mode, uint8_t r, uint8_t g, uint8_t b, uint16_t out[5]) {
+static void computeCalibratedChannels(const ColorCalState &state, ColorCalMode mode, uint8_t r, uint8_t g, uint8_t b, uint16_t out[5], bool use16bit) {
   if (!(r | g | b)) { out[0] = out[1] = out[2] = out[3] = out[4] = 0; return; }
   int32_t drive[3], rem[3];
-  const uint32_t maxIn = rgbToDrive(state, r, g, b, drive);
+  const uint32_t maxIn = rgbToDrive(state, r, g, b, drive, use16bit);
   uint32_t ch[5];
   unsigned n = 3;
   uint32_t luma = 0, cap = 0, peak;
@@ -1069,7 +1088,7 @@ static void computeCalibratedChannels(const ColorCalState &state, ColorCalMode m
   } else {
     luma = rgbLuminance(drive);
     if (mode == ColorCalMode::RGBW) {
-      const uint32_t a = extractWhiteChannel(drive, state.coolWhiteDrive, state.coolWhiteRecip, 32768u, rem);
+      const uint32_t a = extractWhiteChannel(drive, state.coolWhiteDrive, 32768u, rem);
       uint32_t w = a << 1; if (w > 65535u) w = 65535u;
       ch[0] = (uint32_t)rem[0]; ch[1] = (uint32_t)rem[1]; ch[2] = (uint32_t)rem[2]; ch[3] = w;
       peak = max3u(ch[0], ch[1], ch[2]);
@@ -1077,8 +1096,8 @@ static void computeCalibratedChannels(const ColorCalState &state, ColorCalMode m
       cap = LED_VCAP_W;
       n = 4;
     } else {
-      const uint32_t a = extractWhiteChannel(drive, state.mixDrive, state.mixRecip, state.mixMaxScale, rem);
-      uint32_t ww = (a * state.mixWarmWeight) >> 7, cw = (a * state.mixCoolWeight) >> 7;
+      const uint32_t a = extractWhiteChannel(drive, calCct.mixDrive, calCct.mixMaxScale, rem);
+      uint32_t ww = (a * calCct.mixWarmWeight) >> 7, cw = (a * calCct.mixCoolWeight) >> 7;
       if (ww > 65535u) ww = 65535u;
       if (cw > 65535u) cw = 65535u;
       ch[0] = (uint32_t)rem[0]; ch[1] = (uint32_t)rem[1]; ch[2] = (uint32_t)rem[2]; ch[3] = cw; ch[4] = ww;
@@ -1099,12 +1118,11 @@ static void computeCalibratedChannels(const ColorCalState &state, ColorCalMode m
 
 WLED_O2_ATTR uint32_t colorCalApply8(ColorCalState &state, uint32_t color, uint8_t bri, int16_t cctValue, ColorCalMode mode, uint8_t &outCW, uint8_t &outWW) {
   if (!state.gainsValid || state.lastBri != bri) prepareChannelGains(state, bri);
-  const uint32_t *gain = state.channelGain;
-  const uint32_t cRgb = (mode == ColorCalMode::RGBCCT) ? applyCctTint(state, cctValue, color)
-                                                       : ((cctValue >= 1900) ? colorBalanceFromKelvin(cctValue, color) : color);
-  if (mode == ColorCalMode::RGBCCT) updateWhiteMix(state, cctValue, cRgb);
+  const uint16_t *gain = state.channelGain;
+  updateCctTint(state, cctValue, mode);
+  if (mode == ColorCalMode::RGBCCT) updateWhiteMix(state, cctValue, color);
   uint16_t v[5];
-  computeCalibratedChannels(state, mode, R(cRgb), G(cRgb), B(cRgb), v);
+  computeCalibratedChannels(state, mode, R(color), G(color), B(color), v, false);
   uint8_t w = 0;
   if (mode == ColorCalMode::RGBCCT) {
     outCW = scaleChannel8(v[3], gain[3]);
@@ -1119,13 +1137,11 @@ WLED_O2_ATTR uint32_t colorCalApply8(ColorCalState &state, uint32_t color, uint8
 void colorCalApplyPwm(ColorCalState &state, uint32_t color, int16_t cctValue, float pwmBri, ColorCalMode mode, unsigned *duty) {
   if (!state.gainsValid) prepareChannelGains(state, 255);
   const float scale = pwmBri * (1.0f / 65535.0f); // 16-bit linear channel -> PWM duty
-  const uint32_t *gain = state.channelGain;
-  if (mode == ColorCalMode::RGBCCT) {
-    color = applyCctTint(state, cctValue, color);
-    updateWhiteMix(state, cctValue, color);
-  }
+  const uint16_t *gain = state.channelGain;
+  updateCctTint(state, cctValue, mode);
+  if (mode == ColorCalMode::RGBCCT) updateWhiteMix(state, cctValue, color);
   uint16_t v[5];
-  computeCalibratedChannels(state, mode, R(color), G(color), B(color), v);
+  computeCalibratedChannels(state, mode, R(color), G(color), B(color), v, true);
   const unsigned directCount = (mode == ColorCalMode::RGBW) ? 4 : 3;
   for (unsigned i = 0; i < directCount; i++) duty[i] = (unsigned)(scaleChannel16(v[i], gain[i]) * scale + 0.5f);
   if (mode == ColorCalMode::RGBCCT) { // v[3] is cool, v[4] is warm; PWM duty order is warm, cool

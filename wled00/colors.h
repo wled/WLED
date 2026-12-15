@@ -290,30 +290,21 @@ bool colorCalIsDefault(const ColorCalConfig &c);
 
 enum class ColorCalMode : uint8_t { RGB = 0, RGBW = 1, RGBCCT = 2 };
 
-// Runtime calibration state, allocated only for buses with calibration active.
+// Runtime calibration state, allocated once globally or per bus with per-bus calibration active.
 struct ColorCalState {
-  int16_t  matrix[9];                       // RGB -> drive matrix, Q14
-  uint16_t coolWhiteDrive[3], coolWhiteRecip[3]; // cool white drive contribution (Q14) and reciprocal
-  uint16_t warmWhiteDrive[3];               // warm white drive contribution (Q14)
-  uint16_t vividnessQ12 = 0;                // vividness blend factor in [0..4096]
-  uint16_t mixDrive[3], mixRecip[3];        // cached warm/cool white mix drive and reciprocal
-  uint16_t mixMaxScale = 0;
-  uint16_t mixWarmWeight = 0, mixCoolWeight = 0;
-  uint32_t channelGain[5];                  // per-channel gain (R, G, B, CW, WW) in [0..65536]
-  const ColorCalConfig* config = nullptr;   // active config (bus or global)
-  uint32_t kelvinScale = 0;                 // Q16: 255 / (kCool - kWarm), 0 if range invalid
-  uint16_t lastTintKelvin = 0;
-  int16_t  lastTintCct = -2;
+  const ColorCalConfig* config = nullptr;        // active config (bus or global)
+  uint32_t kelvinScale = 0;                      // Q16: 255 / (kCool - kWarm), 0 if range invalid
+  int16_t  matrix[9];                            // RGB -> drive matrix, Q14
+  uint16_t coolWhiteDrive[3];                    // cool white drive contribution (Q14)
+  uint16_t warmWhiteDrive[3];                    // warm white drive contribution (Q14)
+  uint16_t vividnessQ12 = 0;                     // vividness blend factor in [0..4096]
+  uint16_t channelGain[5];                       // per-channel gain (R, G, B, CW, WW) in [0..32768] (Q15)
   uint8_t  lastBri = 255;
-  uint8_t  lastCct = 255;
   bool     gainsValid = false;
-  bool     mixValid   = false;
 };
 
-// Build runtime calibration state from config. Allocates the shared 16-bit decode table when use16bit is true.
+// Build runtime calibration state from config. Allocates the shared 16-bit decode table when use16bit is true (PWM buses).
 bool colorCalInit(ColorCalState &state, const ColorCalConfig &config, bool use16bit = false);
-// Free the shared 16-bit decode table when no calibrated PWM or 16-bit bus remains.
-void colorCalFreeTable();
 // Apply calibration for 8-bit digital buses; returns calibrated RGBW32 and fills outCW/outWW for RGBCCT.
 uint32_t colorCalApply8(ColorCalState &state, uint32_t color, uint8_t bri, int16_t cctValue, ColorCalMode mode, uint8_t &outCW, uint8_t &outWW);
 // Apply calibration for PWM buses; writes calibrated duty cycles into duty[] (R, G, B, [W | WW, CW]).

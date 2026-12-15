@@ -132,7 +132,8 @@
 			if (!sel.options.length) ccPop(s);
 			const visW = ccVisW(s);
 			const match = (p, k) => { const v = d.Sf["CC"+k+s]?.value; return v !== "" && Number(v) === Number(p[k]); };
-			const idx = d.ccProf.findLastIndex(p => ccKeys.every(k => match(p, k)) && visW.every(k => p[k] === undefined || match(p, k)));
+			let idx = d.ccProf.length;
+			while (idx-- && !(ccKeys.every(k => match(d.ccProf[idx], k)) && visW.every(k => d.ccProf[idx][k] === undefined || match(d.ccProf[idx], k))));
 			sel.value = idx;
 			if (idx >= 0) ccLast[s] = idx >= d.ccBaseN ? idx : -1;
 			const sav = gId("cc_s"+s), del = gId("cc_d"+s);
@@ -582,7 +583,6 @@
 					d.Sf["CBen"+n].disabled = (t == 39);
 				}
 				gId("custbus"+n).style.display = isCst(n) ? "inline":"none";
-				gId("CBinv"+n).style.display = is8266BB(n) ? "none" : "inline"; // inverted output is not supported on ESP8266 bit bang outputs
 				gId("CBpre"+n).style.display = (gT(t).pre === "dyn") ? "none" : "inline";
 				gId("CBsuf"+n).style.display = (gT(t).suf === "dyn") ? "none" : "inline";
 				const cst = isCst(n);
