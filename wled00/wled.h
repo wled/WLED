@@ -470,7 +470,7 @@ WLED_GLOBAL bool arlsForceMaxBri _INIT(false);                    // enable to f
   #else
   WLED_GLOBAL int dmxInputPort _INIT(1);  // some MCUs only have two UART units
   #endif
-  WLED_GLOBAL DMXInput dmxInput;
+  WLED_GLOBAL DMXInput *dmxInput _INIT(nullptr);
 #endif
 
 WLED_GLOBAL uint16_t e131Universe _INIT(1);                       // settings for E1.31 (sACN) protocol (only DMX_MODE_MULTIPLE_* can span over consequtive universes)
@@ -842,7 +842,7 @@ WLED_GLOBAL byte interfaceUpdateCallMode _INIT(CALL_MODE_INIT);
 // alexa udp
 WLED_GLOBAL String escapedMac;
 #ifndef WLED_DISABLE_ALEXA
-  WLED_GLOBAL Espalexa espalexa;
+  WLED_GLOBAL Espalexa *espalexa _INIT(nullptr);
   WLED_GLOBAL EspalexaDevice* espalexaDevice;
 #endif
 

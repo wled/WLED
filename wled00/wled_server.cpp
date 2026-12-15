@@ -823,7 +823,7 @@ void initServer()
 
     if(handleSet(request, request->url())) return;
     #ifndef WLED_DISABLE_ALEXA
-    if(espalexa.handleAlexaApiCall(request)) return;
+    if(espalexa && espalexa->handleAlexaApiCall(request)) return;
     #endif
     handleStaticContent(request, request->url(), 404, FPSTR(CONTENT_TYPE_HTML), PAGE_404, PAGE_404_length);
   });
