@@ -11297,11 +11297,15 @@ static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,
  * Double Slit: two-slit diffraction pattern, growing outward from the segment center and fading out outward from the center.
  *
  * Intensity at screen position y:  I = cos^2(phi) * sinc^2(phi * a/d),   phi = pi * d * y / (lambda * L)
- *   cos^2  = interference fringes of the two slits,  sinc^2 = single-slit envelope (slit width a = d * DS_SLIT_RATIO)
+ *   cos^2  = interference fringes of the two slits,  sinc^2 = single-slit envelope (slit width a, slit distance d)
  * The segment is the screen, y = -Y/2..+Y/2 with center = segment center, so nothing is ever drawn outside the segment.
- * With x = |y| / (Y/2) in 0..1, phi = pi * K * x, where K = DS_FRINGE_SCALE * d / L is the number of fringe periods per half segment.
+ * With x = |y| / (Y/2) in 0..1, phi = pi * K * x, where K is the number of fringe periods per half segment.
+ * Only the combination d / (lambda * L) sets K, so the effect exposes K directly ("Fringes") instead of d and L.
  * Dark nodes of the interference term are at x = (k + 1/2) / K, so the node count (both sides) is about 2 * K.
- * K is limited so a fringe period never gets narrower than 2 pixels (aliasing).
+ * The envelope's first zero is at x = (d/a) / K; beyond it only side lobes of <5% intensity remain.
+ * K range: at least DS_FRINGES_MIN (at least one dark node per side), at most DS_FRINGES_MAX (central envelope lobe covers
+ * most of the segment) and at most a fringe period of DS_MIN_FRINGE_PX pixels (smooth fringes, no aliasing).
+ * "Slit width" sets the ratio a/d (DS_SLIT_MIN..DS_SLIT_MAX): wider slits narrow the envelope and change which orders go missing.
  *
  * Two fronts move outward from the center (in units of half segment length, 0..1 + soft edge):
  *   fin  = outer edge of the lit area: advances at the "Fade in" speed towards the target reach
@@ -11309,9 +11313,13 @@ static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,
  * When fout has passed fin the pattern is gone and both fronts restart at the center.
  * Target reach: loudness (volumeSmth) when "Audio" is on, otherwise a timed pulse (fade in, hold, fade out, pause).
  */
-constexpr float DS_SLIT_RATIO   = 0.25f;   // slit width a as a fraction of slit distance d
-constexpr float DS_FRINGE_SCALE = 4.0f;    // fringe periods per half segment for d = L (arbitrary units, 1..32 each)
+constexpr float DS_FRINGES_MIN  = 1.0f;    // fewest fringe periods per half segment (Fringes slider at 0)
+constexpr float DS_FRINGES_MAX  = 5.0f;    // most fringe periods per half segment (Fringes slider at 255)
+constexpr float DS_MIN_FRINGE_PX = 4.0f;   // narrowest fringe period in pixels, lowers the maximum on short segments
+constexpr float DS_SLIT_MIN     = 0.1f;    // slit width a as a fraction of slit distance d (Slit width slider at 0)
+constexpr float DS_SLIT_MAX     = 0.5f;    // slit width a as a fraction of slit distance d (Slit width slider at 255)
 constexpr float DS_EDGE         = 0.15f;   // soft edge width of the fade fronts (fraction of half segment)
+static_assert(DS_EDGE > 0.0f, "DS_EDGE must be positive (used as divisor)");
 constexpr uint32_t DS_HOLD_MS   = 1500;    // timed mode: time at full reach
 constexpr uint32_t DS_PAUSE_MS  = 500;     // timed mode: dark time between pulses
 constexpr uint32_t DS_MIN_FADE_MS = 100;   // fastest fade (full travel center to edge)
@@ -11329,7 +11337,6 @@ void mode_doubleslit(void) {
   doubleSlitState* st = reinterpret_cast<doubleSlitState*>(SEGENV.data);
   if (SEGENV.call == 0) { st->lastTime = strip.now; st->fin = 0.0f; st->fout = 0.0f; }
 
-  constexpr float PI_F = 3.14159265f;
   constexpr float REACH_MAX = 1.0f + DS_EDGE;                              // front position at which the soft edge has left the segment
   const uint32_t fadeInMs  = DS_MIN_FADE_MS + (255U - SEGMENT.speed) * DS_FADE_MS_PER_STEP;
   const uint32_t fadeOutMs = DS_MIN_FADE_MS + (255U - SEGMENT.intensity) * DS_FADE_MS_PER_STEP;
@@ -11354,12 +11361,11 @@ void mode_doubleslit(void) {
   if (st->fout >= st->fin + DS_EDGE) { st->fin = 0.0f; st->fout = 0.0f; }  // pattern gone, restart at the center
 
   // pattern geometry
-  const float slitDist   = 1.0f + SEGMENT.custom1;                         // d: 1..32
-  const float screenDist = 1.0f + SEGMENT.custom2;                         // L: 1..32
   const float center     = (SEGLEN - 1) * 0.5f;
   const float invCenter  = 1.0f / center;
-  const float fringes    = min(DS_FRINGE_SCALE * slitDist / screenDist, center * 0.5f);  // K, see header comment
-  const float envScale   = DS_SLIT_RATIO;                                  // sinc argument = phi * a/d
+  const float maxFringes = max(DS_FRINGES_MIN, min(DS_FRINGES_MAX, center / DS_MIN_FRINGE_PX));
+  const float fringes    = DS_FRINGES_MIN + (maxFringes - DS_FRINGES_MIN) * SEGMENT.custom1 / 255.0f;  // K, see header comment
+  const float envScale   = DS_SLIT_MIN + (DS_SLIT_MAX - DS_SLIT_MIN) * SEGMENT.custom2 / 255.0f;     // a/d, sinc argument = phi * a/d
   const float invEdge    = 1.0f / DS_EDGE;
 
   for (unsigned i = 0; i < SEGLEN; i++) {
@@ -11367,7 +11373,7 @@ void mode_doubleslit(void) {
     const float vis = constrain((st->fin - x) * invEdge, 0.0f, 1.0f) * constrain(1.0f + (x - st->fout) * invEdge, 0.0f, 1.0f);
     uint8_t lum = 0;
     if (vis > 0.0f) {
-      const float phi = PI_F * fringes * x;
+      const float phi = (float)M_PI * fringes * x;
       const float c = cos_approx(phi);
       const float u = phi * envScale;
       float envelope = 1.0f;                                               // sinc(0) = 1
@@ -11380,7 +11386,7 @@ void mode_doubleslit(void) {
     SEGMENT.setPixelColor(i, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0), lum));
   }
 }
-static const char _data_FX_MODE_DOUBLESLIT[] PROGMEM = "Double Slit@Fade in,Fade out,Slit distance (d),Screen distance (L),Sensitivity,Audio;!,!;!;1v;sx=128,ix=128,c1=15,c2=15,c3=15,pal=0";
+static const char _data_FX_MODE_DOUBLESLIT[] PROGMEM = "Double Slit@Fade in,Fade out,Fringes,Slit width,Sensitivity,Audio;!,!;!;1v;sx=128,ix=128,c1=128,c2=96,c3=15,pal=0";
 // AI: end
 
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -11550,7 +11556,6 @@ void WS2812FX::setupEffectData() {
   addEffect(FX_MODE_PACMAN, &mode_pacman, _data_FX_MODE_PACMAN);
   addEffect(FX_MODE_SLOW_TRANSITION, &mode_slow_transition, _data_FX_MODE_SLOW_TRANSITION);
   addEffect(FX_MODE_XMASTWINKLE, &mode_XmasTwinkle, _data_FX_MODE_XMASTWINKLE);
-  addEffect(FX_MODE_DOUBLESLIT, &mode_doubleslit, _data_FX_MODE_DOUBLESLIT);
 
   // --- 1D audio effects ---
   addEffect(FX_MODE_PIXELS, &mode_pixels, _data_FX_MODE_PIXELS);
@@ -11582,6 +11587,7 @@ void WS2812FX::setupEffectData() {
   addEffect(FX_MODE_ROCKTAVES, &mode_rocktaves, _data_FX_MODE_ROCKTAVES);
   addEffect(FX_MODE_SHIMMER, &mode_shimmer, _data_FX_MODE_SHIMMER);
   addEffect(FX_MODE_MORSECODE, &mode_morsecode, _data_FX_MODE_MORSECODE);
+  addEffect(FX_MODE_DOUBLESLIT, &mode_doubleslit, _data_FX_MODE_DOUBLESLIT);
 
   // --- 2D  effects ---
 #ifndef WLED_DISABLE_2D
