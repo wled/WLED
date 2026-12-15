@@ -91,7 +91,7 @@ void WLED::loop()
   handleDMXOutput();
   #endif
   #ifdef WLED_ENABLE_DMX_INPUT
-  dmxInput.update();
+  if (dmxInput) dmxInput->update();
   #endif
 
   #ifdef WLED_DEBUG
@@ -611,7 +611,10 @@ void WLED::setup()
   initDMXOutput();
 #endif
 #ifdef WLED_ENABLE_DMX_INPUT
-  dmxInput.init(dmxInputReceivePin, dmxInputTransmitPin, dmxInputEnablePin, dmxInputPort);
+  if (dmxInputReceivePin >= 0 && dmxInputTransmitPin >= 0 && dmxInputEnablePin >= 0) {
+    if (!dmxInput) dmxInput = new (std::nothrow) DMXInput();
+    if (dmxInput) dmxInput->init(dmxInputReceivePin, dmxInputTransmitPin, dmxInputEnablePin, dmxInputPort);
+  }
 #endif
 
 #ifdef WLED_ENABLE_ADALIGHT
