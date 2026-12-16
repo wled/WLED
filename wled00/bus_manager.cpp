@@ -1575,7 +1575,6 @@ void BusManager::removeAll() {
   //prevents crashes due to deleting busses while in use.
   while (!canAllShow()) yield();
   busses.clear();
-  colorCalFreeTable();
   // Reset channel tracking for fresh allocation
   PixelBusAllocator::resetChannelTracking();
 }
