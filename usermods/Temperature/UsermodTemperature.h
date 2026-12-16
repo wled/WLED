@@ -43,6 +43,13 @@ class UsermodTemperature : public Usermod {
     // flag set at startup if DS18B20 sensor not found, avoids trying to keep getting
     // temperature if flashed to a board without a sensor attached
     byte sensorFound;
+    // temperature effect is registered only once, even if the sensor shows up after boot
+    bool effectAdded = false;
+    // last time we looked for a missing sensor
+    unsigned long lastSensorSearch = 0;
+    // on ESP32/S2/S3 loop() waits for strip.isUpdating() at most 1s, so long strips cannot block the usermod
+    bool waitingForStrip = false;
+    unsigned long stripBusySince = 0;
 
     bool enabled = true;
 
@@ -67,7 +74,7 @@ class UsermodTemperature : public Usermod {
     float readDallas();
     void requestTemperatures();
     void readTemperature();
-    bool findSensor();
+    bool findSensor(bool settle = true); // settle = false: no delay(), for calls from loop()
 #ifndef WLED_DISABLE_MQTT
     void publishHomeAssistantAutodiscovery();
 #endif
