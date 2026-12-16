@@ -2,6 +2,8 @@
 // Copyright Benoit Blanchon 2014-2021
 // MIT License
 
+// This 6.18.1 header includes a backported fix (see ArduinoJSON commit ff2db17, related upstream issue #2220, float buffer overrun)
+
 #pragma once
 
 #ifdef __cplusplus
@@ -4546,10 +4548,15 @@ struct FloatTraits<T, 8 /*64bits*/> {
       (mantissa_type(1) << mantissa_bits) - 1;
   typedef int16_t exponent_type;
   static const exponent_type exponent_max = 308;
+  static const size_t binaryPowersOfTen = 9;
   template <typename TExponent>
   static T make_float(T m, TExponent e) {
+    // AI: backport of ArduinoJson ff2db17 (issue #2220): bounds-check the
+    // power-of-ten table index to prevent a buffer overrun
     if (e > 0) {
       for (uint8_t index = 0; e != 0; index++) {
+        if (index >= binaryPowersOfTen)
+          return nan();
         if (e & 1)
           m *= positiveBinaryPowerOfTen(index);
         e >>= 1;
@@ -4557,6 +4564,8 @@ struct FloatTraits<T, 8 /*64bits*/> {
     } else {
       e = TExponent(-e);
       for (uint8_t index = 0; e != 0; index++) {
+        if (index >= binaryPowersOfTen)
+          return nan();
         if (e & 1)
           m *= negativeBinaryPowerOfTen(index);
         e >>= 1;
@@ -4642,10 +4651,15 @@ struct FloatTraits<T, 4 /*32bits*/> {
       (mantissa_type(1) << mantissa_bits) - 1;
   typedef int8_t exponent_type;
   static const exponent_type exponent_max = 38;
+  static const size_t binaryPowersOfTen = 6;
   template <typename TExponent>
   static T make_float(T m, TExponent e) {
+    // AI: backport of ArduinoJson ff2db17 (issue #2220): bounds-check the
+    // power-of-ten table index to prevent a buffer overrun
     if (e > 0) {
       for (uint8_t index = 0; e != 0; index++) {
+        if (index >= binaryPowersOfTen)
+          return nan();
         if (e & 1)
           m *= positiveBinaryPowerOfTen(index);
         e >>= 1;
@@ -4653,6 +4667,8 @@ struct FloatTraits<T, 4 /*32bits*/> {
     } else {
       e = -e;
       for (uint8_t index = 0; e != 0; index++) {
+        if (index >= binaryPowersOfTen)
+          return nan();
         if (e & 1)
           m *= negativeBinaryPowerOfTen(index);
         e >>= 1;
