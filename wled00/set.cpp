@@ -125,11 +125,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     #ifdef ARDUINO_ARCH_ESP32
     int tx = request->arg(F("TX")).toInt();
-    #if (ESP_IDF_VERSION_MAJOR > 4)
-      txPower = min(max((int)tx, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
-    #else
-      txPower = min(max((int)tx, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_19_5dBm);
-    #endif
+    txPower = min(max((int)tx, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
     #endif
 
     force802_3g = request->hasArg(F("FG"));
@@ -759,7 +755,8 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       #ifndef WLED_DISABLE_OTA
       aOtaEnabled = request->hasArg(F("AO"));
       #endif
-      otaSameSubnet = request->hasArg(F("SU"));
+      // enabling is always allowed, disabling only from the same network
+      if (request->hasArg(F("SU")) || inSameSubnet(request->client()->remoteIP())) otaSameSubnet = request->hasArg(F("SU"));
     }
   } break;
 
@@ -1079,6 +1076,9 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   }
 
   pos = req.indexOf(F("PS=")); //saves current in preset
+  #ifdef WLED_ENABLE_PRESET_CSRF_BLOCK
+  if (pos > 0 && request && !isTrustedSource(request, request->method() == HTTP_GET)) pos = -1; // cross-site preset save blocked
+  #endif
   if (pos > 0) savePreset(getNumVal(req, pos));
 
   pos = req.indexOf(F("P1=")); //sets first preset for cycle

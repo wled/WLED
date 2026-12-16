@@ -66,6 +66,7 @@ Co-authored-by: MODEL NAME/VERSION (AGENT PLATFORM) <COAUTHOR EMAIL>
 | `npm run dev` | Watch mode — auto-rebuilds web UI on changes | continuous |
 | `pio run -e esp32dev` | Build firmware (ESP32, most common target) | 15 min |
 | `pio run -e nodemcuv2` | Build firmware (ESP8266) | 15 min |
+| `pio run -e esp8266_2m_compat` | Build firmware (ESP8266 for older hardware) | 15 min |
 
 **Always run `npm ci && npm run build` before `pio run`.** The web UI build generates
 required C headers for firmware compilation.
@@ -85,7 +86,7 @@ target environments. Always build after code changes: `pio run -e esp32dev`.
 
 ### Common Firmware Environments
 
-`esp32dev`, `nodemcuv2`, `esp8266_2m`, `esp32c3dev`, `esp32s3dev_8MB_opi`, `lolin_s2_mini`
+`esp32dev`, `esp32_eth`, `nodemcuv2`, `esp8266_2m_compat`, `esp8266_2m`, `esp32c3dev`, `esp32s3dev_8MB_opi`, `lolin_s2_mini`
 
 ### Use a debug build to diagnose problems
 

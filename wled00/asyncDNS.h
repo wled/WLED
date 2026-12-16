@@ -25,7 +25,6 @@ class AsyncDNS {
 
   public:
   // note: passing the IP as a pointer to query() is not implemented because it is not thread-safe without mutexes
-  //       with the IDF V4 bug external error handling is required anyway or dns can just stay stuck
   enum class result { Idle, Busy, Success, Error };
 
   // non-blocking query function to start DNS lookup
@@ -83,7 +82,7 @@ class AsyncDNS {
       instance._raw_addr = *ipaddr;
       instance._status = result::Success;
     } else {
-      instance._status = result::Error; // note: if query timed out (~5s), DNS lookup is broken until WiFi connection is reset (IDF V4 bug)
+      instance._status = result::Error;
       instance._errorcount++;
     }
     delete instance_ptr;

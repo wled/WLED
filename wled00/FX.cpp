@@ -669,12 +669,11 @@ void mode_twinkle(void) {
     SEGENV.step = it;
   }
 
-  uint16_t PRNG16 = SEGENV.aux1;
+  PRNG twinklePrng(SEGENV.aux1);
 
   for (unsigned i = 0; i < SEGENV.aux0; i++)
   {
-    PRNG16 = (uint16_t)(PRNG16 * 2053) + 13849; // next 'random' number
-    uint32_t p = (uint32_t)SEGLEN * (uint32_t)PRNG16;
+    uint32_t p = (uint32_t)SEGLEN * (uint32_t)twinklePrng.random16();
     unsigned j = p >> 16;
     SEGMENT.setPixelColor(j, SEGMENT.color_from_palette(j, true, PALETTE_SOLID_WRAP, 0));
   }
@@ -1181,25 +1180,24 @@ void mode_running_random(void) {
   if (SEGENV.call == 0) SEGENV.aux0 = hw_random(); // random seed for PRNG on start
 
   unsigned zoneSize = ((255-SEGMENT.intensity) >> 4) +1;
-  uint16_t PRNG16 = SEGENV.aux0;
+  PRNG streamPrng(SEGENV.aux0);
 
   unsigned z = it % zoneSize;
   bool nzone = (!z && (it & 0xFFFF) != SEGENV.aux1);
   for (int i=SEGLEN-1; i >= 0; i--) {
     if (nzone || z >= zoneSize) {
-      unsigned lastrand = PRNG16 >> 8;
+      unsigned lastrand = streamPrng.getSeed() >> 8;
       int16_t diff = 0;
       while (abs(diff) < 42) { // make sure the difference between adjacent colors is big enough
-        PRNG16 = (uint16_t)(PRNG16 * 2053) + 13849; // next zone, next 'random' number
-        diff = (PRNG16 >> 8) - lastrand;
+        diff = (streamPrng.random16() >> 8) - lastrand;
       }
       if (nzone) {
-        SEGENV.aux0 = PRNG16; // save next starting seed
+        SEGENV.aux0 = streamPrng.getSeed(); // save next starting seed
         nzone = false;
       }
       z = 0;
     }
-    SEGMENT.setPixelColor(i, SEGMENT.color_wheel(PRNG16 >> 8));
+    SEGMENT.setPixelColor(i, SEGMENT.color_wheel(streamPrng.getSeed() >> 8));
     z++;
   }
 
@@ -1476,10 +1474,9 @@ typedef struct Flasher {
 
 void mode_fairy() {
   //set every pixel to a 'random' color from palette (using seed so it doesn't change between frames)
-  uint16_t PRNG16 = 5100 + strip.getCurrSegmentId();
+  PRNG fairyPrng(5100 + strip.getCurrSegmentId());
   for (unsigned i = 0; i < SEGLEN; i++) {
-    PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; //next 'random' number
-    SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(PRNG16 >> 8, false, false, 0));
+    SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(fairyPrng.random8(), false, false, 0));
   }
 
   //amount of flasher pixels depending on intensity (0: none, 255: every LED)
@@ -1534,12 +1531,10 @@ void mode_fairy() {
 
     for (unsigned f = firstFlasher; f < firstFlasher + flashersInZone; f++) {
       uint8_t bri = (flasherBri[f - firstFlasher] * globalPeakBri) / 255;
-      PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; //next 'random' number
       unsigned flasherPos = f*flasherDistance;
-      SEGMENT.setPixelColor(flasherPos, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(PRNG16 >> 8, false, false, 0), bri));
+      SEGMENT.setPixelColor(flasherPos, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(fairyPrng.random8(), false, false, 0), bri));
       for (unsigned i = flasherPos+1; i < flasherPos+flasherDistance && i < SEGLEN; i++) {
-        PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; //next 'random' number
-        SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(PRNG16 >> 8, false, false, 0, globalPeakBri));
+        SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(fairyPrng.random8(), false, false, 0, globalPeakBri));
       }
     }
   }
@@ -1556,7 +1551,7 @@ void mode_fairytwinkle() {
   if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
   Flasher* flashers = reinterpret_cast<Flasher*>(SEGENV.data);
   unsigned now16 = strip.now & 0xFFFF;
-  uint16_t PRNG16 = 5100 + strip.getCurrSegmentId();
+  PRNG fairyPrng(5100 + strip.getCurrSegmentId());
 
   unsigned riseFallTime = 400 + (255-SEGMENT.speed)*3;
   unsigned maxDur = riseFallTime/100 + ((255 - SEGMENT.intensity) >> 2) + 13 + ((255 - SEGMENT.intensity) >> 1);
@@ -1584,13 +1579,14 @@ void mode_fairytwinkle() {
     if (stateTime > riseFallTime) stateTime = riseFallTime; //for flasher brightness calculation, fades in first 255 ms of state
     unsigned fadeprog = 255 - ((stateTime * 255) / riseFallTime);
     uint8_t flasherBri = (flashers[f].stateOn) ? 255-gamma8(fadeprog) : gamma8(fadeprog);
-    unsigned lastR = PRNG16;
+    unsigned lastR = fairyPrng.getSeed();
     unsigned diff = 0;
+    uint16_t r = lastR;
     while (diff < 0x4000) { //make sure colors of two adjacent LEDs differ enough
-      PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; //next 'random' number
-      diff = (PRNG16 > lastR) ? PRNG16 - lastR : lastR - PRNG16;
+      r = fairyPrng.random16();
+      diff = (r > lastR) ? r - lastR : lastR - r;
     }
-    SEGMENT.setPixelColor(f, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(PRNG16 >> 8, false, false, 0), flasherBri));
+    SEGMENT.setPixelColor(f, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(r >> 8, false, false, 0), flasherBri));
   }
 }
 static const char _data_FX_MODE_FAIRYTWINKLE[] PROGMEM = "Fairytwinkle@!,!;!,!;!;;m12=0"; //pixels
@@ -2604,7 +2600,8 @@ static CRGBW twinklefox_one_twinkle(uint32_t ms, uint8_t salt, bool cat)
   unsigned fastcycle8 = uint8_t(ticks);
   uint16_t slowcycle16 = (ticks >> 8) + salt;
   slowcycle16 += sin8_t(slowcycle16);
-  slowcycle16 = (slowcycle16 * 2053) + 1384;
+  PRNG twinklePrng(slowcycle16);
+  slowcycle16 = twinklePrng.random16();
   uint8_t slowcycle8 = (slowcycle16 & 0xFF) + (slowcycle16 >> 8);
 
   // Overall twinkle density.
@@ -2661,11 +2658,8 @@ static CRGBW twinklefox_one_twinkle(uint32_t ms, uint8_t salt, bool cat)
 //  whichever is brighter.
 static void twinklefox_base(bool cat)
 {
-  // "PRNG16" is the pseudorandom number generator
-  // It MUST be reset to the same starting value each time
-  // this function is called, so that the sequence of 'random'
-  // numbers that it generates is (paradoxically) stable.
-  uint16_t PRNG16 = 11337;
+  // Reset the PRNG each frame so each pixel keeps stable timing and salt values.
+  PRNG twinklefoxPrng(11337);
 
   // Calculate speed
   if (SEGMENT.speed > 100) SEGENV.aux0 = 3 + ((255 - SEGMENT.speed) >> 3);
@@ -2686,13 +2680,12 @@ static void twinklefox_base(bool cat)
 
   for (unsigned i = 0; i < SEGLEN; i++) {
 
-    PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; // next 'random' number
-    unsigned myclockoffset16= PRNG16; // use that number as clock offset
-    PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; // next 'random' number
+    unsigned myclockoffset16 = twinklefoxPrng.random16(); // use that number as clock offset
+    uint16_t pixelSeed = twinklefoxPrng.random16();
     // use that number as clock speed adjustment factor (in 8ths, from 8/8ths to 23/8ths)
-    unsigned myspeedmultiplierQ5_3 =  ((((PRNG16 & 0xFF)>>4) + (PRNG16 & 0x0F)) & 0x0F) + 0x08;
+    unsigned myspeedmultiplierQ5_3 =  ((((pixelSeed & 0xFF)>>4) + (pixelSeed & 0x0F)) & 0x0F) + 0x08;
     uint32_t myclock30 = (uint32_t)((strip.now * myspeedmultiplierQ5_3) >> 3) + myclockoffset16;
-    unsigned  myunique8 = PRNG16 >> 8; // get 'salt' value for this pixel
+    unsigned  myunique8 = pixelSeed >> 8; // get 'salt' value for this pixel
 
     // We now have the adjusted 'clock' for this pixel, now we call
     // the function that computes what color the pixel should be based

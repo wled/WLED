@@ -4,12 +4,6 @@
  * Utility for SPIFFS filesystem
  */
 
-#ifdef ARDUINO_ARCH_ESP32 //FS info bare IDF function until FS wrapper is available for ESP32
-#if WLED_FS != LITTLEFS && ESP_IDF_VERSION_MAJOR < 4
-  #include "esp_spiffs.h"
-#endif
-#endif
-
 #define FS_BUFSIZE 256
 
 // Filesystem usage stats, refreshed by updateFSInfo() - previously WLED_GLOBAL,
@@ -365,12 +359,18 @@ bool readObjectFromFile(const char* file, const char* key, JsonDocument* dest, c
     return false;
   }
 
-  if (filter) deserializeJson(*dest, f, DeserializationOption::Filter(*filter));
-  else        deserializeJson(*dest, f);
+  DeserializationError jsonErr = DeserializationError::Ok;
+  if (filter) jsonErr = deserializeJson(*dest, f, DeserializationOption::Filter(*filter));
+  else        jsonErr = deserializeJson(*dest, f);
 
   f.close();
   DEBUGFS_PRINTF("Read, took %lu ms\n", millis() - s);
-  return true;
+
+  if (jsonErr) {   // EmptyInput, IncompleteInput, InvalidInput, NoMemory, TooDeep
+    DEBUG_PRINTF_P(PSTR("readObjectFromFile(%s): JSON %s !\n"), fileName, jsonErr.c_str());
+    if (jsonErr != DeserializationError::NoMemory) dest->clear(); // prevent callers from using partial invalid data
+    return jsonErr == DeserializationError::NoMemory || jsonErr == DeserializationError::EmptyInput; // NoMemory => data is partial but usable; empty => handled by caller
+  } else return true;
 }
 
 // helper to read comma-separated integers from a JSON array
@@ -418,12 +418,8 @@ bool readNextIntFromFile(File &f, int &value) {
 
 void updateFSInfo() {
   #ifdef ARDUINO_ARCH_ESP32
-    #if WLED_FS == LITTLEFS || ESP_IDF_VERSION_MAJOR >= 4
     fsBytesTotal = WLED_FS.totalBytes();
     fsBytesUsed = WLED_FS.usedBytes();
-    #else
-    esp_spiffs_info(nullptr, &fsBytesTotal, &fsBytesUsed);
-    #endif
   #else
     FSInfo fsi;
     WLED_FS.info(fsi);
