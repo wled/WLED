@@ -113,6 +113,10 @@ uint8_t gammaCorrect(uint8_t value, float gamma);
 ## Memory
 
 - **PSRAM-aware allocation**: use `d_malloc()` (prefer DRAM), `p_malloc()` (prefer PSRAM) from `fcn_declare.h`
+- Non-trivial and larger **dynamically allocated C++ objects** should also prefer using `d_malloc()`/`p_malloc()`/`allocate_buffer()` and the matching free function, with placement new and explicit destruction when needed. WLED's allocation functions can prevent crashes in low memory situations.
+- Warning: `d_realloc_malloc()` / `p_realloc_malloc()` don't guarantee that the previous data (before resizing) is preserved; if the first reallocation attempt fails, they fall back to `d_malloc()` / `p_malloc()` and return a fresh uninitialized heap block
+- Use `memmove()` for shifting the contents of a buffer left or right, or when the source and target ranges can overlap
+- Use `memcpy()`/`memcpy_P()` only when the source and target ranges are separate
 - **Avoid Variable Length Arrays (VLAs)**: FreeRTOS task stacks are typically 2–8 KB. A runtime-sized VLA can silently exhaust the stack. Use fixed-size arrays or heap allocation (`d_malloc` / `p_malloc`). Any VLA must be explicitly justified in source or PR.
 <!-- HUMAN_ONLY_START -->
 GCC/Clang support VLAs as an extension (they are not part of the C++ standard), so they look like a legitimate feature — but they are allocated on the stack at runtime. On ESP32/ESP8266, a VLA whose size depends on a runtime parameter (segment dimensions, pixel counts, etc.) can silently exhaust the stack and cause the program to behave in unexpected ways or crash.
@@ -146,6 +150,13 @@ Heap fragmentation is a concern:
   _modeData.reserve(_modeCount); // allocate memory to prevent initial fragmentation - does not increase size()
 ```
 <!-- HUMAN_ONLY_END -->
+
+### Background Info: PSRAM Performance compared to DRAM:
+
+- PSRAM access is up to 15× slower than DRAM on ESP32 (dual-SPI bus), 3–10× slower than DRAM on ESP32-S3/-S2 with quad-SPI bus. On ESP32-S3 with octal PSRAM (`CONFIG_SPIRAM_MODE_OCT`), the penalty is smaller (~2×) because the 8-line DTR bus can transfer 8 bits in parallel. On ESP32-P4 with hex PSRAM (`CONFIG_SPIRAM_MODE_HEX`), the 16-line bus typicially runs at 200 MHz which brings it on-par with DRAM. These values are rough estimates only - actual performance is hightly workload-dependend.
+- PSRAM uses the CPU data cache (typically ~32 KB) that is also shared with flash. Small hot working sets (<~32 KB) run near DRAM speed; larger or random-access buffers fall back to raw PSRAM speed, and big PSRAM sweeps can evict cached flash code and slow down everything else. Keep hot data in DRAM and use PSRAM for large buffers that are accessed sequentially (Espressif's ESP-IDF external RAM guide, "Restrictions").
+- Caching read-only files in PSRAM is usually not faster, because flash and PSRAM share the same SPI bus and often run at same speeds. Minor gains are still possible on ESP32-S3 when CONFIG_SOC_PSRAM_DMA_CAPABLE and CONFIG_SPIRAM_MODE_OCT are enabled. Better performance potential is expected on ESP32-P4 with CONFIG_SOC_MEMSPI_FLASH_PSRAM_INDEPENDENT. In special cases, file caching can still help by reducing interrupt contention (for example RMT refill pressure) and preventing visible LED flashing.
+- Consider that ESP32 often crashes when the largest available DRAM chunk gets below 10 KB.
 
 ## `const` and `constexpr`
 <!-- HUMAN_ONLY_START -->

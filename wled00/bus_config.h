@@ -13,7 +13,7 @@ constexpr bool busTypeHasRGB(uint8_t type) {
 }
 constexpr bool busTypeHasWhite(uint8_t type) {
   return  (type >= TYPE_WS2812_1CH_X3 && type <= TYPE_WS2812_WWA) ||
-          type == TYPE_SK6812_RGBW || type == TYPE_TM1814 || type == TYPE_TM1815 || type == TYPE_UCS8904 ||
+          type == TYPE_SK6812_RGBW || type == TYPE_TM1814 || type == TYPE_UCS8904 ||
           type == TYPE_FW1906 || type == TYPE_WS2805 || type == TYPE_SM16825 ||        // digital types with white channel
           (type > TYPE_ONOFF && type <= TYPE_ANALOG_5CH && type != TYPE_ANALOG_3CH) || // analog types with white channel
           type == TYPE_NET_DDP_RGBW || type == TYPE_NET_ARTNET_RGBW;                   // network types with white channel
@@ -51,22 +51,6 @@ enum BusDriverType : uint8_t {
   BUSDRV_BITBANG = 2, // parallel bit-bang GPIO (ESP32 only)
 };
 
-// Channel layout & protocol timing for digital LED buses
-// WW/CW are not treated differently if not both are set (see #5654 for reference).
-struct BusChannelLayout {
-  uint8_t  numChannels = 0;       // wire channels per pixel; 0 = not resolved yet
-  uint8_t  channelMap[WLEDpixelBus::MAX_CUSTOM_CHANNELS] = {WLEDpixelBus::CH_G, WLEDpixelBus::CH_R, WLEDpixelBus::CH_B, WLEDpixelBus::CH_UNUSED, WLEDpixelBus::CH_UNUSED, WLEDpixelBus::CH_UNUSED}; // GRB default
-  uint8_t  invertMask  = 0;       // bitmask: bit i = invert channel i output level
-  bool     is16bit      = false;  // 2 wire bytes per channel (UCS8903/04, SM16825)
-  bool     invertOutput = false;  // invert the hardware output signal polarity
-  bool     custom       = false;  // user-entered override active (replaces CustomBusConfig::active())
-  uint16_t t0h = 300;  // '0' bit high time, ns
-  uint16_t t0l = 900;  // '0' bit low  time, ns
-  uint16_t t1h = 700;  // '1' bit high time, ns
-  uint16_t t1l = 500;  // '1' bit low  time, ns
-  uint16_t trst = 300; // reset/latch time, µs
-};
-
 // Transient bus configuration, filled by JSON/HTTP parsing and consumed by the
 // Bus constructors (busConfigs vector is cleared after finalizeInit).
 struct BusConfig {
@@ -78,7 +62,7 @@ struct BusConfig {
   // color
   uint8_t  colorOrder = COL_ORDER_GRB; // lower nibble: RGB permutation, upper nibble: W/WWCW swap
   uint8_t  skipAmount = 0;
-  BusChannelLayout channels; // wire layout: resolved from type+colorOrder, or user override when channels.custom
+  WLEDpixelBus::BusProperties properties; // resolved from type+colorOrder, or user override when properties.custom
   uint8_t  autoWhite  = RGBW_MODE_MANUAL_ONLY;
   // driver & electrical
   uint8_t  driverType      = BUSDRV_RMT;

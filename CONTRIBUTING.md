@@ -248,10 +248,12 @@ AI tools are powerful but "often wrong" - your judgment is essential! 😊
 For AI-assisted changes, feel free to paste a short block like this into your PR description. This helps reviewers to set the right expectations quickly - no need to write more than a few lines:
 
 ```text
-AI assistance: yes
-What the AI drafted: <e.g. the initial fix in usermod X, refactoring of function Y>
-What I verified/tested myself: <e.g. read through the diff, tested on ESP32 + WS2812B, confirmed the root cause with a debug print>
-Untested / unsure about: <anything you didn't get to verify>
+### AI assistance: _yes/no_
+
+* What the AI drafted: _e.g. the initial fix in usermod X, refactoring of function Y_
+* What I designed/coded myself: _e.g. I wrote the main effect source code myself. AI helped me integrate it into WLED's effect framework._
+* What I verified/tested myself: _e.g. read through the diff, tested on ESP32 + WS2812B, confirmed the root cause with a debug build_
+* Untested / unsure about: _anything you didn't get to verify_
 ```
 
 ### Code style

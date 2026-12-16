@@ -307,7 +307,6 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define FX_MODE_GRAVFREQ               158
 #define FX_MODE_DJLIGHT                159
 #define FX_MODE_2DFUNKYPLANK           160
-//#define FX_MODE_2DCENTERBARS           161
 #define FX_MODE_SHIMMER                161  // gap fill, non SR 1D effect
 #define FX_MODE_2DPULSER               162
 #define FX_MODE_BLURZ                  163
@@ -369,8 +368,10 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define FX_MODE_COLORCLOUDS            218
 #define FX_MODE_SLOW_TRANSITION        219
 #define FX_MODE_2DANALOGCLOCK          220  // new in 16.1
+#define FX_MODE_MORSECODE              221
+#define FX_MODE_XMASTWINKLE            222
 
-#define MODE_COUNT                     221
+#define MODE_COUNT                     223
 
 
 #define TRANSITION_FADE            0x00  // universal
@@ -434,7 +435,7 @@ typedef enum mapping1D2D {
 class WS2812FX;
 class FontManager;
 
-// segment, 76 bytes
+// segment, 96 bytes
 class Segment {
   public:
     friend class FontManager; // Allow FontManager to access protected members
@@ -510,11 +511,11 @@ class Segment {
     static CRGBPalette16 _randomPalette;      // actual random palette
     static CRGBPalette16 _newRandomPalette;   // target random palette
     static uint16_t      _lastPaletteChange;  // last random palette change time (in seconds)
-    static uint16_t      _nextPaletteBlend;   // next due time for random palette morph (in millis())
-    static bool          _modeBlend;          // mode/effect blending semaphore
+    static uint16_t      _lastPaletteBlend;   // last random palette morph step (in millis(), 16 bit)
     // clipping rectangle used for blending
     static uint16_t      _clipStart, _clipStop;
     static uint8_t       _clipStartY, _clipStopY;
+    static bool          _modeBlend;          // mode/effect blending semaphore
 
     // transition data, holds values during transition (76 bytes/28 bytes)
     struct Transition {
@@ -926,6 +927,14 @@ class WS2812FX {
       setTargetFps(unsigned fps),
       setupEffectData(),                          // add default effects to the list; defined in FX.cpp
       waitForIt();                                // wait until frame is over (service() has finished or time for 1 frame has passed)
+
+    inline void waitForBus() {                    // wait for bus output to finish (with timeout)
+    #if defined(ARDUINO_ARCH_ESP32) && (SOC_CPU_CORES_NUM < 2)
+      unsigned long waitStart = millis();
+      const unsigned long maxWait = 200;          // 200ms is enough for most situations and avoids long UI load delays if network outputs are used
+      while (!BusManager::canAllShow() && (millis() - waitStart < maxWait)) delay(1);
+    #endif
+    }
 
     void setRealtimePixelColor(unsigned i, uint32_t c);
     inline void setPixelColor(unsigned n, uint32_t c) const   {
