@@ -87,9 +87,10 @@
   #define INA2XX_MAX_PLAUSIBLE_KWH 1000000.0
 #endif
 
-// Wait this long after MQTT connects for the retained energy state before counting from zero.
+// Wait this long after subscribing for the retained energy state before counting from zero.
+// Must be longer than the ~41 s the MQTT client needs to notice a dead connection (15 s keep-alive).
 #ifndef INA2XX_RESTORE_TIMEOUT_MS
-  #define INA2XX_RESTORE_TIMEOUT_MS 30000UL
+  #define INA2XX_RESTORE_TIMEOUT_MS 60000UL
 #endif
 // Longest wait for the restore lock. It is only held for a few instructions; on a timeout the
 // caller retries later instead of touching the shared state.
@@ -137,7 +138,8 @@ private:
   bool i2cScanDone = false;          // the bus scan runs once, on the first failure
 
   // Define the variables using the pre-defined or default values
-  bool enabled = INA2XX_ENABLED;
+  // Atomic settings: written by readFromConfig() (web task), read by loop() and the MQTT callbacks
+  std::atomic<bool> enabled{INA2XX_ENABLED};
   uint8_t _i2cAddress = INA2XX_I2C_ADDRESS;
   uint16_t _checkInterval = INA2XX_CHECK_INTERVAL; // seconds
   uint32_t checkInterval = static_cast<uint32_t>(_checkInterval) * 1000UL; // ms
@@ -157,14 +159,14 @@ private:
   float currentRange = INA2XX_RANGE;
 #endif
 
-  bool mqttPublish = INA2XX_MQTT_PUBLISH;
+  std::atomic<bool> mqttPublish{INA2XX_MQTT_PUBLISH};
   bool mqttPublishSent = !INA2XX_MQTT_PUBLISH;
-  bool mqttPublishAlways = INA2XX_MQTT_PUBLISH_ALWAYS;
-  float changeThresholdPct = INA2XX_CHANGE_THRESHOLD; // percent
-  uint16_t heartbeatInterval = INA2XX_HEARTBEAT_INTERVAL; // seconds, 0 = off
+  std::atomic<bool> mqttPublishAlways{INA2XX_MQTT_PUBLISH_ALWAYS};
+  std::atomic<float> changeThresholdPct{INA2XX_CHANGE_THRESHOLD}; // percent
+  std::atomic<uint16_t> heartbeatInterval{INA2XX_HEARTBEAT_INTERVAL}; // seconds, 0 = off
   unsigned long lastMqttPublish = 0; // millis() of the last data publish
   bool mqttDataPublished = false; // false until data was published since boot or the last MQTT (re)connect
-  bool haDiscovery = INA2XX_HA_DISCOVERY;
+  std::atomic<bool> haDiscovery{INA2XX_HA_DISCOVERY};
   bool haDiscoverySent = !INA2XX_HA_DISCOVERY;
 
   // Variables to store sensor readings
@@ -201,7 +203,7 @@ private:
   // reading mqttStateRestored (only loop() writes it), every access holds the restore lock.
   bool mqttStateRestored = false;
   bool mqttRestorePending = false;
-  // millis() of the MQTT connect we are waiting on for the retained state; only valid while mqttRestoreWaiting.
+  // millis() of the subscribe we are waiting on for the retained state; only valid while mqttRestoreWaiting.
   unsigned long mqttRestoreWaitStart = 0;
   bool mqttRestoreWaiting = false;
   bool mqttRestoreDeferredLogged = false;

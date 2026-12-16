@@ -86,7 +86,10 @@ void UsermodINA2xx::applyMqttRestoreIfReady() {
 		return; // busy, retried on the next loop()
 	}
 	bool pending = mqttRestorePending;
-	bool timedOut = !pending && mqttRestoreWaiting &&
+	// The retained state can only arrive while enabled and connected. Otherwise stop waiting, so an
+	// outage never counts as "no retained state"; the next subscribe starts the full timeout again.
+	if (!enabled || !WLED_MQTT_CONNECTED) mqttRestoreWaiting = false;
+	bool timedOut = !pending && mqttRestoreWaiting && !mqttSetupPending &&
 		millis() - mqttRestoreWaitStart > INA2XX_RESTORE_TIMEOUT_MS;
 	if (timedOut) {
 		mqttStateRestored = true;
@@ -789,9 +792,17 @@ void UsermodINA2xx::onMqttConnect(bool sessionPresent) {
 void UsermodINA2xx::handleMqttConnect() {
 	if (!WLED_MQTT_CONNECTED) return; // onMqttConnect() runs again on the next connect
 	if (mqttDeviceTopic[0] != 0) {
-		// Arm the restore timeout before subscribing, so the retained state cannot arrive first
+		char subuf[64];
+		snprintf_P(subuf, sizeof(subuf), PSTR("%s/sensor/ina2xx"), mqttDeviceTopic);
+		if (mqtt->subscribe(subuf, 0) == 0) { // 0 = not sent
+			mqttSetupPending = true; // retried on the next loop()
+			return;
+		}
+		_logUsermodInaSensor("Subscribed to MQTT topic: %s", subuf);
+		// Start the restore timeout only after a successful subscribe. If the retained state
+		// already arrived, mqttRestorePending is set and the timeout is ignored.
 		if (!INA2XX_RESTORE_LOCK()) {
-			mqttSetupPending = true; // busy, retried on the next loop()
+			mqttSetupPending = true; // busy, retried on the next loop(); subscribing again is harmless
 			return;
 		}
 		if (!mqttStateRestored) {
@@ -799,10 +810,6 @@ void UsermodINA2xx::handleMqttConnect() {
 			mqttRestoreWaiting = true;
 		}
 		INA2XX_RESTORE_UNLOCK();
-		char subuf[64];
-		snprintf_P(subuf, sizeof(subuf), PSTR("%s/sensor/ina2xx"), mqttDeviceTopic);
-		mqtt->subscribe(subuf, 0);
-		_logUsermodInaSensor("Subscribed to MQTT topic: %s", subuf);
 	}
 	mqttDataPublished = false; // publish fresh data on the next check after (re)connect
 	// Queued QoS-0 messages are dropped on disconnect, so re-send the discovery
@@ -1029,10 +1036,12 @@ void UsermodINA2xx::loop() {
 	if (WLED_MQTT_CONNECTED) {
 		if (mqttPublish) {
 			bool valueChanged = hasValueChanged();
+			uint32_t heartbeatSeconds = heartbeatInterval;
 			bool heartbeatDue = !mqttDataPublished ||
-				(heartbeatInterval > 0 && lastCheck - lastMqttPublish >= static_cast<uint32_t>(heartbeatInterval) * 1000UL);
-			if (mqttPublishAlways || valueChanged || heartbeatDue) {
-				_logUsermodInaSensor("Publishing MQTT data (always=%d, changed=%d, heartbeat=%d)", mqttPublishAlways, valueChanged, heartbeatDue);
+				(heartbeatSeconds > 0 && lastCheck - lastMqttPublish >= heartbeatSeconds * 1000UL);
+			bool publishAlways = mqttPublishAlways;
+			if (publishAlways || valueChanged || heartbeatDue) {
+				_logUsermodInaSensor("Publishing MQTT data (always=%d, changed=%d, heartbeat=%d)", publishAlways, valueChanged, heartbeatDue);
 				if (!publishMqtt(shuntVoltage, busVoltage, loadVoltage, current, current_mA, power, power_mW, overflow)) {
 					return; // nothing marked as sent, so the next check publishes again
 				}
@@ -1049,7 +1058,7 @@ void UsermodINA2xx::loop() {
 			} else {
 				_logUsermodInaSensor("No significant change in values, skipping MQTT publish");
 			}
-		} else if (!mqttPublish && mqttPublishSent) {
+		} else if (mqttPublishSent) {
 			_logUsermodInaSensor("MQTT publishing disabled, removing previous retained message");
 			char sensorTopic[128];
 			snprintf_P(sensorTopic, 127, "%s/sensor/ina2xx", mqttDeviceTopic);
@@ -1161,7 +1170,7 @@ void UsermodINA2xx::addToJsonState(JsonObject& root) {
 		usermod = root.createNestedObject(FPSTR(_name));
 	}
 
-	usermod["enabled"] = enabled;
+	usermod["enabled"] = enabled.load();
 	usermod["shuntVoltage_mV"] = shuntVoltage;
 	usermod["busVoltage_V"] = busVoltage;
 	usermod["loadVoltage_V"] = loadVoltage;
@@ -1270,7 +1279,7 @@ void UsermodINA2xx::readFromJsonState(JsonObject& root) {
 **/
 void UsermodINA2xx::addToConfig(JsonObject& root) {
 	JsonObject top = root.createNestedObject(F("INA2xx"));
-	top["Enabled"] = enabled;
+	top["Enabled"] = enabled.load();
 	top["i2c_address"] = static_cast<uint8_t>(_i2cAddress);
 	top["check_interval"] = checkInterval / 1000;
 	top["conversion_time"] = conversionTime;
@@ -1288,11 +1297,11 @@ void UsermodINA2xx::addToConfig(JsonObject& root) {
 
 #ifndef WLED_DISABLE_MQTT
 	// Store MQTT settings if MQTT is not disabled
-	top["mqtt_publish"] = mqttPublish;
-	top["mqtt_publish_always"] = mqttPublishAlways;
-	top["change_threshold"] = changeThresholdPct;
-	top["heartbeat_interval"] = heartbeatInterval;
-	top["ha_discovery"] = haDiscovery;
+	top["mqtt_publish"] = mqttPublish.load();
+	top["mqtt_publish_always"] = mqttPublishAlways.load();
+	top["change_threshold"] = changeThresholdPct.load();
+	top["heartbeat_interval"] = heartbeatInterval.load();
+	top["ha_discovery"] = haDiscovery.load();
 #endif
 }
 
@@ -1395,9 +1404,11 @@ bool UsermodINA2xx::readFromConfig(JsonObject& root) {
 	bool configComplete = !top.isNull();
 
 	_logUsermodInaSensor("Checking if configuration has changed:");
+	// Settings shared with loop() and the MQTT callbacks are read into locals, validated and then stored once
 	bool wasEnabled = enabled;
+	bool newEnabled = wasEnabled;
 	float prevShuntResistor = shuntResistor;
-	UPDATE_CONFIG(top, "Enabled", enabled, "%u");
+	UPDATE_CONFIG(top, "Enabled", newEnabled, "%u");
 	UPDATE_CONFIG(top, "i2c_address",       _i2cAddress,       "0x%02X");
 	UPDATE_CONFIG(top, "conversion_time",    conversionTime,    "%u");
 	UPDATE_CONFIG(top, "decimals",           _decimalFactor,    "%u");
@@ -1417,20 +1428,31 @@ bool UsermodINA2xx::readFromConfig(JsonObject& root) {
 #endif
 
 #ifndef WLED_DISABLE_MQTT
-	UPDATE_CONFIG(top, "mqtt_publish",         mqttPublish,       "%u");
-	UPDATE_CONFIG(top, "mqtt_publish_always",  mqttPublishAlways, "%u");
-	UPDATE_CONFIG(top, "change_threshold",     changeThresholdPct, "%.2f %%");
-	UPDATE_CONFIG(top, "heartbeat_interval",   heartbeatInterval, "%u s");
-	if (!(changeThresholdPct >= 0.0f && changeThresholdPct <= 100.0f)) { // also catches NaN
+	bool newPublish = mqttPublish;
+	bool newPublishAlways = mqttPublishAlways;
+	float newThreshold = changeThresholdPct;
+	uint16_t newHeartbeat = heartbeatInterval;
+	bool newHaDiscovery = haDiscovery;
+	UPDATE_CONFIG(top, "mqtt_publish",         newPublish,       "%u");
+	UPDATE_CONFIG(top, "mqtt_publish_always",  newPublishAlways, "%u");
+	UPDATE_CONFIG(top, "change_threshold",     newThreshold,     "%.2f %%");
+	UPDATE_CONFIG(top, "heartbeat_interval",   newHeartbeat,     "%u s");
+	UPDATE_CONFIG(top, "ha_discovery",         newHaDiscovery,   "%u");
+	if (!(newThreshold >= 0.0f && newThreshold <= 100.0f)) { // also catches NaN
 		_logUsermodInaSensor("Invalid change_threshold; using default %.2f %%", (float)INA2XX_CHANGE_THRESHOLD);
-		changeThresholdPct = INA2XX_CHANGE_THRESHOLD;
+		newThreshold = INA2XX_CHANGE_THRESHOLD;
 	}
-	if (heartbeatInterval > 3600) heartbeatInterval = 3600;
+	if (newHeartbeat > 3600) newHeartbeat = 3600;
 
-	bool tempHaDiscovery = haDiscovery;
-	UPDATE_CONFIG(top, "ha_discovery", haDiscovery, "%u");
+	mqttPublish = newPublish;
+	mqttPublishAlways = newPublishAlways;
+	changeThresholdPct = newThreshold;
+	heartbeatInterval = newHeartbeat;
 	// loop() then re-sends or removes the discovery configs (it owns haDiscoverySent)
-	if (haDiscovery != tempHaDiscovery) mqttSetupPending = true;
+	if (haDiscovery != newHaDiscovery) {
+		haDiscovery = newHaDiscovery;
+		mqttSetupPending = true;
+	}
 #endif
 
 	uint16_t tempInterval = 0;
@@ -1451,8 +1473,9 @@ bool UsermodINA2xx::readFromConfig(JsonObject& root) {
 
 	// This runs in the web server task when settings are saved; loop() may be using _ina2xx
 	// right now, so the sensor is re-created there. At boot, setup() does the first init.
+	enabled = newEnabled;
 	reinitPending = true;
-	if (!wasEnabled && enabled) mqttSetupPending = true;
+	if (!wasEnabled && newEnabled) mqttSetupPending = true;
 
 	return configComplete;
 }
