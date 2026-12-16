@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://s.wled.me/logo.svg" alt="WLED"><br>
+  <a href="https://kno.wled.ge"><img src="https://s.wled.me/logo.svg" alt="WLED"></a><br>
   <a href="https://github.com/wled-dev/WLED/releases"><img src="https://img.shields.io/github/release/wled-dev/WLED.svg?style=flat-square"></a>
   <a href="https://raw.githubusercontent.com/wled-dev/WLED/main/LICENSE"><img src="https://img.shields.io/github/license/wled-dev/wled?color=blue&style=flat-square"></a>
   <a href="https://wled.discourse.group"><img src="https://img.shields.io/discourse/topics?colorB=blue&label=forum&server=https%3A%2F%2Fwled.discourse.group%2F&style=flat-square"></a>
