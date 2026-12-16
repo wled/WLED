@@ -36,7 +36,7 @@ const packageJson = require("../package.json");
 // Export functions for testing
 module.exports = { isFileNewerThan, isAnyFileInFolderNewerThan };
 
-const output = ["wled00/html_ui.h", "wled00/html_pixart.h", "wled00/html_cpal.h", "wled00/html_edit.h", "wled00/html_pxmagic.h", "wled00/html_pixelforge.h", "wled00/html_settings.h", "wled00/html_other.h", "wled00/js_iro.h", "wled00/js_omggif.h", "wled00/json_ledtypes.h"]
+const output = ["wled00/html_ui.h", "wled00/html_pixart.h", "wled00/html_cpal.h", "wled00/html_edit.h", "wled00/html_pxmagic.h", "wled00/html_pixelforge.h", "wled00/html_settings.h", "wled00/html_other.h", "wled00/js_iro.h", "wled00/js_omggif.h", "wled00/json_ledtypes.h", "wled00/json_colorprofiles.h"]
 
 // \x1b[34m is blue, \x1b[36m is cyan, \x1b[0m is reset
 const wledBanner = `
@@ -255,7 +255,7 @@ function isAlreadyBuilt(webUIPath, packageJsonPath = "package.json") {
     }
   }
 
-  return !isAnyFileInFolderNewerThan(webUIPath, lastBuildTime) && !isFileNewerThan("wled00/ledtypes.jsonc", lastBuildTime) && !isFileNewerThan(packageJsonPath, lastBuildTime) && !isFileNewerThan(__filename, lastBuildTime);
+  return !isAnyFileInFolderNewerThan(webUIPath, lastBuildTime) && !isFileNewerThan("wled00/ledtypes.jsonc", lastBuildTime) && !isFileNewerThan("wled00/colorprofiles.jsonc", lastBuildTime) && !isFileNewerThan(packageJsonPath, lastBuildTime) && !isFileNewerThan(__filename, lastBuildTime);
 }
 
 // Don't run this script if we're in a test environment
@@ -301,6 +301,19 @@ writeChunks(
     }
   ],
   "wled00/json_ledtypes.h"
+);
+
+writeChunks(
+  "wled00/",
+  [
+    {
+      file: "colorprofiles.jsonc",
+      name: "JSON_colorprofiles",
+      method: "gzip",
+      filter: "jsonc-minify" // remove comments from JSON
+    }
+  ],
+  "wled00/json_colorprofiles.h"
 );
 
 writeChunks(

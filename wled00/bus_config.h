@@ -3,6 +3,7 @@
 #define BusConfig_h
 
 #include "const.h"
+#include "colors.h"
 #include "src/WLEDpixelBus/WLEDpixelBus.h" // MAX_CUSTOM_CHANNELS, CH_*, LedTiming
 
 // Bus configuration structures and helpers (formerly part of bus_manager)
@@ -73,6 +74,8 @@ struct BusConfig {
   // flags
   bool     reversed   = false;
   bool     refreshReq = false;    // requires refresh while off
+  bool           colorCalEn = false;    // per-bus color correction override enabled
+  ColorCalConfig colorCalCfg = colorCalDefaults();
   String   text;                  // network hostname / custom text (config-time only)
 
   BusConfig() = default;
