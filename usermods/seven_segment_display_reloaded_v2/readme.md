@@ -58,7 +58,7 @@ Some settings can also be controlled through MQTT with a raw payload or via a JS
 ### Parameters Controlled in the Settings Page
 
 - **enabled**
-  Enables/disables this usermod.
+  Enables/disables this usermod. While disabled, `enabled` is the only setting accepted over MQTT, so the display can be switched on again.
 
 - **inverted**
   Enables the inverted mode in which the background is lit and the digits are off (black).
@@ -75,6 +75,7 @@ Some settings can also be controlled through MQTT with a raw payload or via a JS
 - **auto-brightness-min / auto-brightness-max**
   Maps the lux value from the SN_Photoresistor or BH1750_V2 to brightness values.
   The mapping (default: 0–1000 lux) is mapped to the defined auto brightness limits. Note that WLED current protection might override the calculated value if it is too high.
+  Auto brightness never goes below 1, even if the minimum is 0: brightness 0 means the light was switched off, and auto brightness does not switch it on again.
 
 - **lux-min**
   Defines the minimum lux level for brightness mapping. When the lux value is at or below this level, the display brightness is set to the minimum brightness. Default is `0` lux.
@@ -168,7 +169,7 @@ Segments for each digit are separated by semicolons (;) and digits are separated
 Auto brightness is computed using sensor readings from either the SN_Photoresistor or BH1750. The value is mapped between the defined brightness and lux limits, with an option to invert the mapping.
 
 - **Disabling LED Output:**  
-A public function `disableOutputFunction(bool state)` is provided to externally disable or enable the LED output. When disabled, the overlay is cleared so the time/date segments are not shown.
+A public function `disableOutputFunction(bool state)` is provided to externally disable or enable the LED output. When disabled, the LEDs assigned to the display are turned off. All other LEDs are left alone.
 
 ## Additional Projects
 

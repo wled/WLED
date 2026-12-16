@@ -163,13 +163,14 @@
 
   void UsermodSSDR::_setLeds(int lednr, int lastSeenLedNr, bool range, int countSegments, int number, bool colon) {
     if (!umSSDRMask || (lednr < 0) || (lednr >= umSSDRLength)) return;  // prevent array bounds violation
+    if (range && lastSeenLedNr < 0) return;  // invalid start of range
 
     constexpr int MAX_SEGMENTS = sizeof(umSSDRNumbers[0]) / sizeof(umSSDRNumbers[0][0]);
     if (!(colon && umSSDRColonblink) && ((number < 0) || (countSegments < 0) || (countSegments >= MAX_SEGMENTS))) return;
     
     if ((colon && umSSDRColonblink) || (number < 10 && countSegments < MAX_SEGMENTS && umSSDRNumbers[number][countSegments])) {
       if (range) {
-        for(int i = max(0, lastSeenLedNr); i <= lednr; i++) {
+        for(int i = lastSeenLedNr; i <= lednr; i++) {
           umSSDRMask[i] = true;
         }
       } else {
@@ -196,6 +197,42 @@
     }
   }
 
+  // Blank every LED that is assigned to the display and leave all other LEDs alone
+  void UsermodSSDR::_blankMappedLeds() {
+    if (umSSDRInverted) return; // background is lit: not drawing the digits already hides them
+    String *maps[] = {&umSSDRHours, &umSSDRMinutes, &umSSDRSeconds, &umSSDRColons,
+                      &umSSDRLight, &umSSDRDays, &umSSDRMonths, &umSSDRYears};
+    for (String *map : maps) _blankMap(map);
+  }
+
+  void UsermodSSDR::_blankMap(String *map) {
+    const int len = static_cast<int>(map->length());
+    int count = 0;
+    int first = 0;
+    bool range = false;
+    for (int index = 0; index <= len; index++) {
+      const char c = (index < len) ? (*map)[index] : ';'; // the end closes the last entry
+      if (c == '-') {
+        first = _checkForNumber(count, index, map);
+        range = true;
+        count = 0;
+      } else if (c == ':' || c == ';' || c == ',') {
+        if (count > 0) {
+          const int last = _checkForNumber(count, index, map);
+          if (!range) first = last;
+          if (first >= 0) {
+            for (int i = first; i <= last; i++) strip.setPixelColor(i, 0x000000);
+          }
+        }
+        range = false;
+        count = 0;
+      } else {
+        count++;
+      }
+    }
+  }
+
+  // Returns -1 if the number is not a valid LED index
   int UsermodSSDR::_checkForNumber(int count, int index, String *map) {
     if (count <= 0 || map == nullptr || index < count) return 0;  // Added safety checks
     
@@ -205,64 +242,47 @@
       char c = (*map)[i];
       if (c < '0' || c > '9') break;
       number = number * 10 + (c - '0');
+      if (number >= umSSDRLength) return -1; // also stops long digit strings before they overflow
     }
     return number;
   }
 
-  void UsermodSSDR::_publishMQTTint_P(const char *subTopic, int value)
+  // strncpy_P() that always terminates (the ESP8266 core has no strlcpy_P)
+  void UsermodSSDR::_copyStr_P(char *dest, const char *src, size_t size) {
+    strncpy_P(dest, src, size - 1);
+    dest[size - 1] = '\0';
+  }
+
+  void UsermodSSDR::_publishMQTT_P(const char *subTopic, const char *value)
   {
     #ifndef WLED_DISABLE_MQTT
-    _logUsermodSSDR("Entering _publishMQTTint_P topic='%s' value=%d", subTopic, value);
-    if (WLED_MQTT_CONNECTED) {
-      if(mqtt == NULL){
-        _logUsermodSSDR("MQTT pointer NULL");
-        return;
-      }
-        
-      char buffer[128], nameBuffer[30], topicBuffer[30], valBuffer[12];
+    if (!WLED_MQTT_CONNECTED) return;
 
-      // Copy PROGMEM strings to local buffers
-      strlcpy(nameBuffer, reinterpret_cast<const char *>(_str_name), sizeof(nameBuffer));
-      strlcpy(topicBuffer, reinterpret_cast<const char *>(subTopic), sizeof(topicBuffer));
+    char buffer[128], nameBuffer[30], topicBuffer[30];
+    _copyStr_P(nameBuffer, _str_name, sizeof(nameBuffer));
+    _copyStr_P(topicBuffer, subTopic, sizeof(topicBuffer));
 
-      int result = snprintf(buffer, sizeof(buffer), "%s/%s/%s", mqttDeviceTopic, nameBuffer, topicBuffer);
-      if (result < 0 || result >= sizeof(buffer)) {
-        _logUsermodSSDR("Buffer overflow in _publishMQTTint_P");
-        return;  // Buffer overflow check
-      }
-      snprintf_P(valBuffer, sizeof(valBuffer), PSTR("%d"), value);
-
-      _logUsermodSSDR("Publishing INT to: '%s', value: '%s'", buffer, valBuffer);
-      mqtt->publish(buffer, 2, true, valBuffer);
+    int result = snprintf(buffer, sizeof(buffer), "%s/%s/%s", mqttDeviceTopic, nameBuffer, topicBuffer);
+    if (result < 0 || result >= int(sizeof(buffer))) {
+      _logUsermodSSDR("Buffer overflow in _publishMQTT_P");
+      return;
     }
+
+    _logUsermodSSDR("Publishing to: '%s', value: '%s'", buffer, value);
+    mqtt->publish(buffer, 2, true, value);
     #endif
   }
 
-  void UsermodSSDR::_publishMQTTstr_P(const char *subTopic, String Value)
+  void UsermodSSDR::_publishMQTTint_P(const char *subTopic, int value)
   {
-    #ifndef WLED_DISABLE_MQTT
-    _logUsermodSSDR("Entering _publishMQTTstr_P topic='%s' value='%s'", subTopic, Value.c_str());
-    if (WLED_MQTT_CONNECTED) {
-      if(mqtt == NULL){
-        _logUsermodSSDR("MQTT pointer NULL");
-        return;
-      }
+    char valBuffer[12];
+    snprintf_P(valBuffer, sizeof(valBuffer), PSTR("%d"), value);
+    _publishMQTT_P(subTopic, valBuffer);
+  }
 
-      char buffer[128], nameBuffer[30], topicBuffer[30];
-
-      strlcpy(nameBuffer, reinterpret_cast<const char *>(_str_name), sizeof(nameBuffer));
-      strlcpy(topicBuffer, reinterpret_cast<const char *>(subTopic), sizeof(topicBuffer));
-
-      int result = snprintf(buffer, sizeof(buffer), "%s/%s/%s", mqttDeviceTopic, nameBuffer, topicBuffer);
-      if (result < 0 || result >= sizeof(buffer)) {
-        _logUsermodSSDR("Buffer overflow in _publishMQTTstr_P");
-        return;  // Buffer overflow check
-      }
-
-      _logUsermodSSDR("Publishing STR to: '%s', value: '%s'", buffer, Value.c_str());
-      mqtt->publish(buffer, 2, true, Value.c_str(), Value.length());
-    }
-    #endif
+  void UsermodSSDR::_publishMQTTstr_P(const char *subTopic, const String &value)
+  {
+    _publishMQTT_P(subTopic, value.c_str());
   }
 
   bool UsermodSSDR::_handleSetting(char *topic, char *payload) {
@@ -314,12 +334,7 @@
       return true;
     }
 
-    char displayMaskBuffer[30];
-    strlcpy(displayMaskBuffer, reinterpret_cast<const char *>(_str_displayMask), sizeof(displayMaskBuffer));
-
-    _logUsermodSSDR("Comparing '%s' with '%s'", topic, displayMaskBuffer);
-
-    if (strcmp(topic, displayMaskBuffer) == 0) {
+    if (strcmp_P(topic, _str_displayMask) == 0) {
       umSSDRDisplayMask = String(payload);
 
       _logUsermodSSDR("Updated displayMask to '%s'", umSSDRDisplayMask.c_str());
@@ -333,6 +348,7 @@
   void UsermodSSDR::_updateMQTT()
   {
     _publishMQTTint_P(_str_timeEnabled, umSSDRDisplayTime);
+    if (!umSSDRDisplayTime) return; // disabled: only report that
     _publishMQTTint_P(_str_ldrEnabled, umSSDREnableLDR);
     _publishMQTTint_P(_str_minBrightness, umSSDRBrightnessMin);
     _publishMQTTint_P(_str_maxBrightness, umSSDRBrightnessMax);
@@ -419,6 +435,10 @@
   void UsermodSSDR::loop() {
     #ifndef WLED_DISABLE_MQTT
     _processMqttQueue(); // apply settings queued by onMqttMessage() (network task)
+    if (_publishPending && WLED_MQTT_CONNECTED) {
+      _publishPending = false; // cleared first, so a request during publishing is kept
+      _updateMQTT();
+    }
     #endif
 
     if (!umSSDRDisplayTime || strip.isUpdating() || umSSDRMask == nullptr || externalLedOutputDisabled) {
@@ -464,7 +484,8 @@
           }
           _logUsermodSSDR("Lux=%.2f brightness=%d", lux, brightness);
 
-          uint8_t safeBrightness = (brightness > 255u) ? 255u : static_cast<uint8_t>(brightness);
+          // Never 0: bri == 0 means "switched off by the user", which stops auto brightness
+          uint8_t safeBrightness = constrain(brightness, 1, 255);
           if (bri != safeBrightness) {
             _logUsermodSSDR("Adjusting brightness based on lux value: %.2f lx, new brightness: %d", lux, safeBrightness);
             bri = safeBrightness;
@@ -482,21 +503,10 @@
     }
     if (!umSSDRDisplayTime) return; // usermod switched off: leave the strip to WLED
     if (externalLedOutputDisabled) {
-      _setAllFalse();
-      _setMaskToLeds();
+      _blankMappedLeds();
       return;
     }
     _overlaySevenSegmentDraw();
-  }
-
-  void UsermodSSDR::onStateChange(uint8_t mode) {
-    (void)mode;
-    // When disabled, clear our mask so nothing gets drawn
-    if (externalLedOutputDisabled && umSSDRMask != nullptr) {
-      _setAllFalse();
-      _setMaskToLeds();
-      _logUsermodSSDR("Cleared mask due to external disable in onStateChange");
-    }
   }
 
   /*
@@ -577,23 +587,20 @@
   }
 
   void UsermodSSDR::onMqttConnect(bool sessionPresent) {
-    if (!umSSDRDisplayTime) {
-      _logUsermodSSDR("DisplayTime disabled, skipping subscribe");
-      return;
-    }
+    // Also subscribe while disabled, so the display can be enabled over MQTT
     #ifndef WLED_DISABLE_MQTT
     if (WLED_MQTT_CONNECTED) {
       int written;
       char subBuffer[48], nameBuffer[30];
 
       // Copy PROGMEM string to local buffer
-      strlcpy(nameBuffer, reinterpret_cast<const char *>(_str_name), sizeof(nameBuffer));
+      _copyStr_P(nameBuffer, _str_name, sizeof(nameBuffer));
 
       _logUsermodSSDR("Connected. DeviceTopic='%s', GroupTopic='%s'", mqttDeviceTopic, mqttGroupTopic);
 
       if (mqttDeviceTopic[0] != 0)
       {
-        _updateMQTT();
+        _publishPending = true;
         //subscribe for sevenseg messages on the device topic
         written = snprintf(subBuffer, sizeof(subBuffer), "%s/%s/+/set", mqttDeviceTopic, nameBuffer);
         if (written < 0 || written >= int(sizeof(subBuffer))) {
@@ -621,10 +628,8 @@
 
   bool UsermodSSDR::onMqttMessage(char *topic, char *payload) {
     #ifndef WLED_DISABLE_MQTT
-    if (!umSSDRDisplayTime) return false;
-
     char nameBuffer[30], nameSegment[34];
-    strlcpy(nameBuffer, reinterpret_cast<const char *>(_str_name), sizeof(nameBuffer));
+    _copyStr_P(nameBuffer, _str_name, sizeof(nameBuffer));
     snprintf(nameSegment, sizeof(nameSegment), "/%s/", nameBuffer);
 
     char *found = strstr(topic, nameSegment);
@@ -658,10 +663,13 @@
     char *setting;
     char *value;
     while (_mqttQueue.pop(setting, value)) {
-      if (umSSDRDisplayTime) {
+      // While disabled, only the enable command is accepted
+      if (umSSDRDisplayTime || strcmp_P(setting, _str_timeEnabled) == 0) {
+        const bool wasEnabled = umSSDRDisplayTime;
         _logUsermodSSDR("Processing setting. Setting='%s', Value='%s'", setting, value);
         bool result = _handleSetting(setting, value);
         _logUsermodSSDR("Handling result: %s", result ? "success" : "failure");
+        if (!wasEnabled && umSSDRDisplayTime) _publishPending = true; // report all settings again
       }
       d_free(setting);
       d_free(value);
@@ -670,16 +678,14 @@
 
   void UsermodSSDR::addToConfig(JsonObject &root) {
      _addJSONObject(root);
-
-     if (!umSSDRDisplayTime) return;
-     _updateMQTT();
+     _publishPending = true;
   }
 
   bool UsermodSSDR::readFromConfig(JsonObject &root) {
     JsonObject top = root[FPSTR(_str_name)];
 
     if (top.isNull()) {
-      _logUsermodSSDR("%s: No config found. (Using defaults.)", reinterpret_cast<const char*>(_str_name));
+      _logUsermodSSDR("No config found. (Using defaults.)");
       return false;
     }
     umSSDRDisplayTime			= (top[FPSTR(_str_timeEnabled)] | umSSDRDisplayTime);
@@ -702,7 +708,7 @@
     umSSDRLuxMax                = top[FPSTR(_str_luxMax)] | umSSDRLuxMax;
     umSSDRInvertAutoBrightness  = top[FPSTR(_str_invertAutoBrightness)] | umSSDRInvertAutoBrightness;
 
-    _logUsermodSSDR("%s: config (re)loaded.", reinterpret_cast<const char*>(_str_name));
+    _logUsermodSSDR("config (re)loaded.");
 
     return true;
   }
