@@ -1614,6 +1614,170 @@ static const char _data_FX_MODE_2D_JACKOLANTERN[] PROGMEM = "Jack-o-Lantern@Mout
 // AI: end
 
 
+/*
+ * VU Meter — smooth volume bar with optional falling peak marker.
+ * Similar to Gravimeter, with extra smoothing and styling options.
+ * Uses AudioReactive when present; otherwise falls back to sound simulation.
+ * Sliders: Smoothing, Sensitivity, Gravity, Dynamic Brightness, Contrast Top/Bar
+ * Checks: Show Top Pixel, Noise, Scale Palette
+ */
+static constexpr int TOP_FALL_OFF_SMOOTHING = 10; // sub-pixel factor for peak position / antialiasing
+
+struct VuMeterState {
+  float topLED;           // peak position in FP units (pixel * TOP_FALL_OFF_SMOOTHING)
+  float fallVelocity;     // downward speed in FP units per frame (accelerates while falling)
+  float smoothBrightness; // bar brightness, smoothed between frames (blend 0..255)
+  float smoothBar;        // bar length, smoothed between frames
+};
+
+static void mode_vu_meter(void) {
+  if (SEGLEN == 1) FX_FALLBACK_STATIC;
+
+  const uint8_t sliderSmoothing = SEGMENT.speed;           // smooth the bar length against previous length
+  const uint8_t sliderSensitivity = SEGMENT.intensity;     // scale the audio level
+  const uint8_t sliderGravity = SEGMENT.custom1;           // how fast the top pixel accelerates while falling
+  const uint8_t sliderAudioSensitivity = SEGMENT.custom2;  // how audio level changes blending against background
+  const uint8_t sliderContrast = SEGMENT.custom3;          // custom3 is 0..31; contrast between bar and top pixel
+  const bool checkFallOff = SEGMENT.check1;                // show falling top pixel
+  const bool checkNoise = SEGMENT.check2;                  // apply color noise to the bar (when a palette is used)
+  const bool checkScalePalette = SEGMENT.check3;           // scale palette to bar height / segment
+
+  const uint8_t darkenBar = constrain(constrain(sliderContrast, 0, 16) * 16, 0, 255);  // slider 0..16 maps to 0..255, then stays at 255
+
+  constexpr unsigned dataSize = sizeof(VuMeterState);
+  if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; // allocation failed
+  VuMeterState *vuState = reinterpret_cast<VuMeterState *>(SEGENV.data);
+
+  // Audio level (AudioReactive, or sound simulation fallback like core Grav* effects)
+  um_data_t *um_data;
+  if (!UsermodManager::getUMData(&um_data, USERMOD_ID_AUDIOREACTIVE)) {
+    um_data = simulateSound(SEGMENT.soundSim);
+  }
+  float volumeLevel = *(float *)um_data->u_data[0]; // 0f..255f
+  float volumeLevelScaled = volumeLevel * (float)sliderSensitivity / 128.0f; // 0f..512f
+  // Peak marker needs one pixel of headroom; without it the bar may fill the segment.
+  const float maxBar = checkFallOff ? float(SEGLEN - 1) : float(SEGLEN);
+  float volumeScaledToSegLen = mapf(volumeLevelScaled, 0, 255, 0, maxBar);
+
+  // Smooth bar length against previous value
+  const uint16_t amplitudeIn = constrain(volumeScaledToSegLen, 0.0f, maxBar);
+  const uint16_t oldAmplitude = vuState->smoothBar;
+  vuState->smoothBar += (amplitudeIn - vuState->smoothBar) * ((256.0 - sliderSmoothing) / 256.0); // 256.0 keeps factor slightly > 0
+  if (vuState->smoothBar > maxBar) vuState->smoothBar = maxBar;
+  const uint16_t amplitude = vuState->smoothBar;
+
+  SEGMENT.fade_out(249);
+
+  uint8_t blend;
+  if (sliderAudioSensitivity > 0) {
+    const float minBrightness = 32.0f;
+    const float v = fmin(volumeLevel / 180.0f, 1.0f); // 0f .. 1f
+    const float audioBrightnessScale = (sliderAudioSensitivity / 255.0f) * (sliderAudioSensitivity / 255.0f); // quadratic mapping
+    const float audioBri = minBrightness + v * (255 - minBrightness);
+    const float barBrightness = 255 * (1.0f - audioBrightnessScale) + audioBri * audioBrightnessScale;
+
+    // Smooth the changes of the brightness against the previous value
+    const float alpha = mapf(sliderAudioSensitivity, 0, 255, 0.1, 0.5);
+    vuState->smoothBrightness += (barBrightness - vuState->smoothBrightness) * alpha;
+    blend = (uint8_t)vuState->smoothBrightness;
+  } else {
+    // no need spend cycles on the calculation, if slider is 0, then its always 255
+    blend = 255;
+  }
+
+  float noiseHeightFactor;
+  unsigned long noiseTimebase;
+  if (checkNoise) {
+    // Higher smoothing -> lower-frequency noise; scale height by SEGLEN for consistent look
+    // the factors and offsets here come from trial and error
+    const float noiseTimeFactor = sliderSmoothing / 255.0f * 32.0f + 4.0f;
+
+    // calc it relative to SEGLEN, so it looks the same no matter how long the segment is
+    noiseHeightFactor = ((255 - sliderSmoothing) / 255.0f + 560.0f) / (float)SEGLEN;
+
+    // "slow down" timebase depending on the smoothing setting to make noise more calm
+    noiseTimebase = strip.now / noiseTimeFactor;
+  }
+
+  // **** draw bar loop ****
+  for (int i = 0; i < amplitude; i++) {
+    uint8_t colorindex;
+    if (checkNoise) {
+      colorindex = perlin8((uint16_t)(i * noiseHeightFactor + noiseTimebase), 5000);
+      if (checkScalePalette) {
+        // Map noise onto the palette slice for the current bar height
+        colorindex = mapf(colorindex, 0, 255, 0.0f, (float)i / amplitude * 255.0f);
+      }
+    } else if (checkScalePalette) {
+      if (amplitude > 1) {
+        colorindex = mapf(i, 0, amplitude - 1, 0, 255);
+      } else {
+        colorindex = 0;
+      }
+    } else {
+      colorindex = mapf(i, 0, SEGLEN - 1, 0, 255);
+    }
+    uint8_t blendPixel = blend;
+    // Skip fractional fade when the bar fills the segment (frac would blank the last pixel).
+    if (i == amplitude - 1 && amplitude < SEGLEN) {
+      // draw the last pixel of the bar faded out, according to the fractional value of vuState->smoothBar,
+      // to get sub-pixel antialiasing
+      const float frac = vuState->smoothBar - (float)(int)vuState->smoothBar;
+      blendPixel = blend * frac;
+    }
+    uint32_t targetColor = SEGMENT.color_from_palette(colorindex, false, PALETTE_SOLID_WRAP, 0);
+    targetColor = color_blend(0, targetColor, darkenBar);
+    SEGMENT.setPixelColor(i, color_blend(SEGCOLOR(1), targetColor, blendPixel));
+  }
+  for (int i = amplitude; i <= oldAmplitude && i < (int)SEGLEN; i++) {
+    // draw a background pixel up to the previous amplitude, to ensure older pixels are cleanly deleted
+    SEGMENT.setPixelColor(i, SEGCOLOR(1));
+  }
+
+  // Draw falling top pixel
+  if (checkFallOff) {
+
+    // slider 16..32 maps to 255..0, 0-15 stays at 255 - 32 to have a slight overlap where both are 255
+    const uint8_t darkenTopDot = constrain(constrain(32 - sliderContrast, 0, 16) * 16, 0, 255);
+    const float gravity = 8.0f - sliderGravity / 32; // 8f...0f
+    const float peakTarget = amplitude;
+    const uint8_t peakOffset = 1;
+    if (peakTarget > vuState->topLED) {
+      const float diff = (peakTarget - vuState->topLED) / SEGLEN;
+      // Negative fall velocity so the peak jumps up a bit with large rises
+      vuState->fallVelocity = -(8.0 - gravity) * diff * 4.0;
+      vuState->topLED = min(SEGLEN - 1.0f, peakTarget + peakOffset);
+    } else if (peakTarget < vuState->topLED - peakOffset) {
+      const float fallAccel = 1 / (gravity * gravity); // fall with (1/gravity²)
+      vuState->fallVelocity += fallAccel;
+      vuState->topLED = constrain(vuState->topLED - vuState->fallVelocity / TOP_FALL_OFF_SMOOTHING, 0.0f, SEGLEN - 1);
+    }
+
+    uint32_t color;
+    if (SEGCOLOR(2) != 0) {
+      color = SEGCOLOR(2);
+    } else {
+      const uint8_t topColorIdx = min(255.0f, mapf(vuState->topLED, 0, SEGLEN - 1, 0, 255));
+      color = SEGMENT.color_from_palette(topColorIdx, false, PALETTE_SOLID_WRAP, 0);
+    }
+    color = color_blend(0, color, darkenTopDot);
+
+    // Hide at/below peakOffset when no bar; do not draw outside SEGLEN
+    if (vuState->topLED >= peakOffset && vuState->topLED < SEGLEN) {
+      const float pix = vuState->topLED;
+      const uint16_t pos = (int)pix;
+      const float frac = pix - (float)pos;
+      const uint8_t wUp = gamma8inv((uint8_t)(frac * 255.0f));
+      const uint8_t wDn = gamma8inv((uint8_t)((1.0f - frac) * 255.0f));
+      if (wDn)
+        SEGMENT.setPixelColor(pos, color_blend(SEGCOLOR(1), color, wDn));
+      if (wUp && pos + 1 < SEGLEN)
+        SEGMENT.setPixelColor(pos + 1, color_blend(SEGCOLOR(1), color, wUp));
+    }
+  }
+}
+static const char _data_FX_MODE_VU_METER[] PROGMEM = "VU Meter@Smoothing,Sensitivity,Gravity,Dynamic Brightness,Contrast Top/Bar,Show Top Pixel,Noise,Scale Palette;!,!,To;!;1v;ix=70,sx=8,c1=128,c2=200,c3=16,o1=1,o2=0,o3=0,m12=2,si=0";
+
 
 /////////////////////
 //  UserMod Class  //
@@ -1631,6 +1795,7 @@ class UserFxUsermod : public Usermod {
     strip.addEffect(255, &mode_2D_perlinscape, _data_FX_MODE_2D_PERLINSCAPE);
     strip.addEffect(255, &mode_dissolveplus, _data_FX_MODE_DISSOLVEPLUS);
     strip.addEffect(255, &mode_2D_jackolantern, _data_FX_MODE_2D_JACKOLANTERN);
+    strip.addEffect(255, &mode_vu_meter, _data_FX_MODE_VU_METER);
 
     ////////////////////////////////////////
     //  add your effect function(s) here  //
