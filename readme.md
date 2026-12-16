@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://s.wled.me/logo.svg" alt="WLED">
+  <img src="https://s.wled.me/logo.svg" alt="WLED"><br>
   <a href="https://github.com/wled-dev/WLED/releases"><img src="https://img.shields.io/github/release/wled-dev/WLED.svg?style=flat-square"></a>
   <a href="https://raw.githubusercontent.com/wled-dev/WLED/main/LICENSE"><img src="https://img.shields.io/github/license/wled-dev/wled?color=blue&style=flat-square"></a>
   <a href="https://wled.discourse.group"><img src="https://img.shields.io/discourse/topics?colorB=blue&label=forum&server=https%3A%2F%2Fwled.discourse.group%2F&style=flat-square"></a>
@@ -14,10 +14,6 @@
 A fast and feature-rich firmware for ESP32 microcontrollers to control addressable LEDs — from simple strips to large 2D matrices and HUB75 panels.
 
 Originally created by [Aircoookie](https://github.com/Aircoookie), now maintained by a community of contributors under the stewardship of the Open Home Foundation.
-
-<p align="center">
-  <img src="https://s.wled.me/ohf_project.png" alt="A project from the Open Home Foundation">
-</p>
 
 ## 🤝 Contributing
 
@@ -103,6 +99,10 @@ Check out the WLED [Discourse forum](https://wled.discourse.group)!
 If you'd like to reach the original creator privately: [christian.schwinne@openhomefoundation.org](mailto:christian.schwinne@openhomefoundation.org).
 
 If WLED brightens up your day, you can send a gift to its individual maintainers (sponsor buttons above!) and [support the Open Home Foundation](https://www.openhomefoundation.org/structure/#support-our-work).
+
+<p align="center">
+  <a href="https://openhomefoundation.org"><img src="https://s.wled.me/ohf_project.png" alt="A project from the Open Home Foundation"></a>
+</p>
 
 ---
 
