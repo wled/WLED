@@ -125,12 +125,12 @@
 <option value="1"${(type==1) ? ' selected':''}>WPA/WPA2-Enterprise</option>
 </select><br>
 <div id="IDS${i}" style="${(type==0) ? 'display:none;':''}">
-Anonymous identity:<br><input type="text" id="EA${i}" name="EA${i}" maxlength="64" value="${anon}"><br>
-Identity:<br><input type="text" id="EI${i}" name="EI${i}" maxlength="64" value="${ident}"><br>
+Anonymous identity:<br><input type="text" id="EA${i}" name="EA${i}" maxlength="64" value="${esc(anon)}"><br>
+Identity:<br><input type="text" id="EI${i}" name="EI${i}" maxlength="64" value="${esc(ident)}"><br>
 </div>`;
 			}
 			var b = `<div id="net${i}"><hr class="sml">
-Network name (SSID${i==0?", empty to not connect":""}):<br><input type="text" id="CS${i}" name="CS${i}" maxlength="32" value="${ssid}" ${i>0?"required":""}><br>
+Network name (SSID${i==0?", empty to not connect":""}):<br><input type="text" id="CS${i}" name="CS${i}" maxlength="32" value="${esc(ssid)}" ${i>0?"required":""}><br>
 ${encryptionTypeField}
 Network password:<br><input type="password" name="PW${i}" maxlength="64" value="${pass}"><br>
 BSSID (optional):<br><input type="text" id="BS${i}" name="BS${i}" maxlength="12" value="${bssid}"><br>
@@ -238,9 +238,11 @@ Static subnet mask:<br>
 			<option value="15">QuinLED v4 Octa</option>
 			<option value="10">Serg74-ETH32</option>
 			<option value="5">TwilightLord-ESP32</option>
-			<option value="3">WESP32</option>
+			<option value="3">WESP32 (Rev ≤6)</option>
+			<option value="17">WESP32 (Rev 7+)</option>
 			<option value="1">WT32-ETH01</option>
 			<option value="13">Gledopto</option>
+			<option value="16">Domraem-ETHV1</option>
 		</select><br><br>
 	</div>
 	<div class="sec">

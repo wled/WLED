@@ -1,0 +1,69 @@
+/* LED type definitions, loaded and parsed by the settings UI.
+	 Note: comments are stripped from this file when minifying it in cdata.js
+   Additional user-defined single-wire digital types can be provided by uploading customledtypes.json to the filesystem
+
+Example for customledtypes.json
+[
+  {
+    "t": "D", "n": "WS2812 RGB_FAST", "cm": "213", "t0h": 200, "t0l": 800, "t1h": 600, "t1l": 400, "trst": 60 
+	}
+]
+
+ Parameters:
+ "i" = firmware type ID. Required for legacy types and "dynamic" types needing firmware-specific handling
+       (like per frame prefix, etc.); it must match a TYPE_* ID in const.h
+ "dyn" = dynamic type with a firmware ID (see above) note: must not be set for legacy types!
+ "t" = type: D=digital, 2P=clock+data, A...=analog/PWM, N=network, H=HUB75, empty=on/off
+ "n" = display name
+ "cm" = channel map: 1=R, 2=G, 3=B, 4=W, 5=WW, 6=CW; order matters for digital types
+ "cinv" = list of inverted channels, { "cm": "213", "cinv": 23 } inverts red and blue, use an array for channels >= 10 "cinv": [1, 4, 12]
+ "16bit" = 16-bit per color channel
+ "inv" = invert output signal
+ "refr" = off-refresh required (send updates even if off to prevent LEDs going to "demo mode")
+ "t0h", "t0l", "t1h", "t1l" = 0/1 bit high/low timings in ns
+ "trst" = reset time in us
+ "pre", "suf" = prefix/suffix bytes in hex sent for each frame ("dyn" if firmware-generated per frame)
+*/
+
+[
+	{ "i": 22, "t": "D", "n": "WS281x RGB",           "cm": "213",    "t0h": 300, "t0l": 900,  "t1h": 700,  "t1l": 500,  "trst": 300 },
+	{ "i": 24, "t": "D", "n": "400kHz RGB",           "cm": "213",    "t0h": 800, "t0l": 1700, "t1h": 1600, "t1l": 900,  "trst": 300 },
+	{ "i": 25, "t": "D", "n": "TM1829 RGB",           "cm": "312",    "t0h": 300, "t0l": 900,  "t1h": 800,  "t1l": 400,  "trst": 200, "inv": 1 },
+	{ "i": 26, "t": "D", "n": "UCS8903 RGB",          "cm": "123",    "t0h": 420, "t0l": 850,  "t1h": 840,  "t1l": 430,  "trst": 300, "16bit": 1 },
+	{ "i": 27, "t": "D", "n": "APA106/PL9823 RGB",    "cm": "213",    "t0h": 350, "t0l": 1350, "t1h": 1350, "t1l": 350,  "trst": 50 },
+	{ "i": 33, "t": "D", "n": "TM1914 RGB",           "cm": "213",    "t0h": 360, "t0l": 890,  "t1h": 720,  "t1l": 530,  "trst": 250, "inv": 1, "pre": "ffffff000000" },
+	{ "i": 30, "t": "D", "n": "SK6812/WS2814 RGBW",   "cm": "2134",   "t0h": 300, "t0l": 900,  "t1h": 700,  "t1l": 500,  "trst": 200 },
+	{ "i": 29, "t": "D", "n": "UCS8904 RGBW",         "cm": "1234",   "t0h": 420, "t0l": 850,  "t1h": 840,  "t1l": 430,  "trst": 300, "16bit": 1 },
+	{          "t": "D", "n": "UCS7604 RGBW",         "cm": "1234",   "t0h": 420, "t0l": 850,  "t1h": 840,  "t1l": 430,  "trst": 300, "16bit": 1, "pre": "ffffffffffff00038b0f0f0f0f0000" },
+	{ "i": 31, "t": "D", "n": "TM1814 RGBW",          "cm": "4123",   "t0h": 360, "t0l": 890,  "t1h": 720,  "t1l": 530,  "trst": 250, "inv": 1, "refr": 1, "pre": "dyn" },
+	{ "i": 35, "t": "D", "n": "TM1815 RGBW",          "cm": "4123",   "t0h": 740, "t0l": 1780, "t1h": 1440, "t1l": 1060, "trst": 200, "inv": 1, "refr": 1, "pre": "dyn", "dyn": 1 },
+	{ "i": 28, "t": "D", "n": "FW1906/WS2811 RGBCCT", "cm": "213650", "t0h": 400, "t0l": 850,  "t1h": 800,  "t1l": 450,  "trst": 300 },
+	{ "i": 32, "t": "D", "n": "WS2805 RGBCCT",        "cm": "21356",  "t0h": 300, "t0l": 790,  "t1h": 790,  "t1l": 300,  "trst": 300 },
+	{ "i": 34, "t": "D", "n": "SM16825 RGBCCT",       "cm": "12365",  "t0h": 300, "t0l": 900,  "t1h": 900,  "t1l": 300,  "trst": 250, "16bit": 1, "suf": "ffffff9f" },
+	{          "t": "D", "n": "SM8605G RGBCCT",       "cm": "12365",  "t0h": 320, "t0l": 960,  "t1h": 960,  "t1l": 320,  "trst": 300, "16bit": 1, "suf": "001861861800" },
+	{          "t": "D", "n": "WS2915 RGBCCT",        "cm": "12365",  "t0h": 300, "t0l": 900,  "t1h": 700,  "t1l": 500,  "trst": 300, "16bit": 1, "pre": "ffffff80" },
+	{ "i": 19, "t": "D", "n": "WS2811 White",         "cm": "444",    "t0h": 300, "t0l": 900,  "t1h": 700,  "t1l": 500,  "trst": 300 },
+	{ "i": 21, "t": "D", "n": "WS281x WWA",           "cm": "655",    "t0h": 300, "t0l": 900,  "t1h": 700,  "t1l": 500,  "trst": 300 },
+	{ "i": 39, "t": "D", "n": "Custom",               "cm": "213",    "t0h": 300, "t0l": 900,  "t1h": 700,  "t1l": 500,  "trst": 300 },
+
+	{ "i": 50, "t": "2P", "n": "WS2801 RGB",  "cm": "132" },
+	{ "i": 51, "t": "2P", "n": "APA102 RGB",  "cm": "321" },
+	{ "i": 52, "t": "2P", "n": "LPD8806 RGB", "cm": "213" },
+	{ "i": 54, "t": "2P", "n": "LPD6803 RGB", "cm": "213" },
+	{ "i": 53, "t": "2P", "n": "P9813 RGB",   "cm": "321" },
+
+	{ "i": 40, "t": "",      "n": "On/Off",     "cm": "0" },
+	{ "i": 41, "t": "A",     "n": "PWM White",  "cm": "4" },
+	{ "i": 42, "t": "AA",    "n": "PWM CCT",    "cm": "56" },
+	{ "i": 43, "t": "AAA",   "n": "PWM RGB",    "cm": "123" },
+	{ "i": 44, "t": "AAAA",  "n": "PWM RGBW",   "cm": "1234" },
+	{ "i": 45, "t": "AAAAA", "n": "PWM RGBCCT", "cm": "12356" },
+
+	{ "i": 80, "t": "N", "n": "DDP RGB (network)",      "cm": "123" },
+	{ "i": 82, "t": "N", "n": "Art-Net RGB (network)",  "cm": "123" },
+	{ "i": 88, "t": "N", "n": "DDP RGBW (network)",     "cm": "1234" },
+	{ "i": 89, "t": "N", "n": "Art-Net RGBW (network)", "cm": "1234" },
+
+	{ "i": 65, "t": "H", "n": "HUB75 (Half Scan)",    "cm": "123" },
+	{ "i": 66, "t": "H", "n": "HUB75 (Quarter Scan)", "cm": "123" }
+]
