@@ -199,7 +199,6 @@
 
   // Blank every LED that is assigned to the display and leave all other LEDs alone
   void UsermodSSDR::_blankMappedLeds() {
-    if (umSSDRInverted) return; // background is lit: not drawing the digits already hides them
     String *maps[] = {&umSSDRHours, &umSSDRMinutes, &umSSDRSeconds, &umSSDRColons,
                       &umSSDRLight, &umSSDRDays, &umSSDRMonths, &umSSDRYears};
     for (String *map : maps) _blankMap(map);
