@@ -56,9 +56,13 @@ class SyslogPrinter : public Print {
     bool _hasAttemptedResolve = false;     // ensures the very first attempt isn't delayed by the backoff above
 
     // begin() changes host and port from the web server task while another task may be
-    // sending. It must neither wait nor fail, so there is no lock: the version is odd
-    // during a change, and a copy is only used if the version was even and stayed the same.
+    // sending. It must neither wait nor fail, so there is no lock: senders never read
+    // syslogHost and syslogPort, but this copy of them. The version is odd while it is
+    // replaced, and what was read only counts if the version was even and stayed the same.
+    static constexpr size_t SYSLOG_HOST_PORT_WORDS = 9;
+    std::atomic<uint32_t> _hostPort[SYSLOG_HOST_PORT_WORDS] = {};
     std::atomic<unsigned> _configVersion{0};
+    struct HostPort;
     struct Endpoint; // copy of host and port that belong together
     bool copyEndpoint(Endpoint &ep) const;
     bool resolveHostname(Endpoint &ep);
@@ -66,9 +70,9 @@ class SyslogPrinter : public Print {
     String _lastErrorMessage;
 
     // Syslog configuration - using globals from wled.h
-    uint8_t _facility;  // Internal copy of syslogFacility (from wled.h), fixed to SYSLOG_LOCAL0
-    uint8_t _severity;  // Internal copy of syslogSeverity (from wled.h), fixed to SYSLOG_DEBUG
-    uint8_t _protocol;  // Internal copy of syslogProtocol (from wled.h), fixed to SYSLOG_PROTO_BSD
+    std::atomic<uint8_t> _facility;  // Internal copy of syslogFacility (from wled.h), fixed to SYSLOG_LOCAL0
+    std::atomic<uint8_t> _severity;  // Internal copy of syslogSeverity (from wled.h), fixed to SYSLOG_DEBUG
+    std::atomic<uint8_t> _protocol;  // Internal copy of syslogProtocol (from wled.h), fixed to SYSLOG_PROTO_BSD
     String _appName;
 
     // Cache of the space-to-underscore-cleaned serverDescription, so every
