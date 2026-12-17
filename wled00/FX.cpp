@@ -6700,9 +6700,9 @@ void mode_2Dscrollingtext(void) {
   bool useCustomFont = SEGMENT.check2;
   uint8_t fontNum = map(SEGMENT.custom2, 0, 255, 0, 4);
 
-  // letters orientation: -2/+2 = upside down, -1 = 90Â° clockwise, 0 = normal, 1 = 90Â° counterclockwise
+  // letters orientation: -2/+2 = upside down, -1 = 90° clockwise, 0 = normal, 1 = 90° counterclockwise
   const int8_t rotate = map(SEGMENT.custom3, 0, 31, -2, 2);
-  const bool isRotated = (rotate == 1 || rotate == -1); // +/- 90Â° rotated, swap width and height for calculations
+  const bool isRotated = (rotate == 1 || rotate == -1); // +/- 90° rotated, swap width and height for calculations
 
   // Load the font
   if (!fontManager.loadFont(fontNum, text, useCustomFont)) return; // note: FontManageraccess can lead to crashes if font loading fails due to low heap
@@ -6785,8 +6785,8 @@ void mode_2Dscrollingtext(void) {
     uint32_t unicode = utf8_decode(&text[idx], &charLen);
     idx += charLen;
     int unrotatedWidth = fontManager.getGlyphWidth(unicode);
-    int glyphWidth  = isRotated ? fontHeight     : unrotatedWidth;  // use font height for width if 90Â° rotated
-    int glyphHeight = isRotated ? unrotatedWidth : fontHeight;      // use (variable) glyph-width for height if 90Â° rotated
+    int glyphWidth  = isRotated ? fontHeight     : unrotatedWidth;  // use font height for width if 90° rotated
+    int glyphHeight = isRotated ? unrotatedWidth : fontHeight;      // use (variable) glyph-width for height if 90° rotated
     int drawX = int(cols) - int(SEGENV.aux0) + currentXOffset;      // aux0 is (scrolling) offset, no offset position is right side boarder (cols)
     if (drawX >= cols) break; // skip if character is off-screen on the right
     int advance = glyphWidth + letterSpacing;
@@ -8476,7 +8476,7 @@ void mode_particlefireworks(void) {
         circularexplosion = true;
         speed = 2 + hw_random16(3) + ((SEGMENT.intensity >> 6));
         currentspeed = speed;
-        angleincrement = 2730 + hw_random16(5461); // minimum 15Â° + random(30Â°)
+        angleincrement = 2730 + hw_random16(5461); // minimum 15° + random(30°)
         angle = hw_random16(); // random start angle
         baseangle = angle; // save base angle for modulation
         percircle = 0xFFFF / angleincrement + 1; // number of particles to make complete circles
@@ -8894,7 +8894,7 @@ void mode_particlebox(void) {
     if (SEGMENT.check2) { // washing machine
       int speed = tristate_square8(strip.now >> 7, 90, 15) / ((400 - SEGMENT.speed) >> 3);
       SEGENV.aux0 += speed;
-      if (speed == 0) SEGENV.aux0 = 190; //down (= 270Â°)
+      if (speed == 0) SEGENV.aux0 = 190; //down (= 270°)
     }
     else
       SEGENV.aux0 -= increment;
@@ -9160,11 +9160,11 @@ void mode_particleattractor(void) {
   if (SEGMENT.call % 5 == 0)
     PartSys->sources[0].source.hue++;
 
-  SEGENV.aux0 += 256; // emitting angle, one full turn in 255 frames (0xFFFF is 360Â°)
+  SEGENV.aux0 += 256; // emitting angle, one full turn in 255 frames (0xFFFF is 360°)
   if (SEGMENT.call % 2 == 0) // alternate direction of emit
     PartSys->angleEmit(PartSys->sources[0], SEGENV.aux0, 12);
   else
-    PartSys->angleEmit(PartSys->sources[0], SEGENV.aux0 + 0x7FFF, 12); // emit at 180Â° as well
+    PartSys->angleEmit(PartSys->sources[0], SEGENV.aux0 + 0x7FFF, 12); // emit at 180° as well
   // apply force
   uint32_t strength = SEGMENT.speed;
   um_data_t *um_data;
@@ -9404,7 +9404,7 @@ static const char _data_FX_MODE_PARTICLECIRCULARGEQ[] PROGMEM = "PS GEQ Nova@Spe
 /*
   Particle replacement of Ghost Rider by DedeHai (Damian Schneider), original FX by stepko adapted by Blaz Kristan (AKA blazoncek)
 */
-#define MAXANGLESTEP 2200 //32767 means 180Â°
+#define MAXANGLESTEP 2200 //32767 means 180°
 void mode_particleghostrider(void) {
   ParticleSystem2D *PartSys = nullptr;
   PSsettings2D ghostsettings;
@@ -9456,7 +9456,7 @@ void mode_particleghostrider(void) {
   ghostsettings.bounceY = SEGMENT.check2;
 
   SEGENV.aux0 += (int32_t)SEGENV.step; // step is angle increment
-  uint16_t emitangle = SEGENV.aux0 + 32767; // +180Â°
+  uint16_t emitangle = SEGENV.aux0 + 32767; // +180°
   int32_t speed = map(SEGMENT.speed, 0, 255, 12, 64);
   PartSys->sources[0].source.vx = ((int32_t)cos16_t(SEGENV.aux0) * speed) / (int32_t)32767;
   PartSys->sources[0].source.vy = ((int32_t)sin16_t(SEGENV.aux0) * speed) / (int32_t)32767;
