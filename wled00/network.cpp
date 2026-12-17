@@ -494,7 +494,8 @@ void WiFiEvent(WiFiEvent_t event)
 #endif
 
 // Run fn() with exclusive access to the lwIP core (netif list, addresses).
-// Must not be called from the tcpip thread itself (fine for AsyncTCP/web server handlers).
+// Must not be called from the tcpip thread itself, nor while already holding the lwIP core lock (not recursive);
+// fine for AsyncTCP/web server handlers.
 template <typename F>
 static inline void withTcpipCore(F&& fn) {
 #if NO_SYS
@@ -583,13 +584,15 @@ static struct netif* findNetifByAddr(const ip_addr_t& dest) {
 }
 
 // Is src on the same network as the interface that owns dest (the address the request arrived on)?
+// src and dest may differ in address family (e.g. an IPv4 Origin header host for a request received over IPv6):
+// src is compared with the interface's address of src's own family.
 // With allowPrivateRanges, any private/link-local source is also accepted.
 bool isLocalClient(const IPAddress& srcIP, const IPAddress& destIP, bool allowPrivateRanges) {
   const ip_addr_t src  = toLwipAddr(srcIP);
   const ip_addr_t dest = toLwipAddr(destIP);
 
-  if (IP_GET_TYPE(&src) != IP_GET_TYPE(&dest)) return false;
   if (ip_addr_isloopback(&src) && ip_addr_isloopback(&dest)) return true;
+  if (allowPrivateRanges && isPrivateOrLocalAddress(src)) return true;
 
   bool matched = false;
   withTcpipCore([&] {
@@ -597,7 +600,8 @@ bool isLocalClient(const IPAddress& srcIP, const IPAddress& destIP, bool allowPr
     if (nif == nullptr) return;
 
     if (IP_IS_V4_VAL(src)) {
-      matched = ip4_addr_netcmp(ip_2_ip4(&src), netif_ip4_addr(nif), netif_ip4_netmask(nif));
+      // an interface without IPv4 address has netmask 0.0.0.0, which would match any source
+      matched = !ip4_addr_isany_val(*netif_ip4_addr(nif)) && ip4_addr_netcmp(ip_2_ip4(&src), netif_ip4_addr(nif), netif_ip4_netmask(nif));
     }
 #if LWIP_IPV6
     else {
@@ -606,7 +610,6 @@ bool isLocalClient(const IPAddress& srcIP, const IPAddress& destIP, bool allowPr
       }
     }
 #endif
-    if (!matched && allowPrivateRanges) matched = isPrivateOrLocalAddress(src);
   });
 
   return matched;

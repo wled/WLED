@@ -68,10 +68,11 @@ static bool isIp(const String &str) {
   return true;
 }
 
-static bool isLocalClient(AsyncWebServerRequest *request, bool allowPrivateRanges = false) {
+// client of this request is on the network of the interface it arrived on (or, with allowPrivateRanges, any private address)
+static bool isRequestFromLocalClient(AsyncWebServerRequest *request, bool allowPrivateRanges = false) {
   const IPAddress client = request->client()->remoteIP();
   const IPAddress local = request->client()->localIP();
-  return ::isLocalClient(client, local, allowPrivateRanges);
+  return isLocalClient(client, local, allowPrivateRanges);
 }
 
 /*
@@ -666,7 +667,7 @@ void initServer()
       }
 
       // Privilege checks
-      if (((otaSameSubnet && !isLocalClient(request)) && !strlen(settingsPIN)) || (!otaSameSubnet && !isLocalClient(request, true))) {
+      if (((otaSameSubnet && !isRequestFromLocalClient(request)) && !strlen(settingsPIN)) || (!otaSameSubnet && !isRequestFromLocalClient(request, true))) {
         DEBUG_PRINTLN(F("Attempted OTA update from different/non-local subnet!"));
         serveMessage(request, 401, FPSTR(s_accessdenied), F("Client is not on local subnet."), 254);
         setOTAReplied(request);
@@ -718,7 +719,7 @@ void initServer()
   },[](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool isFinal){
     if (index == 0) {
       // Privilege checks
-      if (((otaSameSubnet && !isLocalClient(request)) && !strlen(settingsPIN)) || (!otaSameSubnet && !isLocalClient(request, true))) {
+      if (((otaSameSubnet && !isRequestFromLocalClient(request)) && !strlen(settingsPIN)) || (!otaSameSubnet && !isRequestFromLocalClient(request, true))) {
         DEBUG_PRINTLN(F("Attempted bootloader update from different/non-local subnet!"));
         serveMessage(request, 401, FPSTR(s_accessdenied), F("Client is not on local subnet."), 254);
         setBootloaderOTAReplied(request);
@@ -918,7 +919,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
   }
 
   if (post) { //settings/set POST request, saving
-    if (!isLocalClient(request, true)) { // includes same subnet check
+    if (!isRequestFromLocalClient(request, true)) { // includes same subnet check
       serveMessage(request, 401, FPSTR(s_accessdenied), FPSTR(s_redirecting), 123);
       return;
     }
@@ -980,7 +981,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #ifndef WLED_DISABLE_OTA
     case SUBPAGE_UPDATE  :  content = PAGE_update;        len = PAGE_update_length;
       #ifdef ARDUINO_ARCH_ESP32
-      if (request->hasArg(F("revert")) && isLocalClient(request, true) && isTrustedSource(request, true) && Update.canRollBack()) {
+      if (request->hasArg(F("revert")) && isRequestFromLocalClient(request, true) && isTrustedSource(request, true) && Update.canRollBack()) {
         doReboot = Update.rollBack();
         if (doReboot) {
           serveMessage(request, 200, F("Reverted to previous version!"), FPSTR(s_rebooting), 133);
