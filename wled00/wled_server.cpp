@@ -68,21 +68,11 @@ static bool isIp(const String &str) {
   return true;
 }
 
-static bool inSubnet(const IPAddress &ip, const IPAddress &subnet, const IPAddress &mask) {
-  return (((uint32_t)ip & (uint32_t)mask) == ((uint32_t)subnet & (uint32_t)mask));
-}
-
-// same network as WLED: station/Ethernet subnet, or the WLED AP subnet while the AP is active
-bool inSameSubnet(const IPAddress &client) {
-  return inSubnet(client, WLEDNetwork.localIP(), WLEDNetwork.subnetMask())
-      || (apActive && inSubnet(client, IPAddress(4,3,2,0), IPAddress(255,255,255,0)));
-}
-
-static bool inLocalSubnet(const IPAddress &client) {
-  return  inSubnet(client, IPAddress(10,0,0,0),    IPAddress(255,0,0,0))                  // 10.x.x.x
-      ||  inSubnet(client, IPAddress(192,168,0,0), IPAddress(255,255,0,0))                // 192.168.x.x
-      ||  inSubnet(client, IPAddress(172,16,0,0),  IPAddress(255,240,0,0))                // 172.16.x.x
-      ||  inSameSubnet(client);                                                           // same subnet as WLED device or WLED AP
+// client of this request is on the network of the interface it arrived on (or, with allowPrivateRanges, any private address)
+static bool isRequestFromLocalClient(AsyncWebServerRequest *request, bool allowPrivateRanges = false) {
+  const IPAddress client = request->client()->remoteIP();
+  const IPAddress local = request->client()->localIP();
+  return isLocalClient(client, local, allowPrivateRanges);
 }
 
 /*
@@ -137,8 +127,8 @@ static bool hasLocalHostSuffix(const char *host, size_t len) {
 
 // true for host names / addresses that cannot belong to a public website: private, loopback and link-local IPs,
 // names with a local-only suffix (see localHostSuffixes) and single-label names (e.g. "wled").
-// host is not null-terminated and may include a port.
-static bool isLocalHost(const char *host, size_t len) {
+// host is not null-terminated and may include a port. local is the address the request arrived on.
+static bool isLocalHost(const char *host, size_t len, const IPAddress &local) {
   if (len == 0) return false;
   if (host[0] == '[') { // IPv6 literal (browsers send it in compressed lowercase form), prep for eventual IPv6 support
     if (len >= 5 && strncmp_P(host, PSTR("[::1]"), 5) == 0) return true; // loopback
@@ -159,9 +149,8 @@ static bool isLocalHost(const char *host, size_t len) {
   buf[len] = '\0';
   IPAddress ip;
   if (strspn(buf, "0123456789.") != len || !ip.fromString(buf)) return false; // only IPv4 literals
-  return inLocalSubnet(ip)
-      || inSubnet(ip, IPAddress(127,0,0,0),   IPAddress(255,0,0,0))    // loopback
-      || inSubnet(ip, IPAddress(169,254,0,0), IPAddress(255,255,0,0)); // link-local
+  return isLocalClient(ip, local, true) // private, link-local, or same subnet as the receiving interface
+      || ip[0] == 127;                   // loopback
 }
 
 // Check whether a request to a sensitive endpoint may be a cross-site request forgery.
@@ -182,7 +171,7 @@ bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence) {
       const AsyncWebHeader *host = request->getHeader(F("Host"));
       bool isIpAddress = srcHost[0] == '[' || strspn(srcHost, "0123456789.:") == srcLen; // IPv4[:port] or [IPv6]
       if (isIpAddress && host && host->value().length() == srcLen && strncasecmp(srcHost, host->value().c_str(), srcLen) == 0) return true; // same origin by (public) IP address; host names must be local (DNS rebinding)
-      if (isLocalHost(srcHost, srcLen)) return true; // other service on the local network
+      if (isLocalHost(srcHost, srcLen, request->client()->localIP())) return true; // other service on the local network
     }
   }
   DEBUG_PRINTF_P(PSTR("Block possible CSRF to %s from %s\n"), request->url().c_str(), src ? src->value().c_str() : "(no origin)");
@@ -678,8 +667,7 @@ void initServer()
       }
 
       // Privilege checks
-      IPAddress client  = request->client()->remoteIP();
-      if (((otaSameSubnet && !inSameSubnet(client)) && !strlen(settingsPIN)) || (!otaSameSubnet && !inLocalSubnet(client))) {        
+      if (((otaSameSubnet && !isRequestFromLocalClient(request)) && !strlen(settingsPIN)) || (!otaSameSubnet && !isRequestFromLocalClient(request, true))) {
         DEBUG_PRINTLN(F("Attempted OTA update from different/non-local subnet!"));
         serveMessage(request, 401, FPSTR(s_accessdenied), F("Client is not on local subnet."), 254);
         setOTAReplied(request);
@@ -731,8 +719,7 @@ void initServer()
   },[](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool isFinal){
     if (index == 0) {
       // Privilege checks
-      IPAddress client = request->client()->remoteIP();
-      if (((otaSameSubnet && !inSameSubnet(client)) && !strlen(settingsPIN)) || (!otaSameSubnet && !inLocalSubnet(client))) {
+      if (((otaSameSubnet && !isRequestFromLocalClient(request)) && !strlen(settingsPIN)) || (!otaSameSubnet && !isRequestFromLocalClient(request, true))) {
         DEBUG_PRINTLN(F("Attempted bootloader update from different/non-local subnet!"));
         serveMessage(request, 401, FPSTR(s_accessdenied), F("Client is not on local subnet."), 254);
         setBootloaderOTAReplied(request);
@@ -932,8 +919,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
   }
 
   if (post) { //settings/set POST request, saving
-    IPAddress client = request->client()->remoteIP();
-    if (!inLocalSubnet(client)) { // includes same subnet check
+    if (!isRequestFromLocalClient(request, true)) { // includes same subnet check
       serveMessage(request, 401, FPSTR(s_accessdenied), FPSTR(s_redirecting), 123);
       return;
     }
@@ -995,7 +981,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #ifndef WLED_DISABLE_OTA
     case SUBPAGE_UPDATE  :  content = PAGE_update;        len = PAGE_update_length;
       #ifdef ARDUINO_ARCH_ESP32
-      if (request->hasArg(F("revert")) && inLocalSubnet(request->client()->remoteIP()) && isTrustedSource(request, true) && Update.canRollBack()) {
+      if (request->hasArg(F("revert")) && isRequestFromLocalClient(request, true) && isTrustedSource(request, true) && Update.canRollBack()) {
         doReboot = Update.rollBack();
         if (doReboot) {
           serveMessage(request, 200, F("Reverted to previous version!"), FPSTR(s_rebooting), 133);
