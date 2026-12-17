@@ -430,8 +430,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       printSetFormValue(settingsScript,ma,bus->getMaxCurrent());
       printSetFormValue(settingsScript,hs,bus->getCustomText().c_str());
       // Custom bus: send per-channel config fields (active for any digital type when customized)
-      if (bus->getBusProperties().custom) {
-        const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+      const WLEDpixelBus::BusProperties *cbp = bus->getBusProperties();
+      if (cbp && cbp->custom) {
+        const WLEDpixelBus::BusProperties &cb = *cbp;
         char cben[7]  = "CBen";  cben[4]  = offset+s; cben[5]  = 0; // customize enabled
         char cbch[7]  = "CBch";  cbch[4]  = offset+s; cbch[5]  = 0; // channel count
         char cbinv[7] = "CBinv"; cbinv[5] = offset+s; cbinv[6] = 0; // invert output

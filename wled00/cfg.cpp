@@ -1078,8 +1078,9 @@ void serializeConfig(JsonObject root) {
     setConfigValue(ins, F("drv"), bus->getDriverType());
     setConfigValue(ins, F("text"), bus->getCustomText());
     setConfigValue(ins, F("bsf"), bus->getBusSpeedFactor());
-    if (bus->isDigital() && !bus->is2Pin()) { // always store full wire layout & timings for single-wire digital buses
-      const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+    const WLEDpixelBus::BusProperties *cbp = bus->getBusProperties();
+    if (bus->isDigital() && !bus->is2Pin() && cbp) { // always store full wire layout & timings for single-wire digital buses
+      const WLEDpixelBus::BusProperties &cb = *cbp;
       if (cb.custom) setConfigValue(ins, F("cst"), true);
       setConfigValue(ins, F("cch"), cb.numChannels);
       JsonArray cmap = ins.createNestedArray(F("cmap"));

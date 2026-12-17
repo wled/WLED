@@ -131,13 +131,6 @@ uint32_t Bus::autoWhiteCalc(uint32_t c, CctPixel &cctResult, int16_t cctValue) c
   return c;
 }
 
-// Default implementation for Bus::getBusProperties() — returns static defaults.
-// BusDigital and BusPlaceholder return their stored properties instead.
-const WLEDpixelBus::BusProperties& Bus::getBusProperties() const {
-  static const WLEDpixelBus::BusProperties _defaultProperties;
-  return _defaultProperties;
-}
-
 BusDigital::BusDigital(const BusConfig &bc)
 : Bus(bc.type, bc.start, bc.autoWhite, bc.count, bc.reversed, (bc.refreshReq || bc.type == TYPE_TM1814 || bc.type == TYPE_TM1815))
 , _skip(bc.skipAmount) //sacrificial pixels
