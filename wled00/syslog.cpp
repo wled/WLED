@@ -35,6 +35,18 @@ void SyslogPrinter::unlock() {
   #endif
 }
 
+void SyslogPrinter::enterConfig() {
+  #ifdef ARDUINO_ARCH_ESP32
+    portENTER_CRITICAL(&_configMux);
+  #endif
+}
+
+void SyslogPrinter::exitConfig() {
+  #ifdef ARDUINO_ARCH_ESP32
+    portEXIT_CRITICAL(&_configMux);
+  #endif
+}
+
 void SyslogPrinter::begin(const char* host, uint16_t port,
 					  uint8_t facility, uint8_t severity, uint8_t protocol) {
 
@@ -44,19 +56,19 @@ void SyslogPrinter::begin(const char* host, uint16_t port,
   DEBUG_PRINTF_P(PSTR(" Port:      %u\n"), (unsigned)port);
   DEBUG_PRINTF_P(PSTR("======================================\n"));
 
-  // Settings are saved from the web server task while other tasks may be
-  // sending, so change the config only while holding the send lock. If the
-  // lock times out, apply anyway: a lost settings change is worse.
-  bool locked = lock();
+  enterConfig();
   if (host != syslogHost) strlcpy(syslogHost, host, sizeof(syslogHost));
   syslogPort = port;
   _facility = facility;
   _severity = severity;
   _protocol = protocol;
 
-  // clear any cached IP so resolveHostname() will run next write()  
+  // clear any cached IP so resolveHostname() will run next write(), without
+  // waiting for the retry delay of the previous host
   syslogHostIP = IPAddress(0,0,0,0);
-  if (locked) unlock();
+  _hasAttemptedResolve = false;
+  _configVersion++;
+  exitConfig();
 }
 
 void SyslogPrinter::setAppName(const String &appName) {
@@ -66,11 +78,19 @@ void SyslogPrinter::setAppName(const String &appName) {
   if (locked) unlock();
 }
 
-bool SyslogPrinter::resolveHostname() {
+// Caller holds the lock.
+bool SyslogPrinter::resolveHostname(IPAddress &ip) {
   if (!WLED_CONNECTED || !syslogEnabled) return false;
+
+  char host[sizeof(syslogHost)];
+  enterConfig();
+  ip = syslogHostIP;
+  strlcpy(host, syslogHost, sizeof(host));
+  unsigned version = _configVersion;
+  exitConfig();
   
   // If we already have an IP or can parse the hostname as an IP, use that
-  if (syslogHostIP || syslogHostIP.fromString(syslogHost)) {
+  if (ip != IPAddress(0, 0, 0, 0) || ip.fromString(host)) {
     return true;
   }
 
@@ -86,24 +106,32 @@ bool SyslogPrinter::resolveHostname() {
   #endif
 
   unsigned long now = millis();
-  if (_hasAttemptedResolve && (now - _lastResolveAttempt < SYSLOG_RESOLVE_RETRY_MS)) {
-    return false;
+  enterConfig();
+  bool tooEarly = _hasAttemptedResolve && (now - _lastResolveAttempt < SYSLOG_RESOLVE_RETRY_MS);
+  if (!tooEarly && version == _configVersion) {
+    _hasAttemptedResolve = true;
+    _lastResolveAttempt = now;
   }
-  _hasAttemptedResolve = true;
-  _lastResolveAttempt = now;
+  exitConfig();
+  if (tooEarly) return false;
 
   // Otherwise resolve the hostname
   #ifdef ESP8266
-    WiFi.hostByName(syslogHost, syslogHostIP, 750);
+    WiFi.hostByName(host, ip, 750);
   #else
     #ifdef WLED_USE_ETHERNET
-      ETH.hostByName(syslogHost, syslogHostIP);
+      ETH.hostByName(host, ip);
     #else
-      WiFi.hostByName(syslogHost, syslogHostIP);
+      WiFi.hostByName(host, ip);
     #endif
   #endif
   
-  return syslogHostIP != IPAddress(0, 0, 0, 0);
+  // begin() may have set another host during the lookup: then this address is outdated
+  enterConfig();
+  bool current = (version == _configVersion);
+  if (current) syslogHostIP = ip;
+  exitConfig();
+  return current && ip != IPAddress(0, 0, 0, 0);
 }
 
 const String& SyslogPrinter::cleanedHostname() {
@@ -153,12 +181,15 @@ SyslogPrinter::LineSlot* SyslogPrinter::slotFor(const void* owner) {
 }
 
 // Caller holds the lock. Sends the collected line (if any) and frees the slot.
+// The slot stays owned until the line is sent: on ESP8266 a DNS lookup in
+// sendPacket() yields, and a network callback could claim and overwrite it.
 void SyslogPrinter::flushSlot(LineSlot* slot) {
   size_t len = slot->len;
-  if (slot->truncated && len >= 3) memcpy(slot->buf + len - 3, "...", 3);
-  slot->owner = nullptr;
-  slot->len = 0;
-  slot->truncated = false;
+  if (slot->truncated) {
+    size_t pos = min(len, sizeof(slot->buf) - 3);
+    memcpy(slot->buf + pos, "...", 3);
+    len = pos + 3;
+  }
 
   // Skip lines that are empty or whitespace only
   bool onlyWhitespace = true;
@@ -168,9 +199,11 @@ void SyslogPrinter::flushSlot(LineSlot* slot) {
       break;
     }
   }
-  if (onlyWhitespace) return;
+  if (!onlyWhitespace) sendPacket((const uint8_t*)slot->buf, len, _severity);
 
-  sendPacket((const uint8_t*)slot->buf, len, _severity);
+  slot->owner = nullptr;
+  slot->len = 0;
+  slot->truncated = false;
 }
 
 // Caller holds the lock.
@@ -186,7 +219,20 @@ size_t SyslogPrinter::write(uint8_t c) {
 
 size_t SyslogPrinter::write(const uint8_t *buf, size_t size) {
   if (buf == nullptr || size == 0) return 0;
-  if (!lock()) return size;
+  if (!lock()) {
+    _outputLost = true;
+    return size;
+  }
+  if (_outputLost) {
+    // The dropped text may have contained the end of a line, so don't join what was
+    // collected before it with what comes now: send unfinished lines marked with "..."
+    _outputLost = false;
+    for (size_t i = 0; i < SYSLOG_LINE_SLOTS; i++) {
+      if (_slots[i].owner == nullptr || _slots[i].len == 0) continue;
+      _slots[i].truncated = true;
+      flushSlot(&_slots[i]);
+    }
+  }
   const void* owner = currentWriter();
   LineSlot* slot = nullptr;
   for (size_t i = 0; i < SYSLOG_LINE_SLOTS; i++) {
@@ -236,12 +282,16 @@ size_t SyslogPrinter::sendPacket(const uint8_t *buf, size_t size, uint8_t severi
     _lastErrorMessage = F("Syslog host is empty");
     return 0;
   }
-  if (syslogPort <= 0) {
+  enterConfig();
+  uint16_t port = syslogPort;
+  exitConfig();
+  if (port == 0) {
     _lastOperationSucceeded = false;
     _lastErrorMessage = F("Syslog port is invalid");
     return 0;
   }
-  if (!resolveHostname()) {
+  IPAddress ip;
+  if (!resolveHostname(ip)) {
     _lastOperationSucceeded = false;
     _lastErrorMessage = F("Failed to resolve hostname");
     return 0;
@@ -273,7 +323,7 @@ size_t SyslogPrinter::sendPacket(const uint8_t *buf, size_t size, uint8_t severi
   }
   if (onlyWhitespace) return size; // Skip sending this message
 
-  if (syslogUdp.beginPacket(syslogHostIP, syslogPort) != 1) {
+  if (syslogUdp.beginPacket(ip, port) != 1) {
     _lastOperationSucceeded = false;
     _lastErrorMessage = F("Failed to begin UDP packet");
     return 0;

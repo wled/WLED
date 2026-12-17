@@ -2,6 +2,7 @@
 #define WLED_SYSLOG_H
 #include <WString.h>
 #include <WiFiUdp.h>
+#include <atomic>
 #ifdef ARDUINO_ARCH_ESP32
   #include <freertos/FreeRTOS.h>
   #include <freertos/semphr.h>
@@ -50,7 +51,17 @@ class SyslogPrinter : public Print {
     IPAddress syslogHostIP;
     unsigned long _lastResolveAttempt = 0; // backoff so a failing DNS lookup isn't retried on every log line
     bool _hasAttemptedResolve = false;     // ensures the very first attempt isn't delayed by the backoff above
-    bool resolveHostname();
+    bool resolveHostname(IPAddress &ip);
+
+    // Host, port and cached IP are changed by begin() from the web server task while
+    // another task may be sending. They are only copied inside this short critical
+    // section, never held during a DNS lookup, so a settings change never has to wait.
+    unsigned _configVersion = 0; // a lookup started before a change must not store its result
+    void enterConfig();
+    void exitConfig();
+    #ifdef ARDUINO_ARCH_ESP32
+      portMUX_TYPE _configMux = portMUX_INITIALIZER_UNLOCKED;
+    #endif
     bool _lastOperationSucceeded;
     String _lastErrorMessage;
 
@@ -76,6 +87,7 @@ class SyslogPrinter : public Print {
       char buf[SYSLOG_BUFFER_SIZE];
     };
     LineSlot _slots[SYSLOG_LINE_SLOTS];
+    std::atomic<bool> _outputLost{false}; // a write was dropped, so collected lines may have a gap
 
     static const void* currentWriter();
     LineSlot* slotFor(const void* owner);

@@ -659,8 +659,15 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
 #ifdef WLED_ENABLE_SYSLOG
   JsonObject if_syslog = interfaces["syslog"];
   CJSON(syslogEnabled, if_syslog["en"]);
-  getStringFromJson(syslogHost, if_syslog[F("host")], 33);
-  CJSON(syslogPort, if_syslog["port"]);
+  char newSyslogHost[sizeof(syslogHost)];
+  strlcpy(newSyslogHost, syslogHost, sizeof(newSyslogHost));
+  getStringFromJson(newSyslogHost, if_syslog[F("host")], sizeof(newSyslogHost));
+  int newSyslogPort = if_syslog["port"] | syslogPort;
+  if (newSyslogPort < 1 || newSyslogPort > 65535) newSyslogPort = syslogPort;
+  // begin() also drops the cached IP address of the previous host
+  if (newSyslogPort != syslogPort || strcmp(newSyslogHost, syslogHost) != 0) {
+    Syslog.begin(newSyslogHost, newSyslogPort, syslogFacility, syslogSeverity, syslogProtocol);
+  }
 #endif
 
   JsonObject if_ntp = interfaces[F("ntp")];

@@ -534,7 +534,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     t = request->arg(F("SL_port")).toInt();
     // host and port are copied by Syslog.begin() under the syslog lock, because
     // the loop task may be resolving or sending to them right now
-    Syslog.begin(request->arg(F("SL_host")).c_str(), t > 0 ? t : syslogPort,
+    Syslog.begin(request->arg(F("SL_host")).c_str(), (t >= 1 && t <= 65535) ? t : syslogPort,
       syslogFacility, syslogSeverity, syslogProtocol);
 
     Syslog.setAppName("WLED");
