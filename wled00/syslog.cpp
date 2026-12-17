@@ -9,7 +9,7 @@
 struct SyslogPrinter::Endpoint {
   char host[sizeof(syslogHost)];
   uint16_t port;
-  IPAddress ip;     // 0.0.0.0 until the host is resolved
+  IPAddress ip;     // filled in by resolveHostname()
   unsigned version; // _configVersion when this copy was taken
 };
 
@@ -23,7 +23,6 @@ SyslogPrinter::SyslogPrinter() :
   memset(_slots, 0, sizeof(_slots));
   #ifdef ARDUINO_ARCH_ESP32
     _lock = xSemaphoreCreateRecursiveMutexStatic(&_lockStorage);
-    _configLock = xSemaphoreCreateMutexStatic(&_configLockStorage);
   #endif
 }
 
@@ -43,47 +42,28 @@ void SyslogPrinter::unlock() {
   #endif
 }
 
-bool SyslogPrinter::lockConfig() {
-  #ifdef ARDUINO_ARCH_ESP32
-    if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return true;
-    return xSemaphoreTake(_configLock, pdMS_TO_TICKS(SYSLOG_LOCK_TIMEOUT_MS)) == pdTRUE;
-  #else
-    return true;
-  #endif
+// Returns false if begin() is changing the settings right now.
+bool SyslogPrinter::copyEndpoint(Endpoint &ep) const {
+  ep.version = _configVersion.load(std::memory_order_acquire);
+  if (ep.version & 1) return false;
+  strlcpy(ep.host, syslogHost, sizeof(ep.host));
+  ep.port = syslogPort;
+  std::atomic_thread_fence(std::memory_order_acquire);
+  return ep.version == _configVersion.load(std::memory_order_relaxed);
 }
 
-void SyslogPrinter::unlockConfig() {
-  #ifdef ARDUINO_ARCH_ESP32
-    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) xSemaphoreGive(_configLock);
-  #endif
-}
-
-bool SyslogPrinter::begin(const char* host, uint16_t port,
+// Doesn't write to the log: that could wait for a DNS lookup of the previous host.
+void SyslogPrinter::begin(const char* host, uint16_t port,
 					  uint8_t facility, uint8_t severity, uint8_t protocol) {
-
-  DEBUG_PRINTF_P(PSTR("===== WLED SYSLOG CONFIGURATION =====\n"));
-  DEBUG_PRINTF_P(PSTR(" Hostname:  %s\n"), host);
-  DEBUG_PRINTF_P(PSTR(" Cached IP: %s\n"), syslogHostIP.toString().c_str());
-  DEBUG_PRINTF_P(PSTR(" Port:      %u\n"), (unsigned)port);
-  DEBUG_PRINTF_P(PSTR("======================================\n"));
-
-  if (!lockConfig()) {
-    DEBUG_PRINTLN(F("Syslog settings busy, change not applied"));
-    return false;
-  }
+  unsigned version = _configVersion.load(std::memory_order_relaxed);
+  _configVersion.store(version + 1, std::memory_order_relaxed);
+  std::atomic_thread_fence(std::memory_order_release);
   if (host != syslogHost) strlcpy(syslogHost, host, sizeof(syslogHost));
   syslogPort = port;
   _facility = facility;
   _severity = severity;
   _protocol = protocol;
-
-  // clear any cached IP so resolveHostname() will run next write(), without
-  // waiting for the retry delay of the previous host
-  syslogHostIP = IPAddress(0,0,0,0);
-  _hasAttemptedResolve = false;
-  _configVersion++;
-  unlockConfig();
-  return true;
+  _configVersion.store(version + 2, std::memory_order_release);
 }
 
 void SyslogPrinter::setAppName(const String &appName) {
@@ -97,7 +77,15 @@ void SyslogPrinter::setAppName(const String &appName) {
 bool SyslogPrinter::resolveHostname(Endpoint &ep) {
   if (!WLED_CONNECTED || !syslogEnabled) return false;
 
+  if (ep.version != _resolveVersion) {
+    // New settings: forget the previous host's address and retry delay
+    _resolveVersion = ep.version;
+    _hasAttemptedResolve = false;
+    syslogHostIP = IPAddress(0, 0, 0, 0);
+  }
+
   // If we already have an IP or can parse the hostname as an IP, use that
+  ep.ip = syslogHostIP;
   if (ep.ip != IPAddress(0, 0, 0, 0) || ep.ip.fromString(ep.host)) {
     return true;
   }
@@ -114,14 +102,9 @@ bool SyslogPrinter::resolveHostname(Endpoint &ep) {
   #endif
 
   unsigned long now = millis();
-  if (!lockConfig()) return false;
-  bool tooEarly = _hasAttemptedResolve && (now - _lastResolveAttempt < SYSLOG_RESOLVE_RETRY_MS);
-  if (!tooEarly && ep.version == _configVersion) {
-    _hasAttemptedResolve = true;
-    _lastResolveAttempt = now;
-  }
-  unlockConfig();
-  if (tooEarly) return false;
+  if (_hasAttemptedResolve && (now - _lastResolveAttempt < SYSLOG_RESOLVE_RETRY_MS)) return false;
+  _hasAttemptedResolve = true;
+  _lastResolveAttempt = now;
 
   // Otherwise resolve the hostname
   #ifdef ESP8266
@@ -135,11 +118,9 @@ bool SyslogPrinter::resolveHostname(Endpoint &ep) {
   #endif
   
   // begin() may have set another host during the lookup: then this address is outdated
-  if (!lockConfig()) return false;
-  bool current = (ep.version == _configVersion);
-  if (current) syslogHostIP = ep.ip;
-  unlockConfig();
-  return current && ep.ip != IPAddress(0, 0, 0, 0);
+  if (ep.version != _configVersion.load(std::memory_order_acquire)) return false;
+  syslogHostIP = ep.ip;
+  return ep.ip != IPAddress(0, 0, 0, 0);
 }
 
 const String& SyslogPrinter::cleanedHostname() {
@@ -286,18 +267,13 @@ size_t SyslogPrinter::sendPacket(const uint8_t *buf, size_t size, uint8_t severi
     return 0;
   }
 
-  // Copy everything at once, so a settings change can't mix old and new values
+  // Use one copy for the whole packet, so a settings change can't mix old and new values
   Endpoint ep;
-  if (!lockConfig()) {
+  if (!copyEndpoint(ep)) {
     _lastOperationSucceeded = false;
-    _lastErrorMessage = F("Syslog settings are busy");
+    _lastErrorMessage = F("Syslog settings are being changed");
     return 0;
   }
-  strlcpy(ep.host, syslogHost, sizeof(ep.host));
-  ep.port = syslogPort;
-  ep.ip = syslogHostIP;
-  ep.version = _configVersion;
-  unlockConfig();
 
   if (ep.host[0] == '\0') {
     _lastOperationSucceeded = false;
