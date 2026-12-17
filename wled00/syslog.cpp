@@ -6,9 +6,12 @@
   #include <coredecls.h> // can_yield()
 #endif
 
-struct SyslogPrinter::Endpoint {
+struct SyslogPrinter::HostPort {
   char host[sizeof(syslogHost)];
   uint16_t port;
+};
+
+struct SyslogPrinter::Endpoint : HostPort {
   IPAddress ip;     // filled in by resolveHostname()
   unsigned version; // _configVersion when this copy was taken
 };
@@ -46,23 +49,37 @@ void SyslogPrinter::unlock() {
 bool SyslogPrinter::copyEndpoint(Endpoint &ep) const {
   ep.version = _configVersion.load(std::memory_order_acquire);
   if (ep.version & 1) return false;
-  strlcpy(ep.host, syslogHost, sizeof(ep.host));
-  ep.port = syslogPort;
+  uint32_t words[SYSLOG_HOST_PORT_WORDS];
+  for (size_t i = 0; i < SYSLOG_HOST_PORT_WORDS; i++) words[i] = _hostPort[i].load(std::memory_order_relaxed);
   std::atomic_thread_fence(std::memory_order_acquire);
-  return ep.version == _configVersion.load(std::memory_order_relaxed);
+  if (ep.version != _configVersion.load(std::memory_order_relaxed)) return false;
+
+  HostPort hostPort;
+  static_assert(sizeof(hostPort) == sizeof(words), "SYSLOG_HOST_PORT_WORDS does not match HostPort");
+  memcpy(&hostPort, words, sizeof(words));
+  static_cast<HostPort&>(ep) = hostPort;
+  return true;
 }
 
 // Doesn't write to the log: that could wait for a DNS lookup of the previous host.
 void SyslogPrinter::begin(const char* host, uint16_t port,
 					  uint8_t facility, uint8_t severity, uint8_t protocol) {
-  unsigned version = _configVersion.load(std::memory_order_relaxed);
-  _configVersion.store(version + 1, std::memory_order_relaxed);
-  std::atomic_thread_fence(std::memory_order_release);
   if (host != syslogHost) strlcpy(syslogHost, host, sizeof(syslogHost));
   syslogPort = port;
   _facility = facility;
   _severity = severity;
   _protocol = protocol;
+
+  HostPort hostPort = {};
+  strlcpy(hostPort.host, syslogHost, sizeof(hostPort.host));
+  hostPort.port = port;
+  uint32_t words[SYSLOG_HOST_PORT_WORDS];
+  memcpy(words, &hostPort, sizeof(words));
+
+  unsigned version = _configVersion.load(std::memory_order_relaxed);
+  _configVersion.store(version + 1, std::memory_order_relaxed);
+  std::atomic_thread_fence(std::memory_order_release);
+  for (size_t i = 0; i < SYSLOG_HOST_PORT_WORDS; i++) _hostPort[i].store(words[i], std::memory_order_relaxed);
   _configVersion.store(version + 2, std::memory_order_release);
 }
 
