@@ -209,7 +209,7 @@ private:
     EA_DEBUGLN("Body: " + body);
     if(!handleAlexaApiCall(server))
     #endif
-      server->send(404, "text/plain", "Not Found (espalexa)");
+      server->send(404, F("text/plain"), F("Not Found (espalexa)"));
   }
 
   //send description.xml device property page
@@ -218,7 +218,7 @@ private:
     EA_DEBUGLN("# Responding to description.xml ... #\n");
     IPAddress localIP = Network.localIP();
     char s[16];
-    snprintf(s, sizeof(s), "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
+    snprintf_P(s, sizeof(s), PSTR("%d.%d.%d.%d"), localIP[0], localIP[1], localIP[2], localIP[3]);
     char buf[1024];
     
     snprintf_P(buf, sizeof(buf), PSTR("<?xml version=\"1.0\" ?>"
@@ -240,7 +240,7 @@ private:
         "</device>"
         "</root>"),s,s,escapedMac.c_str(),escapedMac.c_str());
           
-    server->send(200, "text/xml", buf);
+    server->send(200, F("text/xml"), buf);
     
     EA_DEBUGLN("Send setup.xml");
     EA_DEBUGLN(buf);
@@ -292,7 +292,7 @@ private:
   {
     IPAddress localIP = Network.localIP();
     char s[16];
-    sprintf(s, "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
+    snprintf_P(s, sizeof(s), PSTR("%d.%d.%d.%d"), localIP[0], localIP[1], localIP[2], localIP[3]);
 
     char buf[1024];
 
@@ -389,13 +389,13 @@ public:
     if (!discoverable) return; //do not reply to M-SEARCH if not discoverable
   
     const char* request = (const char *) packetBuffer;
-    if (strstr(request, "M-SEARCH") == nullptr) return;
+    if (strstr_P(request, PSTR("M-SEARCH")) == nullptr) return;
 
     EA_DEBUGLN(request);
-    if (strstr(request, "ssdp:disc")  != nullptr &&  //short for "ssdp:discover"
-        (strstr(request, "upnp:rootd") != nullptr || //short for "upnp:rootdevice"
-         strstr(request, "ssdp:all")   != nullptr ||
-         strstr(request, "asic:1")     != nullptr )) //short for "device:basic:1"
+    if (strstr_P(request, PSTR("ssdp:disc"))  != nullptr &&  //short for "ssdp:discover"
+        (strstr_P(request, PSTR("upnp:rootd")) != nullptr || //short for "upnp:rootdevice"
+         strstr_P(request, PSTR("ssdp:all"))   != nullptr ||
+         strstr_P(request, PSTR("asic:1"))     != nullptr )) //short for "device:basic:1"
     {
       EA_DEBUGLN("Responding search req...");
       respondToSearch();
@@ -465,10 +465,10 @@ public:
     server = request; //copy request reference
     String req = request->url(); //body from global variable
     EA_DEBUGLN(request->contentType());
-    if (request->hasParam("body", true)) // This is necessary, otherwise ESP crashes if there is no body
+    if (request->hasParam(F("body"), true)) // This is necessary, otherwise ESP crashes if there is no body
     {
       EA_DEBUG("BodyMethod2");
-      body = request->getParam("body", true)->value();
+      body = request->getParam(F("body"), true)->value();
     }
     EA_DEBUG("FinalBody: ");
     EA_DEBUGLN(body);
@@ -479,32 +479,32 @@ public:
     EA_DEBUG("URL: ");
     EA_DEBUGLN(req);
     EA_DEBUGLN("AlexaApiCall");
-    if (req.indexOf("api") <0) return false; //return if not an API call
+    if (req.indexOf(F("api")) <0) return false; //return if not an API call
     EA_DEBUGLN("ok");
 
-    if (body.indexOf("devicetype") > 0) //client wants a hue api username, we don't care and give static
+    if (body.indexOf(F("devicetype")) > 0) //client wants a hue api username, we don't care and give static
     {
       EA_DEBUGLN("devType");
       body = "";
-      server->send(200, "application/json", F("[{\"success\":{\"username\":\"2BLEDHardQrI3WHYTHoMcXHgEspsM8ZZRpSKtBGr\"}}]"));
+      server->send(200, F("application/json"), F("[{\"success\":{\"username\":\"2BLEDHardQrI3WHYTHoMcXHgEspsM8ZZRpSKtBGr\"}}]"));
       return true;
     }
 
-    if ((req.indexOf("state") > 0) && (body.length() > 0)) //client wants to control light
+    if ((req.indexOf(F("state")) > 0) && (body.length() > 0)) //client wants to control light
     {
-      uint32_t devId = req.substring(req.indexOf("lights")+7).toInt();
+      uint32_t devId = req.substring(req.indexOf(F("lights"))+7).toInt();
       EA_DEBUG("ls"); EA_DEBUGLN(devId);
       unsigned idx = decodeLightKey(devId);
       EA_DEBUGLN(idx);
       char buf[50];
       snprintf_P(buf,sizeof(buf),PSTR("[{\"success\":{\"/lights/%u/state/\": true}}]"),devId);
-      server->send(200, "application/json", buf);
+      server->send(200, F("application/json"), buf);
       if (idx >= currentDeviceCount) return true; //return if invalid ID
       EspalexaDevice* dev = devices[idx];
       
       dev->setPropertyChanged(EspalexaDeviceProperty::none);
       
-      if (body.indexOf("false")>0) //OFF command
+      if (body.indexOf(F("false"))>0) //OFF command
       {
         dev->setValue(0);
         dev->setPropertyChanged(EspalexaDeviceProperty::off);
@@ -512,15 +512,15 @@ public:
         return true;
       }
       
-      if (body.indexOf("true") >0) //ON command
+      if (body.indexOf(F("true")) >0) //ON command
       {
         dev->setValue(dev->getLastValue());
         dev->setPropertyChanged(EspalexaDeviceProperty::on);
       }
       
-      if (body.indexOf("bri")  >0) //BRIGHTNESS command
+      if (body.indexOf(F("bri"))  >0) //BRIGHTNESS command
       {
-        uint8_t briL = body.substring(body.indexOf("bri") +5).toInt();
+        uint8_t briL = body.substring(body.indexOf(F("bri")) +5).toInt();
         if (briL == 255)
         {
          dev->setValue(255);
@@ -530,21 +530,21 @@ public:
         dev->setPropertyChanged(EspalexaDeviceProperty::bri);
       }
       
-      if (body.indexOf("xy")   >0) //COLOR command (XY mode)
+      if (body.indexOf(F("xy"))   >0) //COLOR command (XY mode)
       {
-        dev->setColorXY(body.substring(body.indexOf("[") +1).toFloat(), body.substring(body.indexOf(",0") +1).toFloat());
+        dev->setColorXY(body.substring(body.indexOf('[') +1).toFloat(), body.substring(body.indexOf(F(",0")) +1).toFloat());
         dev->setPropertyChanged(EspalexaDeviceProperty::xy);
       }
       
-      if (body.indexOf("hue")  >0) //COLOR command (HS mode)
+      if (body.indexOf(F("hue"))  >0) //COLOR command (HS mode)
       {
-        dev->setColor(body.substring(body.indexOf("hue") +5).toInt(), body.substring(body.indexOf("sat") +5).toInt());
+        dev->setColor(body.substring(body.indexOf(F("hue")) +5).toInt(), body.substring(body.indexOf(F("sat")) +5).toInt());
         dev->setPropertyChanged(EspalexaDeviceProperty::hs);
       }
       
-      if (body.indexOf("ct")   >0) //COLOR TEMP command (white spectrum)
+      if (body.indexOf(F("ct"))   >0) //COLOR TEMP command (white spectrum)
       {
-        dev->setColor(body.substring(body.indexOf("ct") +4).toInt());
+        dev->setColor(body.substring(body.indexOf(F("ct")) +4).toInt());
         dev->setPropertyChanged(EspalexaDeviceProperty::ct);
       }
       
@@ -557,7 +557,7 @@ public:
       return true;
     }
     
-    int pos = req.indexOf("lights");
+    int pos = req.indexOf(F("lights"));
     if (pos > 0) //client wants light info
     {
       int devId = req.substring(pos+7).toInt();
@@ -580,7 +580,7 @@ public:
           if (i < currentDeviceCount-1) jsonTemp += ',';
         }
         jsonTemp += '}';
-        server->send(200, "application/json", jsonTemp);
+        server->send(200, F("application/json"), jsonTemp);
       } else //client wants one light (devId)
       {
         EA_DEBUGLN(devId);
@@ -588,19 +588,19 @@ public:
 
         if (idx >= currentDeviceCount) idx = 0; //send first device if invalid
         if (currentDeviceCount == 0) {
-          server->send(200, "application/json", "{}");
+          server->send(200, F("application/json"), F("{}"));
           return true;
         }
         char buf[512];
         deviceJsonString(devices[idx], buf, sizeof(buf)-1);
-        server->send(200, "application/json", buf);
+        server->send(200, F("application/json"), buf);
       }
       
       return true;
     }
 
     //we don't care about other api commands at this time and send empty JSON
-    server->send(200, "application/json", "{}");
+    server->send(200, F("application/json"), F("{}"));
     return true;
   }
   

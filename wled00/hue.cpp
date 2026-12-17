@@ -101,7 +101,7 @@ void onHueData(void* arg, AsyncClient* client, void *data, size_t len)
       hueError = HUE_ERROR_JSON_PARSING; return;
     }
 
-    int hueErrorCode = root[0][F("error")]["type"];
+    int hueErrorCode = root[0][F("error")][F("type")];
     if (hueErrorCode)//hue bridge returned error
     {
       hueError = hueErrorCode;
@@ -128,7 +128,7 @@ void onHueData(void* arg, AsyncClient* client, void *data, size_t len)
   }
 
   //else, assume it is JSON object, look for state and only parse that
-  str = strstr(str,"state");
+  str = strstr_P(str, PSTR("state"));
   if (str == nullptr) return;
   str = strstr(str,"{");
 
@@ -142,26 +142,26 @@ void onHueData(void* arg, AsyncClient* client, void *data, size_t len)
   uint16_t hueHue=0, hueCt=0;
   byte hueBri=0, hueSat=0, hueColormode=0;
 
-  if (root["on"]) {
-    if (root.containsKey("bri")) //Dimmable device
+  if (root[F("on")]) {
+    if (root.containsKey(F("bri"))) //Dimmable device
     {
-      hueBri = root["bri"];
+      hueBri = root[F("bri")];
       hueBri++;
       const char* cm =root[F("colormode")];
       if (cm != nullptr) //Color device
       {
-        if (strstr(cm,("ct")) != nullptr) //ct mode
+        if (strstr_P(cm, PSTR("ct")) != nullptr) //ct mode
         {
-          hueCt = root["ct"];
+          hueCt = root[F("ct")];
           hueColormode = 3;
-        } else if (strstr(cm,"xy") != nullptr) //xy mode
+        } else if (strstr_P(cm, PSTR("xy")) != nullptr) //xy mode
         {
-          hueX = root["xy"][0]; // 0.5051
-          hueY = root["xy"][1]; // 0.4151
+          hueX = root[F("xy")][0]; // 0.5051
+          hueY = root[F("xy")][1]; // 0.4151
           hueColormode = 1;
         } else //hs mode
         {
-          hueHue = root["hue"];
+          hueHue = root[F("hue")];
           hueSat = root[F("sat")];
           hueColormode = 2;
         }

@@ -596,7 +596,7 @@ void dumpFilesToSerial() {
   while (rootfile) {
     size_t len = strlen(rootfile.name());
     // skip files starting with "wsec" and dont end in .json
-    if (strncmp(rootfile.name(), "wsec", 4) != 0 && len >= 6 && strcmp(rootfile.name() + len - 5, ".json") == 0) {
+    if (strncmp_P(rootfile.name(), PSTR("wsec"), 4) != 0 && len >= 6 && strcmp_P(rootfile.name() + len - 5, PSTR(".json")) == 0) {
       Serial.println(rootfile.name());
       while (rootfile.available()) {
         Serial.write(rootfile.read());
