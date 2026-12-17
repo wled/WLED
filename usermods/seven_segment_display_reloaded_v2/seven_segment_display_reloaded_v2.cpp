@@ -281,7 +281,12 @@
 
   void UsermodSSDR::_publishMQTTstr_P(const char *subTopic, const String &value)
   {
-    _publishMQTT_P(subTopic, value.c_str());
+    String copy;
+    {
+      SettingsLock lock(*this);
+      copy = value;
+    }
+    _publishMQTT_P(subTopic, copy.c_str());
   }
 
   bool UsermodSSDR::_handleSetting(char *topic, char *payload) {
@@ -334,9 +339,11 @@
     }
 
     if (strcmp_P(topic, _str_displayMask) == 0) {
-      umSSDRDisplayMask = String(payload);
-
-      _logUsermodSSDR("Updated displayMask to '%s'", umSSDRDisplayMask.c_str());
+      {
+        SettingsLock lock(*this);
+        umSSDRDisplayMask = payload;
+      }
+      _logUsermodSSDR("Updated displayMask to '%s'", payload);
       _publishMQTTstr_P(_str_displayMask, umSSDRDisplayMask);
       return true;
     }
@@ -370,6 +377,7 @@
   }
 
   void UsermodSSDR::_addJSONObject(JsonObject& root) {
+    SettingsLock lock(*this);
     JsonObject ssdrObj = root[FPSTR(_str_name)];
     if (ssdrObj.isNull()) {
       ssdrObj = root.createNestedObject(FPSTR(_str_name));
@@ -501,6 +509,7 @@
       return;
     }
     if (!umSSDRDisplayTime) return; // usermod switched off: leave the strip to WLED
+    SettingsLock lock(*this);
     if (externalLedOutputDisabled) {
       _blankMappedLeds();
       return;
@@ -563,6 +572,7 @@
     JsonObject user = root[F("u")];
     if (!user.isNull()) {
       JsonObject ssdrObj = user[FPSTR(_str_name)];
+      SettingsLock lock(*this);
       umSSDRDisplayTime = ssdrObj[FPSTR(_str_timeEnabled)] | umSSDRDisplayTime;
       umSSDREnableLDR = ssdrObj[FPSTR(_str_ldrEnabled)] | umSSDREnableLDR;
       umSSDRBrightnessMin = ssdrObj[FPSTR(_str_minBrightness)] | umSSDRBrightnessMin;
@@ -589,39 +599,31 @@
     // Also subscribe while disabled, so the display can be enabled over MQTT
     #ifndef WLED_DISABLE_MQTT
     if (WLED_MQTT_CONNECTED) {
-      int written;
-      char subBuffer[48], nameBuffer[30];
-
-      // Copy PROGMEM string to local buffer
-      _copyStr_P(nameBuffer, _str_name, sizeof(nameBuffer));
-
       _logUsermodSSDR("Connected. DeviceTopic='%s', GroupTopic='%s'", mqttDeviceTopic, mqttGroupTopic);
 
       if (mqttDeviceTopic[0] != 0)
       {
         _publishPending = true;
-        //subscribe for sevenseg messages on the device topic
-        written = snprintf(subBuffer, sizeof(subBuffer), "%s/%s/+/set", mqttDeviceTopic, nameBuffer);
-        if (written < 0 || written >= int(sizeof(subBuffer))) {
-          _logUsermodSSDR("subBuffer overflow – device topic too long");
-          return;
-        }
-        _logUsermodSSDR("Subscribing to device topic: '%s'", subBuffer);
-        mqtt->subscribe(subBuffer, 2);
+        _subscribeSettings(mqttDeviceTopic);
       }
 
       if (mqttGroupTopic[0] != 0)
       {
-        //subscribe for sevenseg messages on the group topic
-        written = snprintf(subBuffer, sizeof(subBuffer), "%s/%s/+/set", mqttGroupTopic, nameBuffer);
-        if (written < 0 || written >= int(sizeof(subBuffer))) {
-          _logUsermodSSDR("subBuffer overflow – group topic too long");
-          return;
-        }
-        _logUsermodSSDR("Subscribing to group topic: '%s'", subBuffer);
-        mqtt->subscribe(subBuffer, 2);
+        _subscribeSettings(mqttGroupTopic);
       }
     }
+    #endif
+  }
+
+  // Subscribe to the settings below a device or group topic
+  void UsermodSSDR::_subscribeSettings(const char *prefix) {
+    #ifndef WLED_DISABLE_MQTT
+    char nameBuffer[30];
+    char subBuffer[MQTT_MAX_TOPIC_LEN + sizeof(nameBuffer) + 8]; // fits every topic WLED accepts
+    _copyStr_P(nameBuffer, _str_name, sizeof(nameBuffer));
+    snprintf(subBuffer, sizeof(subBuffer), "%s/%s/+/set", prefix, nameBuffer);
+    _logUsermodSSDR("Subscribing to: '%s'", subBuffer);
+    mqtt->subscribe(subBuffer, 2);
     #endif
   }
 
@@ -687,6 +689,7 @@
       _logUsermodSSDR("No config found. (Using defaults.)");
       return false;
     }
+    SettingsLock lock(*this);
     umSSDRDisplayTime			= (top[FPSTR(_str_timeEnabled)] | umSSDRDisplayTime);
     umSSDREnableLDR				= (top[FPSTR(_str_ldrEnabled)] | umSSDREnableLDR);
     umSSDRInverted				= (top[FPSTR(_str_inverted)] | umSSDRInverted);
