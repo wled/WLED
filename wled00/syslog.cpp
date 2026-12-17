@@ -43,10 +43,12 @@ void SyslogPrinter::unlock() {
   #endif
 }
 
-// Waits without a timeout, so a settings change is never lost: the holder only copies a few bytes.
-void SyslogPrinter::lockConfig() {
+bool SyslogPrinter::lockConfig() {
   #ifdef ARDUINO_ARCH_ESP32
-    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) xSemaphoreTake(_configLock, portMAX_DELAY);
+    if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return true;
+    return xSemaphoreTake(_configLock, pdMS_TO_TICKS(SYSLOG_LOCK_TIMEOUT_MS)) == pdTRUE;
+  #else
+    return true;
   #endif
 }
 
@@ -56,7 +58,7 @@ void SyslogPrinter::unlockConfig() {
   #endif
 }
 
-void SyslogPrinter::begin(const char* host, uint16_t port,
+bool SyslogPrinter::begin(const char* host, uint16_t port,
 					  uint8_t facility, uint8_t severity, uint8_t protocol) {
 
   DEBUG_PRINTF_P(PSTR("===== WLED SYSLOG CONFIGURATION =====\n"));
@@ -65,7 +67,10 @@ void SyslogPrinter::begin(const char* host, uint16_t port,
   DEBUG_PRINTF_P(PSTR(" Port:      %u\n"), (unsigned)port);
   DEBUG_PRINTF_P(PSTR("======================================\n"));
 
-  lockConfig();
+  if (!lockConfig()) {
+    DEBUG_PRINTLN(F("Syslog settings busy, change not applied"));
+    return false;
+  }
   if (host != syslogHost) strlcpy(syslogHost, host, sizeof(syslogHost));
   syslogPort = port;
   _facility = facility;
@@ -78,6 +83,7 @@ void SyslogPrinter::begin(const char* host, uint16_t port,
   _hasAttemptedResolve = false;
   _configVersion++;
   unlockConfig();
+  return true;
 }
 
 void SyslogPrinter::setAppName(const String &appName) {
@@ -108,7 +114,7 @@ bool SyslogPrinter::resolveHostname(Endpoint &ep) {
   #endif
 
   unsigned long now = millis();
-  lockConfig();
+  if (!lockConfig()) return false;
   bool tooEarly = _hasAttemptedResolve && (now - _lastResolveAttempt < SYSLOG_RESOLVE_RETRY_MS);
   if (!tooEarly && ep.version == _configVersion) {
     _hasAttemptedResolve = true;
@@ -129,7 +135,7 @@ bool SyslogPrinter::resolveHostname(Endpoint &ep) {
   #endif
   
   // begin() may have set another host during the lookup: then this address is outdated
-  lockConfig();
+  if (!lockConfig()) return false;
   bool current = (ep.version == _configVersion);
   if (current) syslogHostIP = ep.ip;
   unlockConfig();
@@ -282,7 +288,11 @@ size_t SyslogPrinter::sendPacket(const uint8_t *buf, size_t size, uint8_t severi
 
   // Copy everything at once, so a settings change can't mix old and new values
   Endpoint ep;
-  lockConfig();
+  if (!lockConfig()) {
+    _lastOperationSucceeded = false;
+    _lastErrorMessage = F("Syslog settings are busy");
+    return 0;
+  }
   strlcpy(ep.host, syslogHost, sizeof(ep.host));
   ep.port = syslogPort;
   ep.ip = syslogHostIP;

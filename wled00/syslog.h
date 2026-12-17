@@ -56,9 +56,10 @@ class SyslogPrinter : public Print {
 
     // Host, port and cached IP are changed by begin() from the web server task while
     // another task may be sending. This lock is only held to copy them, never during a
-    // DNS lookup or while sending, so waiting for it is always short.
+    // DNS lookup or while sending. lockConfig() returns false after a timeout: then
+    // don't touch the settings and don't call unlockConfig().
     unsigned _configVersion = 0; // a lookup started before a change must not store its result
-    void lockConfig();
+    bool lockConfig();
     void unlockConfig();
     #ifdef ARDUINO_ARCH_ESP32
       StaticSemaphore_t _configLockStorage;
@@ -108,7 +109,8 @@ class SyslogPrinter : public Print {
 
   public:
     SyslogPrinter();
-	void begin(const char* host, uint16_t port,
+    // Returns false if the settings were busy and could not be changed
+	bool begin(const char* host, uint16_t port,
                uint8_t facility = SYSLOG_LOCAL0,
                uint8_t severity = SYSLOG_DEBUG,
                uint8_t protocol = SYSLOG_PROTO_BSD);
