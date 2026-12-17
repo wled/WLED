@@ -150,7 +150,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     linked_remotes.clear();  // clear old remotes
     for (size_t n = 0; n < 10; n++) {
       char rm[4];
-      snprintf(rm, sizeof(rm), "RM%d", n); // "RM0" to "RM9"
+      snprintf_P(rm, sizeof(rm), PSTR("RM%d"), n); // "RM0" to "RM9"
       if (request->hasArg(rm)) {
         const String& arg = request->arg(rm);
         if (arg.isEmpty()) continue;
@@ -908,11 +908,11 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         } else {
           String type = subObj[name].as<String>();  // get previously stored value as a type
           if (subObj[name].is<bool>())   subObj[name] = true;   // checkbox/boolean
-          else if (type == "number") {
+          else if (type == F("number")) {
             value.replace(",",".");      // just in case conversion
             if (value.indexOf(".") >= 0) subObj[name] = value.toFloat();  // we do have a float
             else                         subObj[name] = value.toInt();    // we may have an int
-          } else if (type == "int")      subObj[name] = value.toInt();
+          } else if (type == F("int"))     subObj[name] = value.toInt();
           else                           subObj[name] = value;  // text fields
         }
         DEBUG_PRINTF_P(PSTR(" = %s\n"), value.c_str());

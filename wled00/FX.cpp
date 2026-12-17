@@ -4195,21 +4195,19 @@ void mode_pacifica()
 {
   uint32_t nowOld = strip.now;
 
-  CRGBPalette16 pacifica_palette_1 =
+  static const TProgmemRGBPalette16 pacifica_palette_1_p PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,  // note: palettes are gamma inverted using gamma 2.0 to get closer to pre 16.0 looks
       0x00004F, 0x000054, 0x000062, 0x00006F, 0x00007A, 0x000085, 0x47938A, 0x64D08E };
-  CRGBPalette16 pacifica_palette_2 =
+  static const TProgmemRGBPalette16 pacifica_palette_2_p PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,
       0x00004F, 0x000054, 0x000062, 0x00006F, 0x00007A, 0x000085, 0x369B90, 0x4FDC9B };
-  CRGBPalette16 pacifica_palette_3 =
+  static const TProgmemRGBPalette16 pacifica_palette_3_p PROGMEM =
     { 0x00142C, 0x00193B, 0x002247, 0x002551, 0x002C5A, 0x002F63, 0x00346B, 0x003671,
       0x003B78, 0x003F7F, 0x00478E, 0x004D9C, 0x0054A9, 0x005AB4, 0x3F7FDC, 0x5A9CFF };
 
-  if (SEGMENT.palette) {
-    pacifica_palette_1 = SEGPALETTE;
-    pacifica_palette_2 = SEGPALETTE;
-    pacifica_palette_3 = SEGPALETTE;
-  }
+  CRGBPalette16 pacifica_palette_1 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_1_p);
+  CRGBPalette16 pacifica_palette_2 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_2_p);
+  CRGBPalette16 pacifica_palette_3 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_3_p);
 
   // Increment the four "color index start" counters, one for each wave layer.
   // Each is incremented at a different speed, and the speeds vary over time.
@@ -5109,7 +5107,7 @@ static const char _data_FX_MODE_FLOWSTRIPE[] PROGMEM = "Flow Stripe@Hue speed,Ef
 // for example the second char is 'E' at index 2 (binary 10), discard the "1" -> 0 (dot)
 // Finding the Morse code for a character can be done by finding the index using strchr()
 // Tree structure: the char at index i has its "dot" child at 2i and its "dash" child at 2i+1
-static const char morseTree[] =
+static const char morseTree[] PROGMEM =
   "  ETIANMSURWDKGO" "HVF L PJBXCYZQ  " "54 3   2& +    1" "6=/   ( 7   8 90" // note: 16-char block strings are concatenated at compile time
   "            ?   " "     .    @   ' " " -         ! )  " "   ,    :";
 
@@ -5171,9 +5169,11 @@ static void mode_morsecode(void) {
         continue;
       }
       if (!isalnum(ch) && !SEGMENT.check2) continue;    // punctuation is optional
-      const char *p = strchr(morseTree, ch);
-      if (!p) continue;                                 // skip characters not in the morseTree
-      uint8_t idx = p - morseTree;                      // index of the character in morseTree = char morse code in binary
+      uint8_t idx = 0;
+      for (uint8_t i = 2; i < sizeof(morseTree) - 1; i++) {
+        if ((char)pgm_read_byte(&morseTree[i]) == ch) { idx = i; break; }
+      }
+      if (!idx) continue;                               // skip characters not in the morseTree
       morse_addchar(*m, idx);
     }
 
@@ -5553,10 +5553,13 @@ void mode_2Dfirenoise(void) {               // firenoise2d. By Andrew Tuline. Ye
   unsigned yscale = SEGMENT.speed*8;
   unsigned indexx = 0;
 
-  CRGBPalette16 pal = SEGMENT.check1 ? SEGPALETTE : CRGBPalette16(CRGB::Black,     CRGB::Black,      CRGB::Black,  CRGB::Black,
-                                                                  CRGB::Red,       CRGB::Red,        CRGB::Red,    CRGB::DarkOrange,
-                                                                  CRGB::DarkOrange,CRGB::DarkOrange, CRGB::Orange, CRGB::Orange,
-                                                                  CRGB::Yellow,    CRGB::Orange,     CRGB::Yellow, CRGB::Yellow);
+  static const TProgmemRGBPalette16 fire_palette_p PROGMEM = {
+    CRGB::Black,      CRGB::Black,      CRGB::Black,  CRGB::Black,
+    CRGB::Red,        CRGB::Red,        CRGB::Red,    CRGB::DarkOrange,
+    CRGB::DarkOrange, CRGB::DarkOrange, CRGB::Orange, CRGB::Orange,
+    CRGB::Yellow,     CRGB::Orange,     CRGB::Yellow, CRGB::Yellow
+  };
+  CRGBPalette16 pal = SEGMENT.check1 ? SEGPALETTE : CRGBPalette16(fire_palette_p);
   for (int j=0; j < cols; j++) {
     for (int i=0; i < rows; i++) {
       indexx = perlin8(j*yscale*rows/255, i*xscale+strip.now/4);                                               // We're moving along our Perlin map.
@@ -6630,7 +6633,7 @@ void mode_2Dscrollingtext(void) {
   if (useAMPM) {
     if (AmPmHour > 11) { AmPmHour -= 12; isitAM = false; }
     if (AmPmHour == 0) { AmPmHour  = 12; }
-    sprintf_P(sec, PSTR(" %2s"), (isitAM ? "AM" : "PM"));
+    strcpy_P(sec, isitAM ? PSTR(" AM") : PSTR(" PM"));
   } else {
     sprintf_P(sec, PSTR(":%02d"), second(localTime));
   }
@@ -6666,16 +6669,16 @@ void mode_2Dscrollingtext(void) {
         else if (!strncmp_P(token,PSTR("#TIME"),5))  sprintf_P(temp, zero?PSTR("%02d:%02d%s")   :PSTR("%2d:%02d%s"), AmPmHour,         minute(localTime), sec);
         else if (!strncmp_P(token,PSTR("#HHMM"),5))  sprintf_P(temp, zero?PSTR("%02d:%02d")     :PSTR("%d:%02d"),    AmPmHour,         minute(localTime));
         else if (!strncmp_P(token,PSTR("#YYYY"),5))  sprintf_P(temp,          PSTR("%04d")                 ,         year(localTime));
-        else if (!strncmp_P(token,PSTR("#MONL"),5))  sprintf  (temp,          ("%s")                       ,         monthStr(month(localTime)));
-        else if (!strncmp_P(token,PSTR("#DDDD"),5))  sprintf  (temp,          ("%s")                       ,         dayStr(weekday(localTime)));
-        else if (!strncmp_P(token,PSTR("#YY"),3))  { sprintf  (temp,          ("%02d")                     ,         year(localTime)%100); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#HH"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         AmPmHour); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#MM"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         minute(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#SS"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         second(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#MON"),4)) { sprintf  (temp,          ("%s")                       ,         monthShortStr(month(localTime))); advance = 4; }
-        else if (!strncmp_P(token,PSTR("#MO"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         month(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#DAY"),4)) { sprintf  (temp,          ("%s")                       ,         dayShortStr(weekday(localTime))); advance = 4; }
-        else if (!strncmp_P(token,PSTR("#DD"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         day(localTime)); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#MONL"),5))  strlcpy  (temp, monthStr(month(localTime)), sizeof(temp));
+        else if (!strncmp_P(token,PSTR("#DDDD"),5))  strlcpy  (temp, dayStr(weekday(localTime)), sizeof(temp));
+        else if (!strncmp_P(token,PSTR("#YY"),3))  { sprintf_P(temp,          PSTR("%02d")                   ,         year(localTime)%100); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#HH"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       AmPmHour); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#MM"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       minute(localTime)); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#SS"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       second(localTime)); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#MON"),4)) { strlcpy  (temp, monthShortStr(month(localTime)), sizeof(temp)); advance = 4; }
+        else if (!strncmp_P(token,PSTR("#MO"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       month(localTime)); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#DAY"),4)) { strlcpy  (temp, dayShortStr(weekday(localTime)), sizeof(temp)); advance = 4; }
+        else if (!strncmp_P(token,PSTR("#DD"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       day(localTime)); advance = 3; }
         else { temp[0] = '#'; temp[1] = '\0'; zero = false; advance = 1; } // Unknown token, just copy the #
 
         if(zero) advance++; // skip the '0' suffix
@@ -6700,9 +6703,9 @@ void mode_2Dscrollingtext(void) {
   bool useCustomFont = SEGMENT.check2;
   uint8_t fontNum = map(SEGMENT.custom2, 0, 255, 0, 4);
 
-  // letters orientation: -2/+2 = upside down, -1 = 90° clockwise, 0 = normal, 1 = 90° counterclockwise
+  // letters orientation: -2/+2 = upside down, -1 = 90Â° clockwise, 0 = normal, 1 = 90Â° counterclockwise
   const int8_t rotate = map(SEGMENT.custom3, 0, 31, -2, 2);
-  const bool isRotated = (rotate == 1 || rotate == -1); // +/- 90° rotated, swap width and height for calculations
+  const bool isRotated = (rotate == 1 || rotate == -1); // +/- 90Â° rotated, swap width and height for calculations
 
   // Load the font
   if (!fontManager.loadFont(fontNum, text, useCustomFont)) return; // note: FontManageraccess can lead to crashes if font loading fails due to low heap
@@ -6785,8 +6788,8 @@ void mode_2Dscrollingtext(void) {
     uint32_t unicode = utf8_decode(&text[idx], &charLen);
     idx += charLen;
     int unrotatedWidth = fontManager.getGlyphWidth(unicode);
-    int glyphWidth  = isRotated ? fontHeight     : unrotatedWidth;  // use font height for width if 90° rotated
-    int glyphHeight = isRotated ? unrotatedWidth : fontHeight;      // use (variable) glyph-width for height if 90° rotated
+    int glyphWidth  = isRotated ? fontHeight     : unrotatedWidth;  // use font height for width if 90Â° rotated
+    int glyphHeight = isRotated ? unrotatedWidth : fontHeight;      // use (variable) glyph-width for height if 90Â° rotated
     int drawX = int(cols) - int(SEGENV.aux0) + currentXOffset;      // aux0 is (scrolling) offset, no offset position is right side boarder (cols)
     if (drawX >= cols) break; // skip if character is off-screen on the right
     int advance = glyphWidth + letterSpacing;
@@ -8476,7 +8479,7 @@ void mode_particlefireworks(void) {
         circularexplosion = true;
         speed = 2 + hw_random16(3) + ((SEGMENT.intensity >> 6));
         currentspeed = speed;
-        angleincrement = 2730 + hw_random16(5461); // minimum 15° + random(30°)
+        angleincrement = 2730 + hw_random16(5461); // minimum 15Â° + random(30Â°)
         angle = hw_random16(); // random start angle
         baseangle = angle; // save base angle for modulation
         percircle = 0xFFFF / angleincrement + 1; // number of particles to make complete circles
@@ -8894,7 +8897,7 @@ void mode_particlebox(void) {
     if (SEGMENT.check2) { // washing machine
       int speed = tristate_square8(strip.now >> 7, 90, 15) / ((400 - SEGMENT.speed) >> 3);
       SEGENV.aux0 += speed;
-      if (speed == 0) SEGENV.aux0 = 190; //down (= 270°)
+      if (speed == 0) SEGENV.aux0 = 190; //down (= 270Â°)
     }
     else
       SEGENV.aux0 -= increment;
@@ -9160,11 +9163,11 @@ void mode_particleattractor(void) {
   if (SEGMENT.call % 5 == 0)
     PartSys->sources[0].source.hue++;
 
-  SEGENV.aux0 += 256; // emitting angle, one full turn in 255 frames (0xFFFF is 360°)
+  SEGENV.aux0 += 256; // emitting angle, one full turn in 255 frames (0xFFFF is 360Â°)
   if (SEGMENT.call % 2 == 0) // alternate direction of emit
     PartSys->angleEmit(PartSys->sources[0], SEGENV.aux0, 12);
   else
-    PartSys->angleEmit(PartSys->sources[0], SEGENV.aux0 + 0x7FFF, 12); // emit at 180° as well
+    PartSys->angleEmit(PartSys->sources[0], SEGENV.aux0 + 0x7FFF, 12); // emit at 180Â° as well
   // apply force
   uint32_t strength = SEGMENT.speed;
   um_data_t *um_data;
@@ -9404,7 +9407,7 @@ static const char _data_FX_MODE_PARTICLECIRCULARGEQ[] PROGMEM = "PS GEQ Nova@Spe
 /*
   Particle replacement of Ghost Rider by DedeHai (Damian Schneider), original FX by stepko adapted by Blaz Kristan (AKA blazoncek)
 */
-#define MAXANGLESTEP 2200 //32767 means 180°
+#define MAXANGLESTEP 2200 //32767 means 180Â°
 void mode_particleghostrider(void) {
   ParticleSystem2D *PartSys = nullptr;
   PSsettings2D ghostsettings;
@@ -9456,7 +9459,7 @@ void mode_particleghostrider(void) {
   ghostsettings.bounceY = SEGMENT.check2;
 
   SEGENV.aux0 += (int32_t)SEGENV.step; // step is angle increment
-  uint16_t emitangle = SEGENV.aux0 + 32767; // +180°
+  uint16_t emitangle = SEGENV.aux0 + 32767; // +180Â°
   int32_t speed = map(SEGMENT.speed, 0, 255, 12, 64);
   PartSys->sources[0].source.vx = ((int32_t)cos16_t(SEGENV.aux0) * speed) / (int32_t)32767;
   PartSys->sources[0].source.vy = ((int32_t)sin16_t(SEGENV.aux0) * speed) / (int32_t)32767;

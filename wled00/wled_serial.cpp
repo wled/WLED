@@ -90,7 +90,7 @@ void handleSerial()
         if      (next == 'A')  { state = AdaState::Header_d; }
         else if (next == 0xC9) { state = AdaState::TPM2_Header_Type; } //TPM2 start byte
         else if (next == 'I')  { handleImprovPacket(); return; }
-        else if (next == 'v')  { Serial.print("WLED"); Serial.write(' '); Serial.println(VERSION); }
+        else if (next == 'v')  { Serial.print(F("WLED")); Serial.write(' '); Serial.println(VERSION); }
         else if (next == 0xB0) { updateBaudRate( 115200); }
         else if (next == 0xB1) { updateBaudRate( 230400); }
         else if (next == 0xB2) { updateBaudRate( 460800); }
@@ -116,9 +116,9 @@ void handleSerial()
             //only send response if TX pin is unused for other purposes
             if (verboseResponse && serialCanTX) {
               pDoc->clear();
-              JsonObject stateDoc = pDoc->createNestedObject("state");
+              JsonObject stateDoc = pDoc->createNestedObject(F("state"));
               serializeState(stateDoc);
-              JsonObject info  = pDoc->createNestedObject("info");
+              JsonObject info  = pDoc->createNestedObject(F("info"));
               serializeInfo(info);
 
               serializeJson(*pDoc, Serial);

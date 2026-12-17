@@ -64,7 +64,7 @@ int16_t loadPlaylist(JsonObject playlistObj, byte presetId) {
   }
   unloadPlaylist();
 
-  JsonArray presets = playlistObj["ps"];
+  JsonArray presets = playlistObj[F("ps")];
   playlistLen = presets.size();
   if (playlistLen == 0) return -1;
   if (playlistLen > 100) playlistLen = 100;
@@ -80,9 +80,9 @@ int16_t loadPlaylist(JsonObject playlistObj, byte presetId) {
   }
 
   it = 0;
-  JsonArray durations = playlistObj["dur"];
+  JsonArray durations = playlistObj[F("dur")];
   if (durations.isNull()) {
-    uint32_t durMs = playlistObj["dur"] | 100; // 10 seconds as fallback (tenths)
+    uint32_t durMs = playlistObj[F("dur")] | 100; // 10 seconds as fallback (tenths)
     durMs = constrain(durMs, 0L, 42949670L) * 100UL; // limit to max value and convert to ms
     playlistEntries[0].dur = (uint32_t)durMs;
     it = 1;
@@ -120,14 +120,14 @@ int16_t loadPlaylist(JsonObject playlistObj, byte presetId) {
 
   playlistRepeat = rep;
   if (playlistRepeat > 0) playlistRepeat++; //add one extra repetition immediately since it will be deducted on first start
-  playlistEndPreset = playlistObj["end"] | 0;
+  playlistEndPreset = playlistObj[F("end")] | 0;
   // if end preset is 255 restore original preset (if any running) upon playlist end
   if (playlistEndPreset == 255 && currentPreset > 0) {
     playlistEndPreset = currentPreset;
     playlistOptions |= PL_OPTION_RESTORE; // for async save operation
   }
   if (playlistEndPreset > 250) playlistEndPreset = 0;
-  shuffle = shuffle || playlistObj["r"];
+  shuffle = shuffle || playlistObj[F("r")];
   if (shuffle) playlistOptions |= PL_OPTION_SHUFFLE;
 
   if (parentPlaylistPresetId == 0 && parentPlaylistIndex > -1) {
@@ -185,12 +185,12 @@ void handlePlaylist() {
 
 void serializePlaylist(JsonObject sObj) {
   JsonObject playlist = sObj.createNestedObject(F("playlist"));
-  JsonArray ps = playlist.createNestedArray("ps");
-  JsonArray dur = playlist.createNestedArray("dur");
+  JsonArray ps = playlist.createNestedArray(F("ps"));
+  JsonArray dur = playlist.createNestedArray(F("dur"));
   JsonArray transition = playlist.createNestedArray(F("transition"));
   playlist[F("repeat")] = (playlistIndex < 0 && playlistRepeat > 0) ? playlistRepeat - 1 : playlistRepeat; // remove added repetition count (if not yet running)
-  playlist["end"] = playlistOptions & PL_OPTION_RESTORE ? 255 : playlistEndPreset;
-  playlist["r"] = playlistOptions & PL_OPTION_SHUFFLE;
+  playlist[F("end")] = playlistOptions & PL_OPTION_RESTORE ? 255 : playlistEndPreset;
+  playlist[F("r")] = playlistOptions & PL_OPTION_SHUFFLE;
   for (int i=0; i<playlistLen; i++) {
     ps.add(playlistEntries[i].preset);
     dur.add((playlistEntries[i].dur) / 100); // convert ms back to tenths of seconds (backwards compatibility)

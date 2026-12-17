@@ -424,17 +424,17 @@ static void createEditHandler() {
       return;
     }
 
-    if (func == "edit") {
+    if (func == F("edit")) {
       request->send(WLED_FS, path);
       return;
     }
 
-    if (func == "download") {
+    if (func == F("download")) {
       request->send(WLED_FS, path, String(), true);
       return;
     }
 
-    if (func == "delete") {
+    if (func == F("delete")) {
       if (!isTrustedSource(request, true)) {
         request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_csrf_blocked));
         return;
@@ -561,7 +561,7 @@ void initServer()
       serveJsonError(request, 400, ERR_JSON);
       return;
     }
-    if (root.containsKey("pin") && isTrustedSource(request)) checkSettingsPIN(root["pin"].as<const char*>());
+    if (root.containsKey(F("pin")) && isTrustedSource(request)) checkSettingsPIN(root[F("pin")].as<const char*>());
 
     const String& url = request->url();
     isConfig = url.indexOf(F("cfg")) > -1;
@@ -896,26 +896,26 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
   byte subPage = 0, originalSubPage = 0;
   const String& url = request->url();
 
-  if (url.indexOf("sett") >= 0) {
+  if (url.indexOf(F("sett")) >= 0) {
     if      (url.indexOf(F(".js"))  > 0) subPage = SUBPAGE_JS;
     else if (url.indexOf(F(".css")) > 0) subPage = SUBPAGE_CSS;
     else if (url.indexOf(F("wifi")) > 0) subPage = SUBPAGE_WIFI;
     else if (url.indexOf(F("leds")) > 0) subPage = SUBPAGE_LEDS;
     else if (url.indexOf(F("ui"))   > 0) subPage = SUBPAGE_UI;
-    else if (url.indexOf(  "sync")  > 0) subPage = SUBPAGE_SYNC;
-    else if (url.indexOf(  "time")  > 0) subPage = SUBPAGE_TIME;
+    else if (url.indexOf(F("sync")) > 0) subPage = SUBPAGE_SYNC;
+    else if (url.indexOf(F("time")) > 0) subPage = SUBPAGE_TIME;
     else if (url.indexOf(F("sec"))  > 0) subPage = SUBPAGE_SEC;
 #ifdef WLED_ENABLE_DMX
-    else if (url.indexOf(  "dmx")   > 0) subPage = SUBPAGE_DMX;
+    else if (url.indexOf(F("dmx"))  > 0) subPage = SUBPAGE_DMX;
 #endif
-    else if (url.indexOf(  "um")    > 0) subPage = SUBPAGE_UM;
+    else if (url.indexOf(F("um"))   > 0) subPage = SUBPAGE_UM;
 #ifndef WLED_DISABLE_2D
-    else if (url.indexOf(  "2D")    > 0) subPage = SUBPAGE_2D;
+    else if (url.indexOf(F("2D"))   > 0) subPage = SUBPAGE_2D;
 #endif
     else if (url.indexOf(F("pins")) > 0) subPage = SUBPAGE_PINS;
     else if (url.indexOf(F("lock")) > 0) subPage = SUBPAGE_LOCK;
   }
-  else if (url.indexOf("/update") >= 0) subPage = SUBPAGE_UPDATE; // update page, for PIN check
+  else if (url.indexOf(F("/update")) >= 0) subPage = SUBPAGE_UPDATE; // update page, for PIN check
   //else if (url.indexOf("/edit")   >= 0) subPage = 10;
   else subPage = SUBPAGE_WELCOME;
 

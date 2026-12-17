@@ -53,10 +53,10 @@ static int brightnessBeforeNightMode = NIGHT_MODE_DEACTIVATED;
 static int16_t ESPNowButton = -1; // set in callback if new button value is received
 
 // Pulled from the IR Remote logic but reduced to 10 steps with a constant of 3
-static const byte brightnessSteps[] = {
+static const byte brightnessSteps[] PROGMEM = {
   6, 9, 14, 22, 33, 50, 75, 113, 170, 255
 };
-static const size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(byte);
+constexpr size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(byte);
 
 inline bool nightModeActive() {
   return brightnessBeforeNightMode != NIGHT_MODE_DEACTIVATED;
@@ -82,8 +82,9 @@ static void brightnessUp() {
   if (nightModeActive()) return;
   // dumb incremental search is efficient enough for so few items
   for (unsigned index = 0; index < numBrightnessSteps; ++index) {
-    if (brightnessSteps[index] > bri) {
-      bri = brightnessSteps[index];
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step > bri) {
+      bri = step;
       break;
     }
   }
@@ -95,8 +96,9 @@ static void brightnessDown() {
   if (nightModeActive()) return;
   // dumb incremental search is efficient enough for so few items
   for (int index = numBrightnessSteps - 1; index >= 0; --index) {
-    if (brightnessSteps[index] < bri) {
-      bri = brightnessSteps[index];
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step < bri) {
+      bri = step;
       break;
     }
   }
@@ -147,12 +149,12 @@ static bool remoteJson(int button)
     return parsed;
   }
 
-  String cmdStr = fdo["cmd"].as<String>();
-  JsonObject jsonCmdObj = fdo["cmd"]; //object
+  String cmdStr = fdo[F("cmd")].as<String>();
+  JsonObject jsonCmdObj = fdo[F("cmd")]; //object
 
   if (jsonCmdObj.isNull())  // we could also use: fdo["cmd"].is<String>()
   {
-    if (cmdStr.startsWith("!")) {
+    if (cmdStr[0] == '!') {
       // call limited set of C functions
       if (cmdStr.startsWith(F("!incBri"))) {
         brightnessUp();
@@ -161,15 +163,15 @@ static bool remoteJson(int button)
         brightnessDown();
         parsed = true;
       } else if (cmdStr.startsWith(F("!presetF"))) { //!presetFallback
-        uint8_t p1 = fdo["PL"] | 1;
-        uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
-        uint8_t p3 = fdo["FP"] | 0;
+        uint8_t p1 = fdo[F("PL")] | 1;
+        uint8_t p2 = fdo[F("FX")] | hw_random8(strip.getModeCount() -1);
+        uint8_t p3 = fdo[F("FP")] | 0;
         presetWithFallback(p1, p2, p3);
         parsed = true;
       }
     } else {
       // HTTP API command
-      String apireq = "win"; apireq += '&';                        // reduce flash string usage
+      String apireq = F("win"); apireq += '&';
       //if (cmdStr.indexOf("~") || fdo["rpt"]) lastValidCode = code; // repeatable action
       if (!cmdStr.startsWith(apireq)) cmdStr = apireq + cmdStr;    // if no "win&" prefix
       if (!irApplyToAllSelected && cmdStr.indexOf(F("SS="))<0) {

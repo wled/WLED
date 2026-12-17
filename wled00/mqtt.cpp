@@ -11,14 +11,13 @@
 #warning "MQTT topics length > 32 is not recommended for compatibility with usermods!"
 #endif
 
-static const char* sTopicFormat PROGMEM = "%.*s/%s";
 
 // parse payload for brightness, ON/OFF or toggle
 // briLast is used to remember last brightness value in case of ON/OFF or toggle
 // bri is set to 0 if payload is "0" or "OFF" or "false"
 static void parseMQTTBriPayload(char* payload)
 {
-  if      (strstr(payload, "ON") || strstr(payload, "on") || strstr(payload, "true")) {bri = briLast; stateUpdated(CALL_MODE_DIRECT_CHANGE);}
+  if      (strstr_P(payload, PSTR("ON")) || strstr_P(payload, PSTR("on")) || strstr_P(payload, PSTR("true"))) {bri = briLast; stateUpdated(CALL_MODE_DIRECT_CHANGE);}
   else if (strstr(payload, "T" ) || strstr(payload, "t" )) {toggleOnOff(); stateUpdated(CALL_MODE_DIRECT_CHANGE);}
   else {
     uint8_t in = strtoul(payload, NULL, 10);
@@ -36,17 +35,17 @@ static void onMqttConnect(bool sessionPresent)
 
   if (mqttDeviceTopic[0] != 0) {
     mqtt->subscribe(mqttDeviceTopic, 0);
-    snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "col");
+    snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/col"), MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
     mqtt->subscribe(subuf, 0);
-    snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "api");
+    snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/api"), MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
     mqtt->subscribe(subuf, 0);
   }
 
   if (mqttGroupTopic[0] != 0) {
     mqtt->subscribe(mqttGroupTopic, 0);
-    snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttGroupTopic, "col");
+    snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/col"), MQTT_MAX_TOPIC_LEN, mqttGroupTopic);
     mqtt->subscribe(subuf, 0);
-    snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttGroupTopic, "api");
+    snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/api"), MQTT_MAX_TOPIC_LEN, mqttGroupTopic);
     mqtt->subscribe(subuf, 0);
   }
 
@@ -55,7 +54,7 @@ static void onMqttConnect(bool sessionPresent)
   DEBUG_PRINTLN(F("MQTT ready"));
 
 #ifndef USERMOD_SMARTNEST
-  snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "status");
+  snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/status"), MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
   mqtt->publish(subuf, 0, true, "online"); // retain message for a LWT
 #endif
 
@@ -118,7 +117,7 @@ static void onMqttMessage(char* topic, char* payload, AsyncMqttClientMessageProp
         deserializeJson(*pDoc, payloadStr);
         deserializeState(pDoc->as<JsonObject>());
       } else { //HTTP API
-        String apireq = "win"; apireq += '&'; // reduce flash string usage
+        String apireq = F("win"); apireq += '&';
         apireq += payloadStr;
         handleSet(nullptr, apireq);
       }
@@ -172,21 +171,21 @@ void publishMqtt()
   char subuf[MQTT_MAX_TOPIC_LEN + 16];
 
   sprintf_P(s, PSTR("%u"), bri);
-  snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "g");
+  snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/g"), MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
   mqtt->publish(subuf, 0, retainMqttMsg, s);         // optionally retain message (#2263)
 
   sprintf_P(s, PSTR("#%06X"), (colPri[3] << 24) | (colPri[0] << 16) | (colPri[1] << 8) | (colPri[2]));
-  snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "c");
+  snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/c"), MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
   mqtt->publish(subuf, 0, retainMqttMsg, s);         // optionally retain message (#2263)
 
-  snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "status");
+  snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/status"), MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
   mqtt->publish(subuf, 0, true, "online");  // retain message for a LWT
 
   // TODO: use a DynamicBufferList.  Requires a list-read-capable MQTT client API.
   DynamicBuffer buf(1024);
   bufferPrint pbuf(buf.data(), buf.size());
   XML_response(pbuf);
-  snprintf_P(subuf, sizeof(subuf)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "v");
+  snprintf_P(subuf, sizeof(subuf)-1, PSTR("%.*s/v"), MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
   mqtt->publish(subuf, 0, retainMqttMsg, buf.data(), pbuf.size());   // optionally retain message (#2263)
   #endif
 }
@@ -232,7 +231,7 @@ bool initMqtt()
   if (mqttUser[0] && mqttPass[0]) mqtt->setCredentials(mqttUser, mqttPass);
 
   #ifndef USERMOD_SMARTNEST
-  snprintf_P(mqttStatusTopic, sizeof(mqttStatusTopic)-1, sTopicFormat, MQTT_MAX_TOPIC_LEN, mqttDeviceTopic, "status");
+  snprintf_P(mqttStatusTopic, sizeof(mqttStatusTopic)-1, PSTR("%.*s/status"), MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
   mqtt->setWill(mqttStatusTopic, 0, true, "offline"); // LWT message
   #endif
   mqtt->setKeepAlive(MQTT_KEEP_ALIVE_TIME);

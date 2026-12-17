@@ -69,11 +69,11 @@ namespace {
 
 static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
 {
-  byte id = elem["id"] | it;
+  byte id = elem[F("id")] | it;
   if (id >= WS2812FX::getMaxSegments()) return false;
 
   bool newSeg = false;
-  int stop = elem["stop"] | -1;
+  int stop = elem[F("stop")] | -1;
 
   // append segment
   if (id >= strip.getSegmentsNum()) {
@@ -113,55 +113,55 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
     seg.check3
   };
 
-  int start = elem["start"] | seg.start;
+  int start = elem[F("start")] | seg.start;
   if (stop < 0) {
-    int len = elem["len"];
+    int len = elem[F("len")];
     stop = (len > 0) ? start + len : seg.stop;
   }
   // 2D segments
-  int startY = elem["startY"] | seg.startY;
-  int stopY = elem["stopY"] | seg.stopY;
+  int startY = elem[F("startY")] | seg.startY;
+  int stopY = elem[F("stopY")] | seg.stopY;
 
   //repeat, multiplies segment until all LEDs are used, or max segments reached
-  bool repeat = elem["rpt"] | false;
+  bool repeat = elem[F("rpt")] | false;
   if (repeat && stop>0) {
-    elem.remove("id");  // remove for recursive call
-    elem.remove("rpt"); // remove for recursive call
-    elem.remove("n");   // remove for recursive call
+    elem.remove(F("id"));  // remove for recursive call
+    elem.remove(F("rpt")); // remove for recursive call
+    elem.remove(F("n"));   // remove for recursive call
     unsigned len = stop - start;
     for (size_t i=id+1; i<WS2812FX::getMaxSegments(); i++) {
       start = start + len;
       if (start >= strip.getLengthTotal()) break;
       //TODO: add support for 2D
-      elem["start"] = start;
-      elem["stop"]  = start + len;
-      elem["rev"]   = !elem["rev"]; // alternate reverse on even/odd segments
+      elem[F("start")] = start;
+      elem[F("stop")]  = start + len;
+      elem[F("rev")]   = !elem[F("rev")]; // alternate reverse on even/odd segments
       deserializeSegment(elem, i, presetId); // recursive call with new id
     }
     return true;
   }
 
-  if (elem["n"]) {
+  if (elem[F("n")]) {
     // name field exists
-    const char * name = elem["n"].as<const char*>();
+    const char * name = elem[F("n")].as<const char*>();
     seg.setName(name); // will resolve empty and null correctly
   } else if (start != seg.start || stop != seg.stop) {
     // clearing or setting segment without name field
     seg.clearName();
   }
 
-  uint16_t grp       = elem["grp"] | seg.grouping;
+  uint16_t grp       = elem[F("grp")] | seg.grouping;
   uint16_t spc       = elem[F("spc")] | seg.spacing;
   uint16_t of        = seg.offset;
-  uint8_t  soundSim  = elem["si"] | seg.soundSim;
-  uint8_t  map1D2D   = elem["m12"] | seg.map1D2D;
+  uint8_t  soundSim  = elem[F("si")] | seg.soundSim;
+  uint8_t  map1D2D   = elem[F("m12")] | seg.map1D2D;
   uint8_t  set       = elem[F("set")] | seg.set;
-  bool     selected  = getBoolVal(elem["sel"], seg.selected);
-  bool     reverse   = getBoolVal(elem["rev"], seg.reverse);
-  bool     mirror    = getBoolVal(elem["mi"] , seg.mirror);
+  bool     selected  = getBoolVal(elem[F("sel")], seg.selected);
+  bool     reverse   = getBoolVal(elem[F("rev")], seg.reverse);
+  bool     mirror    = getBoolVal(elem[F("mi")] , seg.mirror);
   #ifndef WLED_DISABLE_2D
-  bool     reverse_y = getBoolVal(elem["rY"]   , seg.reverse_y);
-  bool     mirror_y  = getBoolVal(elem["mY"]   , seg.mirror_y);
+  bool     reverse_y = getBoolVal(elem[F("rY")]   , seg.reverse_y);
+  bool     mirror_y  = getBoolVal(elem[F("mY")]   , seg.mirror_y);
   bool     transpose = getBoolVal(elem[F("tp")], seg.transpose);
   #endif
 
@@ -192,17 +192,17 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   }
 
   byte segbri = seg.opacity;
-  if (getVal(elem["bri"], segbri)) {
+  if (getVal(elem[F("bri")], segbri)) {
     if (segbri > 0) seg.setOpacity(segbri); // use transition
     seg.setOption(SEG_OPTION_ON, segbri); // use transition
   }
 
-  seg.setOption(SEG_OPTION_ON, getBoolVal(elem["on"], seg.on)); // use transition
-  seg.freeze = getBoolVal(elem["frz"], seg.freeze);
+  seg.setOption(SEG_OPTION_ON, getBoolVal(elem[F("on")], seg.on)); // use transition
+  seg.freeze = getBoolVal(elem[F("frz")], seg.freeze);
 
-  seg.setCCT(elem["cct"] | seg.cct);
+  seg.setCCT(elem[F("cct")] | seg.cct);
 
-  JsonArray colarr = elem["col"];
+  JsonArray colarr = elem[F("col")];
   if (!colarr.isNull())
   {
     if (seg.getLightCapabilities() & 3) {
@@ -221,10 +221,10 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
           JsonObject oCol = colarr[i];
           if (!oCol.isNull()) {
             // we have a JSON object for color {"w":123,"r":123,...}; allows individual channel control
-            rgbw[0] = oCol["r"] | R(seg.colors[i]);
-            rgbw[1] = oCol["g"] | G(seg.colors[i]);
-            rgbw[2] = oCol["b"] | B(seg.colors[i]);
-            rgbw[3] = oCol["w"] | W(seg.colors[i]);
+            rgbw[0] = oCol[F("r")] | R(seg.colors[i]);
+            rgbw[1] = oCol[F("g")] | G(seg.colors[i]);
+            rgbw[2] = oCol[F("b")] | B(seg.colors[i]);
+            rgbw[3] = oCol[F("w")] | W(seg.colors[i]);
             colValid = true;
           } else {
             byte brgbw[] = {0,0,0,0};
@@ -286,30 +286,30 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   #endif
 
   byte fx = seg.mode;
-  if (getVal(elem["fx"], fx, 0, strip.getModeCount())) {
+  if (getVal(elem[F("fx")], fx, 0, strip.getModeCount())) {
     if (!presetId && currentPlaylist>=0) unloadPlaylist();
     if (fx != seg.mode) seg.setMode(fx, elem[F("fxdef")]); // use transition (WARNING: may change map1D2D causing geometry change)
   }
 
-  getVal(elem["sx"], seg.speed);
-  getVal(elem["ix"], seg.intensity);
+  getVal(elem[F("sx")], seg.speed);
+  getVal(elem[F("ix")], seg.intensity);
 
   uint8_t pal = seg.palette;
   if (seg.getLightCapabilities() & 1) {  // ignore palette for White and On/Off segments
-    if (getVal(elem["pal"], pal, 0, getPaletteCount())) seg.setPalette(pal);
+    if (getVal(elem[F("pal")], pal, 0, getPaletteCount())) seg.setPalette(pal);
   }
 
-  getVal(elem["c1"], seg.custom1);
-  getVal(elem["c2"], seg.custom2);
+  getVal(elem[F("c1")], seg.custom1);
+  getVal(elem[F("c2")], seg.custom2);
   uint8_t cust3 = seg.custom3;
-  getVal(elem["c3"], cust3, 0, 31); // we can't pass reference to bitfield
+  getVal(elem[F("c3")], cust3, 0, 31); // we can't pass reference to bitfield
   seg.custom3 = constrain(cust3, 0, 31);
 
-  seg.check1 = getBoolVal(elem["o1"], seg.check1);
-  seg.check2 = getBoolVal(elem["o2"], seg.check2);
-  seg.check3 = getBoolVal(elem["o3"], seg.check3);
+  seg.check1 = getBoolVal(elem[F("o1")], seg.check1);
+  seg.check2 = getBoolVal(elem[F("o2")], seg.check2);
+  seg.check3 = getBoolVal(elem[F("o3")], seg.check3);
 
-  getVal(elem["bm"], seg.blendMode);
+  getVal(elem[F("bm")], seg.blendMode);
 
   JsonArray iarr = elem[F("i")]; //set individual LEDs
   if (!iarr.isNull()) {
@@ -377,13 +377,13 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
 
   bool onBefore = bri;
   byte briBefore = bri;
-  getVal(root["bri"], bri);
+  getVal(root[F("bri")], bri);
   if (bri != briBefore) stateChanged = true; // compare to request start, not briOld (transition origin)
 
-  bool on = root["on"] | (bri > 0);
+  bool on = root[F("on")] | (bri > 0);
   if (!on != !bri) toggleOnOff();
 
-  if (root["on"].is<const char*>() && root["on"].as<const char*>()[0] == 't') {
+  if (root[F("on")].is<const char*>() && root[F("on")].as<const char*>()[0] == 't') {
     if (onBefore || !bri) toggleOnOff(); // do not toggle off again if just turned on by bri (makes e.g. "{"on":"t","bri":32}" work)
   }
 
@@ -418,20 +418,20 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
   tr = root[F("tb")] | -1;
   if (tr >= 0) strip.timebase = (unsigned long)tr - millis();
 
-  JsonObject nl       = root["nl"];
+  JsonObject nl       = root[F("nl")];
   if (!nl.isNull()) stateChanged = true;
-  nightlightActive    = getBoolVal(nl["on"], nightlightActive);
-  nightlightDelayMins = nl["dur"]     | nightlightDelayMins;
-  nightlightMode      = nl["mode"]    | nightlightMode;
+  nightlightActive    = getBoolVal(nl[F("on")], nightlightActive);
+  nightlightDelayMins = nl[F("dur")]     | nightlightDelayMins;
+  nightlightMode      = nl[F("mode")]    | nightlightMode;
   nightlightTargetBri = nl[F("tbri")] | nightlightTargetBri;
 
-  JsonObject udpn      = root["udpn"];
+  JsonObject udpn      = root[F("udpn")];
   sendNotificationsRT  = getBoolVal(udpn[F("send")], sendNotificationsRT);
   syncGroups           = udpn[F("sgrp")] | syncGroups;
   receiveGroups        = udpn[F("rgrp")] | receiveGroups;
   if ((bool)udpn[F("nn")]) callMode = CALL_MODE_NO_NOTIFY; //send no notification just for this request
 
-  unsigned long timein = root["time"] | UINT32_MAX; //backup time source if NTP not synced
+  unsigned long timein = root[F("time")] | UINT32_MAX; //backup time source if NTP not synced
   if (timein != UINT32_MAX) {
     setTimeFromAPI(timein);
     if (presetsModifiedTime == 0) presetsModifiedTime = timein;
@@ -449,8 +449,8 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
     realtimeOverride = REALTIME_OVERRIDE_NONE;  // ignore request for override if using main segment only
   }
 
-  if (root.containsKey("live")) {
-    if (root["live"].as<bool>()) {
+  if (root.containsKey(F("live"))) {
+    if (root[F("live")].as<bool>()) {
       jsonTransitionOnce = true;
       strip.setTransition(0);
       realtimeLock(65000);
@@ -460,13 +460,13 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
   }
 
   int it = 0;
-  JsonVariant segVar = root["seg"];
+  JsonVariant segVar = root[F("seg")];
   if (!segVar.isNull()) {
     // we may be called during strip.service() so we must not modify segments while effects are executing
     strip.suspend();
     strip.waitForIt();
     if (segVar.is<JsonObject>()) {
-      int id = segVar["id"] | -1;
+      int id = segVar[F("id")] | -1;
       //if "seg" is not an array and ID not specified, apply to all selected/checked segments
       if (id < 0) {
         //apply all selected segments
@@ -483,7 +483,7 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
       size_t deleted = 0;
       JsonArray segs = segVar.as<JsonArray>();
       for (JsonObject elem : segs) {
-        if (deserializeSegment(elem, it++, presetId) && !elem["stop"].isNull() && elem["stop"]==0) deleted++;
+        if (deserializeSegment(elem, it++, presetId) && !elem[F("stop")].isNull() && elem[F("stop")]==0) deleted++;
       }
       if (strip.getSegmentsNum() > 3 && deleted >= strip.getSegmentsNum()/2U) strip.purgeSegments(); // batch deleting more than half segments
     }
@@ -509,9 +509,9 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
   if (ps > 0 && ps < 251) deletePreset(ps);
 
   // HTTP API commands (must be handled before "ps")
-  const char* httpwin = root["win"];
+  const char* httpwin = root[F("win")];
   if (httpwin) {
-    String apireq = "win"; apireq += '&'; // reduce flash string usage
+    String apireq = F("win"); apireq += '&';
     apireq += httpwin;
     handleSet(nullptr, apireq, false);    // may set stateChanged
   }
@@ -524,12 +524,12 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
   if (!root[F("pd")].isNull() && stateChanged) {
     // a) already applied preset content (requires "seg" or "win" but will ignore the rest)
     currentPreset = root[F("pd")] | currentPreset;
-    if (root["win"].isNull()) presetCycCurr = currentPreset; // otherwise presetCycCurr was set in handleSet() [set.cpp]
+    if (root[F("win")].isNull()) presetCycCurr = currentPreset; // otherwise presetCycCurr was set in handleSet() [set.cpp]
     presetToRestore = currentPreset; // stateUpdated() will clear the preset, so we need to restore it after
     DEBUG_PRINTF_P(PSTR("Preset direct: %d\n"), currentPreset);
-  } else if (!root["ps"].isNull()) {
+  } else if (!root[F("ps")].isNull()) {
     // we have "ps" call (i.e. from button or external API call) or "pd" that includes "ps" (i.e. from UI call)
-    if (root["win"].isNull() && getVal(root["ps"], presetCycCurr, 1, 250) && presetCycCurr > 0 && presetCycCurr < 251 && presetCycCurr != currentPreset) {
+    if (root[F("win")].isNull() && getVal(root[F("ps")], presetCycCurr, 1, 250) && presetCycCurr > 0 && presetCycCurr < 251 && presetCycCurr != currentPreset) {
       DEBUG_PRINTF_P(PSTR("Preset select: %d\n"), presetCycCurr);
       // b) preset ID only or preset that does not change state (use embedded cycling limits if they exist in getVal())
       // async load from file system (only preset ID was specified)
@@ -542,7 +542,7 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
   JsonObject playlist = root[F("playlist")];
   if (!playlist.isNull() && loadPlaylist(playlist, presetId)) {
     //do not notify here, because the first playlist entry will do
-    if (root["on"].isNull()) callMode = CALL_MODE_NO_NOTIFY;
+    if (root[F("on")].isNull()) callMode = CALL_MODE_NO_NOTIFY;
     else callMode = CALL_MODE_DIRECT_CHANGE;  // possible bugfix for playlist only containing HTTP API preset FX=~
   }
 
@@ -576,10 +576,10 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
 
 static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool forPreset, bool segmentBounds)
 {
-  root["id"] = id;
+  root[F("id")] = id;
   if (segmentBounds) {
-    root["start"] = seg.start;
-    root["stop"] = seg.stop;
+    root[F("start")] = seg.start;
+    root[F("stop")] = seg.stop;
     #ifndef WLED_DISABLE_2D
     if (strip.isMatrix) {
       root[F("startY")] = seg.startY;
@@ -587,20 +587,20 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
     }
     #endif
   }
-  if (!forPreset) root["len"] = seg.stop - seg.start;
-  root["grp"]    = seg.grouping;
+  if (!forPreset) root[F("len")] = seg.stop - seg.start;
+  root[F("grp")]    = seg.grouping;
   root[F("spc")] = seg.spacing;
   root[F("of")]  = seg.offset;
-  root["on"]     = seg.on;
-  root["frz"]    = seg.freeze;
+  root[F("on")]     = seg.on;
+  root[F("frz")]    = seg.freeze;
   byte segbri    = seg.opacity;
-  root["bri"]    = (segbri) ? segbri : 255;
-  root["cct"]    = seg.cct;
+  root[F("bri")]    = (segbri) ? segbri : 255;
+  root[F("cct")]    = seg.cct;
   root[F("set")] = seg.set;
-  root["lc"]     = seg.getLightCapabilities();
+  root[F("lc")]     = seg.getLightCapabilities();
 
-  if (seg.name != nullptr) root["n"] = reinterpret_cast<const char *>(seg.name); //not good practice, but decreases required JSON buffer
-  else if (forPreset) root["n"] = "";
+  if (seg.name != nullptr) root[F("n")] = reinterpret_cast<const char *>(seg.name); //not good practice, but decreases required JSON buffer
+  else if (forPreset) root[F("n")] = "";
 
   // to conserve RAM we will serialize the col array manually
   // this will reduce RAM footprint from ~300 bytes to 84 bytes per segment
@@ -618,38 +618,38 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
     strcat(colstr, i<2 ? strcat(tmpcol, ",") : tmpcol);
   }
   strcat(colstr, "]");
-  root["col"] = serialized(colstr);
+  root[F("col")] = serialized(colstr);
 
-  root["fx"]  = seg.mode;
-  root["sx"]  = seg.speed;
-  root["ix"]  = seg.intensity;
-  root["pal"] = seg.palette;
-  root["c1"]  = seg.custom1;
-  root["c2"]  = seg.custom2;
-  root["c3"]  = seg.custom3;
-  root["sel"] = seg.isSelected();
-  root["rev"] = seg.reverse;
-  root["mi"]  = seg.mirror;
+  root[F("fx")]  = seg.mode;
+  root[F("sx")]  = seg.speed;
+  root[F("ix")]  = seg.intensity;
+  root[F("pal")] = seg.palette;
+  root[F("c1")]  = seg.custom1;
+  root[F("c2")]  = seg.custom2;
+  root[F("c3")]  = seg.custom3;
+  root[F("sel")] = seg.isSelected();
+  root[F("rev")] = seg.reverse;
+  root[F("mi")]  = seg.mirror;
   #ifndef WLED_DISABLE_2D
   if (strip.isMatrix) {
-    root["rY"] = seg.reverse_y;
-    root["mY"] = seg.mirror_y;
+    root[F("rY")] = seg.reverse_y;
+    root[F("mY")] = seg.mirror_y;
     root[F("tp")] = seg.transpose;
   }
   #endif
-  root["o1"]  = seg.check1;
-  root["o2"]  = seg.check2;
-  root["o3"]  = seg.check3;
-  root["si"]  = seg.soundSim;
-  root["m12"] = seg.map1D2D;
-  root["bm"]  = seg.blendMode;
+  root[F("o1")]  = seg.check1;
+  root[F("o2")]  = seg.check2;
+  root[F("o3")]  = seg.check3;
+  root[F("si")]  = seg.soundSim;
+  root[F("m12")] = seg.map1D2D;
+  root[F("bm")]  = seg.blendMode;
 }
 
 void serializeState(JsonObject root, bool forPreset, bool includeBri, bool segmentBounds, bool selectedSegmentsOnly)
 {
   if (includeBri) {
-    root["on"] = (bri > 0);
-    root["bri"] = briLast;
+    root[F("on")] = (bri > 0);
+    root[F("bri")] = briLast;
     root[F("transition")] = transitionDelay/100; //in 100ms
     root[F("bs")] = blendingStyle;
   }
@@ -657,20 +657,20 @@ void serializeState(JsonObject root, bool forPreset, bool includeBri, bool segme
   if (!forPreset) {
     if (errorFlag) {root[F("error")] = errorFlag; errorFlag = ERR_NONE;} //prevent error message to persist on screen
 
-    root["ps"] = (currentPreset > 0) ? currentPreset : -1;
+    root[F("ps")] = (currentPreset > 0) ? currentPreset : -1;
     root[F("pl")] = currentPlaylist;
     root[F("ledmap")] = currentLedmap;
 
     UsermodManager::addToJsonState(root);
 
-    JsonObject nl = root.createNestedObject("nl");
-    nl["on"] = nightlightActive;
-    nl["dur"] = nightlightDelayMins;
-    nl["mode"] = nightlightMode;
+    JsonObject nl = root.createNestedObject(F("nl"));
+    nl[F("on")] = nightlightActive;
+    nl[F("dur")] = nightlightDelayMins;
+    nl[F("mode")] = nightlightMode;
     nl[F("tbri")] = nightlightTargetBri;
     nl[F("rem")] = nightlightActive ? (int)(nightlightDelayMs - (millis() - nightlightStartTime)) / 1000 : -1; // seconds remaining
 
-    JsonObject udpn = root.createNestedObject("udpn");
+    JsonObject udpn = root.createNestedObject(F("udpn"));
     udpn[F("send")] = sendNotificationsRT;
     udpn[F("recv")] = receiveGroups != 0;
     udpn[F("sgrp")] = syncGroups;
@@ -681,12 +681,12 @@ void serializeState(JsonObject root, bool forPreset, bool includeBri, bool segme
 
   root[F("mainseg")] = strip.getMainSegmentId();
 
-  JsonArray seg = root.createNestedArray("seg");
+  JsonArray seg = root.createNestedArray(F("seg"));
   for (size_t s = 0; s < WS2812FX::getMaxSegments(); s++) {
     if (s >= strip.getSegmentsNum()) {
       if (forPreset && segmentBounds && !selectedSegmentsOnly) { //disable segments not part of preset
         JsonObject seg0 = seg.createNestedObject();
-        seg0["stop"] = 0;
+        seg0[F("stop")] = 0;
         continue;
       } else
         break;
@@ -698,7 +698,7 @@ void serializeState(JsonObject root, bool forPreset, bool includeBri, bool segme
       serializeSegment(seg0, sg, s, forPreset, segmentBounds);
     } else if (forPreset && segmentBounds) { //disable segments not part of preset
       JsonObject seg0 = seg.createNestedObject();
-      seg0["stop"] = 0;
+      seg0[F("stop")] = 0;
     }
   }
 }
@@ -723,7 +723,7 @@ void serializeInfo(JsonObject root)
   JsonObject leds = root.createNestedObject(F("leds"));
   leds[F("count")] = strip.getLengthTotal();
   leds[F("pwr")] = BusManager::currentMilliamps();
-  leds["fps"] = strip.getFps();
+  leds[F("fps")] = strip.getFps();
   leds[F("maxpwr")] = BusManager::currentMilliamps()>0 ? BusManager::ablMilliampsMax() : 0;
   leds[F("maxseg")] = WS2812FX::getMaxSegments();
   //leds[F("actseg")] = strip.getActiveSegmentsNum();
@@ -733,8 +733,8 @@ void serializeInfo(JsonObject root)
   #ifndef WLED_DISABLE_2D
   if (strip.isMatrix) {
     JsonObject matrix = leds.createNestedObject(F("matrix"));
-    matrix["w"] = Segment::maxWidth;
-    matrix["h"] = Segment::maxHeight;
+    matrix[F("w")] = Segment::maxWidth;
+    matrix[F("h")] = Segment::maxHeight;
   }
   #endif
 
@@ -748,11 +748,11 @@ void serializeInfo(JsonObject root)
     lcarr.add(lc); // deprecated, use state.seg[].lc
   }
 
-  leds["lc"] = totalLC;
+  leds[F("lc")] = totalLC;
 
   leds[F("rgbw")] = strip.hasRGBWBus(); // deprecated, use info.leds.lc
   leds[F("wv")]   = totalLC & 0x02;     // deprecated, true if white slider should be displayed for any segment
-  leds["cct"]     = totalLC & 0x04;     // deprecated, use info.leds.lc
+  leds[F("cct")]     = totalLC & 0x04;     // deprecated, use info.leds.lc
 
   #ifdef WLED_DEBUG
   JsonArray i2c = root.createNestedArray(F("i2c"));
@@ -769,20 +769,20 @@ void serializeInfo(JsonObject root)
   root[F("name")] = serverDescription;
   root[F("udpport")] = udpPort;
   root[F("simplifiedui")] = simplifiedUI;
-  root["live"] = (bool)realtimeMode;
+  root[F("live")] = (bool)realtimeMode;
   root[F("liveseg")] = useMainSegmentOnly ? strip.getMainSegmentId() : -1;  // if using main segment only for live
 
   switch (realtimeMode) {
-    case REALTIME_MODE_INACTIVE: root["lm"] = ""; break;
-    case REALTIME_MODE_GENERIC:  root["lm"] = ""; break;
-    case REALTIME_MODE_UDP:      root["lm"] = F("UDP"); break;
-    case REALTIME_MODE_HYPERION: root["lm"] = F("Hyperion"); break;
-    case REALTIME_MODE_E131:     root["lm"] = F("E1.31"); break;
-    case REALTIME_MODE_ADALIGHT: root["lm"] = F("USB Adalight/TPM2"); break;
-    case REALTIME_MODE_ARTNET:   root["lm"] = F("Art-Net"); break;
-    case REALTIME_MODE_TPM2NET:  root["lm"] = F("tpm2.net"); break;
-    case REALTIME_MODE_DDP:      root["lm"] = F("DDP"); break;
-    case REALTIME_MODE_DMX:      root["lm"] = F("DMX"); break;
+    case REALTIME_MODE_INACTIVE: root[F("lm")] = ""; break;
+    case REALTIME_MODE_GENERIC:  root[F("lm")] = ""; break;
+    case REALTIME_MODE_UDP:      root[F("lm")] = F("UDP"); break;
+    case REALTIME_MODE_HYPERION: root[F("lm")] = F("Hyperion"); break;
+    case REALTIME_MODE_E131:     root[F("lm")] = F("E1.31"); break;
+    case REALTIME_MODE_ADALIGHT: root[F("lm")] = F("USB Adalight/TPM2"); break;
+    case REALTIME_MODE_ARTNET:   root[F("lm")] = F("Art-Net"); break;
+    case REALTIME_MODE_TPM2NET:  root[F("lm")] = F("tpm2.net"); break;
+    case REALTIME_MODE_DDP:      root[F("lm")] = F("DDP"); break;
+    case REALTIME_MODE_DMX:      root[F("lm")] = F("DMX"); break;
   }
 
   root[F("lip")] = realtimeIP[0] == 0 ? "" : realtimeIP.toString();
@@ -812,9 +812,9 @@ void serializeInfo(JsonObject root)
   for (size_t i=0; i<WLED_MAX_LEDMAPS; i++) {
     if ((ledMaps>>i) & 0x00000001U) {
       JsonObject ledmaps0 = ledmaps.createNestedObject();
-      ledmaps0["id"] = i;
+      ledmaps0[F("id")] = i;
       #ifndef ESP8266
-      if (i && ledmapNames[i-1]) ledmaps0["n"] = ledmapNames[i-1];
+      if (i && ledmapNames[i-1]) ledmaps0[F("n")] = ledmapNames[i-1];
       #endif
     }
   }
@@ -838,9 +838,9 @@ void serializeInfo(JsonObject root)
   }
   wifi_info[F("ap")] = apActive;
 
-  JsonObject fs_info = root.createNestedObject("fs");
-  fs_info["u"] = getFsBytesUsed() / 1000;
-  fs_info["t"] = getFsBytesTotal() / 1000;
+  JsonObject fs_info = root.createNestedObject(F("fs"));
+  fs_info[F("u")] = getFsBytesUsed() / 1000;
+  fs_info[F("t")] = getFsBytesTotal() / 1000;
   fs_info[F("pmt")] = presetsModifiedTime;
 
   root[F("ndc")] = nodeListEnabled ? (int)Nodes.size() : -1;
@@ -868,7 +868,7 @@ void serializeInfo(JsonObject root)
   root[F("bootloaderSHA256")] = getBootloaderSHA256Hex();
   #endif
 #else
-  root[F("arch")] = "esp8266";
+  root[F("arch")] = F("esp8266");
   root[F("core")] = ESP.getCoreVersion();
   root[F("clock")] = ESP.getCpuFreqMHz();
   root[F("flash")] = (ESP.getFlashChipSize()/1024)/1024;
@@ -930,14 +930,14 @@ void serializeInfo(JsonObject root)
 
   root[F("brand")] = F(WLED_BRAND);
   root[F("product")] = F(WLED_PRODUCT_NAME);
-  root["mac"] = escapedMac;
+  root[F("mac")] = escapedMac;
   char s[16] = "";
   if (WLEDNetwork.isConnected())
   {
     IPAddress localIP = WLEDNetwork.localIP();
-    sprintf(s, "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
+    sprintf_P(s, PSTR("%d.%d.%d.%d"), localIP[0], localIP[1], localIP[2], localIP[3]);
   }
-  root["ip"] = s;
+  root[F("ip")] = s;
 }
 
 static void setPaletteColors(JsonArray json, CRGBPalette16 palette)
@@ -1000,7 +1000,7 @@ void serializePalettes(JsonObject root, int page)
   int end = min(start + itemPerPage, palettesCount + umPalettesCount + customPalettesCount);
 
   root[F("m")] = maxPage; // inform caller how many pages there are
-  JsonObject palettes  = root.createNestedObject("p");
+  JsonObject palettes  = root.createNestedObject(F("p"));
 
   for (int i = start; i < end; i++) {
     // compute the palette ID for this sequential index
@@ -1017,27 +1017,27 @@ void serializePalettes(JsonObject root, int page)
         setPaletteColors(curPalette, PartyColors_gc22);
         break;
       case 1: //random
-           for (int j = 0; j < 4; j++) curPalette.add("r");
+           for (int j = 0; j < 4; j++) curPalette.add(F("r"));
         break;
       case 2: //primary color only
-        curPalette.add("c1");
+        curPalette.add(F("c1"));
         break;
       case 3: //primary + secondary
-        curPalette.add("c1");
-        curPalette.add("c1");
-        curPalette.add("c2");
-        curPalette.add("c2");
+        curPalette.add(F("c1"));
+        curPalette.add(F("c1"));
+        curPalette.add(F("c2"));
+        curPalette.add(F("c2"));
         break;
       case 4: //primary + secondary + tertiary
-        curPalette.add("c3");
-        curPalette.add("c2");
-        curPalette.add("c1");
+        curPalette.add(F("c3"));
+        curPalette.add(F("c2"));
+        curPalette.add(F("c1"));
         break;
       case 5: //primary + secondary (+tertiary if not off), more distinct
-        for (int j = 0; j < 5; j++) curPalette.add("c1");
-        for (int j = 0; j < 5; j++) curPalette.add("c2");
-        for (int j = 0; j < 5; j++) curPalette.add("c3");
-        curPalette.add("c1");
+        for (int j = 0; j < 5; j++) curPalette.add(F("c1"));
+        for (int j = 0; j < 5; j++) curPalette.add(F("c2"));
+        for (int j = 0; j < 5; j++) curPalette.add(F("c3"));
+        curPalette.add(F("c1"));
         break;
       default:
         if (i >= palettesCount + umPalettesCount) { // user custom palettes (lowest IDs in the custom range)
@@ -1091,7 +1091,7 @@ void serializeNetworks(JsonObject root)
 
 void serializeNodes(JsonObject root)
 {
-  JsonArray nodes = root.createNestedArray("nodes");
+  JsonArray nodes = root.createNestedArray(F("nodes"));
 
   for (NodesMap::iterator it = Nodes.begin(); it != Nodes.end(); ++it)
   {
@@ -1099,8 +1099,8 @@ void serializeNodes(JsonObject root)
     {
       JsonObject node = nodes.createNestedObject();
       node[F("name")] = it->second.nodeName;
-      node["type"]    = it->second.nodeType;
-      node["ip"]      = it->second.ip.toString();
+      node[F("type")]    = it->second.nodeType;
+      node[F("ip")]      = it->second.ip.toString();
       node[F("age")]  = it->second.age;
       node[F("vid")]  = it->second.build;
     }
@@ -1123,7 +1123,7 @@ void serializePins(JsonObject root)
     if (!canInput && !canOutput && !isAllocated) continue;
 
     JsonObject pinObj = pins.createNestedObject();
-    pinObj["p"] = gpio;  // pin number
+    pinObj[F("p")] = gpio;  // pin number
 
     // Pin capabilities
     // Touch capability is provided by appendGPIOinfo() via d.touch
@@ -1176,10 +1176,10 @@ void serializePins(JsonObject root)
     if (gpio == 17) caps = PIN_CAP_INPUT_ONLY | PIN_CAP_ADC; // TODO: display as A0 pin
     #endif
 
-    pinObj["c"] = caps;  // capabilities
+    pinObj[F("c")] = caps;  // capabilities
 
     // Add allocated status and owner
-    pinObj["a"] = isAllocated;  // allocated status
+    pinObj[F("a")] = isAllocated;  // allocated status
 
     // check if this pin is used as a button (need to get button type for owner name)
     int buttonIndex = PinManager::getButtonIndex(gpio); // returns -1 if not a button pin, otherwise returns index in buttons array
@@ -1187,28 +1187,28 @@ void serializePins(JsonObject root)
     // Add owner ID and name
     PinOwner owner = PinManager::getPinOwner(gpio);
     if (isAllocated) {
-      pinObj["o"] = static_cast<uint8_t>(owner);  // owner ID (can be used for UI lookup)
-      pinObj["n"] = PinManager::getPinOwnerName(gpio);  // owner name (string)
+      pinObj[F("o")] = static_cast<uint8_t>(owner);  // owner ID (can be used for UI lookup)
+      pinObj[F("n")] = FPSTR(PinManager::getPinOwnerName(gpio));  // owner name (string)
 
       // Relay pin
       if (owner == PinOwner::Relay) {
-        pinObj["m"] = 1;  // mode: output
-        pinObj["s"] = digitalRead(rlyPin); // read state from hardware (digitalRead returns output state for output pins)
+        pinObj[F("m")] = 1;  // mode: output
+        pinObj[F("s")] = digitalRead(rlyPin); // read state from hardware (digitalRead returns output state for output pins)
       }
       // Button pins, get type and state using isButtonPressed()
       else if (buttonIndex >= 0) {
-        pinObj["m"] = 0;  // mode: input
-        pinObj["t"] = buttons[buttonIndex].type; // button type
-        pinObj["s"] = isButtonPressed(buttonIndex) ? 1 : 0;  // state
+        pinObj[F("m")] = 0;  // mode: input
+        pinObj[F("t")] = buttons[buttonIndex].type; // button type
+        pinObj[F("s")] = isButtonPressed(buttonIndex) ? 1 : 0;  // state
 
         // for touch buttons, get raw reading value (useful for debugging threshold)
         #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)
         if (buttons[buttonIndex].type == BTN_TYPE_TOUCH || buttons[buttonIndex].type == BTN_TYPE_TOUCH_SWITCH) {
           if (digitalPinToTouchChannel(gpio) >= 0) {
             #ifdef SOC_TOUCH_VERSION_2 // ESP32 S2 and S3
-            pinObj["r"] = touchRead(gpio) >> 4; // Touch V2 returns larger values, right shift by 4 to match threshold range, see set.cpp
+            pinObj[F("r")] = touchRead(gpio) >> 4; // Touch V2 returns larger values, right shift by 4 to match threshold range, see set.cpp
             #else
-            pinObj["r"] = touchRead(gpio); // send raw value
+            pinObj[F("r")] = touchRead(gpio); // send raw value
             #endif
           }
         }
@@ -1224,13 +1224,13 @@ void serializePins(JsonObject root)
           }
           #endif
           if (buttons[buttonIndex].type == BTN_TYPE_ANALOG_INVERTED) analogRaw = 255 - analogRaw;
-          pinObj["r"] = analogRaw; // send raw value
+          pinObj[F("r")] = analogRaw; // send raw value
         }
       }
       // other allocated output pins that are simple GPIO (BusOnOff, Multi Relay, etc.) TODO: expand for other pin owners as needed
       else if (owner == PinOwner::BusOnOff || owner == PinOwner::UM_MultiRelay) {
-        pinObj["m"] = 1;  // mode: output
-        pinObj["s"] = digitalRead(gpio);  // read state from hardware (digitalRead returns output state for output pins)
+        pinObj[F("m")] = 1;  // mode: output
+        pinObj[F("s")] = digitalRead(gpio);  // read state from hardware (digitalRead returns output state for output pins)
       }
     }
   }
@@ -1356,9 +1356,9 @@ void serveJson(AsyncWebServerRequest* request)
   json_target subJson = json_target::all;
 
   const String& url = request->url();
-  if      (url.indexOf("state")    > 0) subJson = json_target::state;
-  else if (url.indexOf("info")     > 0) subJson = json_target::info;
-  else if (url.indexOf("si")       > 0) subJson = json_target::state_info;
+  if      (url.indexOf(F("state")) > 0) subJson = json_target::state;
+  else if (url.indexOf(F("info"))  > 0) subJson = json_target::info;
+  else if (url.indexOf(F("si"))    > 0) subJson = json_target::state_info;
   else if (url.indexOf(F("nodes")) > 0) subJson = json_target::nodes;
   else if (url.indexOf(F("eff"))   > 0) subJson = json_target::effects;
   else if (url.indexOf(F("palx"))  > 0) subJson = json_target::palettes;
@@ -1372,7 +1372,7 @@ void serveJson(AsyncWebServerRequest* request)
     return;
   }
   #endif
-  else if (url.indexOf("pal") > 0) {
+  else if (url.indexOf(F("pal")) > 0) {
     request->send_P(200, FPSTR(CONTENT_TYPE_JSON), JSON_palette_names);
     return;
   }
@@ -1411,9 +1411,9 @@ void serveJson(AsyncWebServerRequest* request)
       serializePins(lDoc); break;
     case json_target::state_info:
     case json_target::all:
-      JsonObject state = lDoc.createNestedObject("state");
+      JsonObject state = lDoc.createNestedObject(F("state"));
       serializeState(state);
-      JsonObject info = lDoc.createNestedObject("info");
+      JsonObject info = lDoc.createNestedObject(F("info"));
       serializeInfo(info);
       if (subJson == json_target::all)
       {

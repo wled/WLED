@@ -34,10 +34,10 @@ static uint8_t lastIR6ColourIdx = 0;
 // print("%d values: %s" % (len(result), result))
 //
 // It would be hard to maintain repeatable steps if calculating this on the fly.
-const uint8_t brightnessSteps[] = {
+static const uint8_t brightnessSteps[] PROGMEM = {
   5, 7, 9, 12, 16, 20, 26, 34, 43, 56, 72, 93, 119, 154, 198, 255
 };
-const size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(uint8_t);
+constexpr size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(uint8_t);
 
 // increment `bri` to the next `brightnessSteps` value
 static void incBrightness()
@@ -45,9 +45,10 @@ static void incBrightness()
   // dumb incremental search is efficient enough for so few items
   for (unsigned index = 0; index < numBrightnessSteps; ++index)
   {
-    if (brightnessSteps[index] > bri)
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step > bri)
     {
-      bri = brightnessSteps[index];
+      bri = step;
       lastRepeatableAction = ACTION_BRIGHT_UP;
       break;
     }
@@ -60,9 +61,10 @@ static void decBrightness()
   // dumb incremental search is efficient enough for so few items
   for (int index = numBrightnessSteps - 1; index >= 0; --index)
   {
-    if (brightnessSteps[index] < bri)
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step < bri)
     {
-      bri = brightnessSteps[index];
+      bri = step;
       lastRepeatableAction = ACTION_BRIGHT_DOWN;
       break;
     }
@@ -580,12 +582,12 @@ static void decodeIRJson(uint32_t code)
     return;
   }
 
-  cmdStr = fdo["cmd"].as<String>();
-  jsonCmdObj = fdo["cmd"]; //object
+  cmdStr = fdo[F("cmd")].as<String>();
+  jsonCmdObj = fdo[F("cmd")]; //object
 
   if (jsonCmdObj.isNull())  // we could also use: fdo["cmd"].is<String>()
   {
-    if (cmdStr.startsWith("!")) {
+    if (cmdStr[0] == '!') {
       // call limited set of C functions
       if (cmdStr.startsWith(F("!incBri"))) {
         lastValidCode = code;
@@ -594,15 +596,15 @@ static void decodeIRJson(uint32_t code)
         lastValidCode = code;
         decBrightness();
       } else if (cmdStr.startsWith(F("!presetF"))) { //!presetFallback
-        uint8_t p1 = fdo["PL"] | 1;
-        uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
-        uint8_t p3 = fdo["FP"] | 0;
+        uint8_t p1 = fdo[F("PL")] | 1;
+        uint8_t p2 = fdo[F("FX")] | hw_random8(strip.getModeCount() -1);
+        uint8_t p3 = fdo[F("FP")] | 0;
         presetFallback(p1, p2, p3);
       }
     } else {
       // HTTP API command
-      String apireq = "win"; apireq += '&';                        // reduce flash string usage
-      if (cmdStr.indexOf("~") > 0 || fdo["rpt"]) lastValidCode = code; // repeatable action
+      String apireq = F("win"); apireq += '&';
+      if (cmdStr.indexOf('~') > 0 || fdo[F("rpt")]) lastValidCode = code; // repeatable action
       if (!cmdStr.startsWith(apireq)) cmdStr = apireq + cmdStr;    // if no "win&" prefix
       if (!irApplyToAllSelected && cmdStr.indexOf(F("SS="))<0) {
         char tmp[10];
@@ -615,10 +617,10 @@ static void decodeIRJson(uint32_t code)
   } else {
     // command is JSON object
     if (jsonCmdObj[F("psave")].isNull()) {
-      if (irApplyToAllSelected && jsonCmdObj["seg"].is<JsonArray>()) {
-        JsonObject seg = jsonCmdObj["seg"][0];                    // take 1st segment from array and use it to apply to all selected segments
-        seg.remove("id");                                         // remove segment ID if it exists
-        jsonCmdObj["seg"] = seg;                                  // replace array with object
+      if (irApplyToAllSelected && jsonCmdObj[F("seg")].is<JsonArray>()) {
+        JsonObject seg = jsonCmdObj[F("seg")][0];                    // take 1st segment from array and use it to apply to all selected segments
+        seg.remove(F("id"));                                         // remove segment ID if it exists
+        jsonCmdObj[F("seg")] = seg;                                  // replace array with object
       }
       deserializeState(jsonCmdObj, CALL_MODE_BUTTON_PRESET);      // **will call stateUpdated() with correct CALL_MODE**
     } else {

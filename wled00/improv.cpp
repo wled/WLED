@@ -198,7 +198,7 @@ void sendImprovIPRPCResult(ImprovRPCType type) {
   {
     char urlStr[64];
     IPAddress localIP = WLEDNetwork.localIP();
-    unsigned len = sprintf(urlStr, "http://%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
+    unsigned len = sprintf_P(urlStr, PSTR("http://%d.%d.%d.%d"), localIP[0], localIP[1], localIP[2], localIP[3]);
     if (len > 24) return; //sprintf fail?
     const char *str[1] = {urlStr};
     sendImprovRPCResult(type, 1, str);
@@ -212,7 +212,7 @@ void sendImprovIPRPCResult(ImprovRPCType type) {
 void sendImprovInfoResponse() {
   char bString[32];
   #ifdef ESP8266
-  strcpy(bString, "esp8266");
+  strcpy_P(bString, PSTR("esp8266"));
   #else // ESP32
   strncpy(bString, ESP.getChipModel(), 31);
   #if CONFIG_IDF_TARGET_ESP32
