@@ -51,16 +51,18 @@ class SyslogPrinter : public Print {
     IPAddress syslogHostIP;
     unsigned long _lastResolveAttempt = 0; // backoff so a failing DNS lookup isn't retried on every log line
     bool _hasAttemptedResolve = false;     // ensures the very first attempt isn't delayed by the backoff above
-    bool resolveHostname(IPAddress &ip);
+    struct Endpoint; // copy of host, port and cached IP, taken together
+    bool resolveHostname(Endpoint &ep);
 
     // Host, port and cached IP are changed by begin() from the web server task while
-    // another task may be sending. They are only copied inside this short critical
-    // section, never held during a DNS lookup, so a settings change never has to wait.
+    // another task may be sending. This lock is only held to copy them, never during a
+    // DNS lookup or while sending, so waiting for it is always short.
     unsigned _configVersion = 0; // a lookup started before a change must not store its result
-    void enterConfig();
-    void exitConfig();
+    void lockConfig();
+    void unlockConfig();
     #ifdef ARDUINO_ARCH_ESP32
-      portMUX_TYPE _configMux = portMUX_INITIALIZER_UNLOCKED;
+      StaticSemaphore_t _configLockStorage;
+      SemaphoreHandle_t _configLock;
     #endif
     bool _lastOperationSucceeded;
     String _lastErrorMessage;

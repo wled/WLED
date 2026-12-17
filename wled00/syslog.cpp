@@ -6,6 +6,13 @@
   #include <coredecls.h> // can_yield()
 #endif
 
+struct SyslogPrinter::Endpoint {
+  char host[sizeof(syslogHost)];
+  uint16_t port;
+  IPAddress ip;     // 0.0.0.0 until the host is resolved
+  unsigned version; // _configVersion when this copy was taken
+};
+
 SyslogPrinter::SyslogPrinter() : 
   _lastOperationSucceeded(true),
   _lastErrorMessage(""),
@@ -16,6 +23,7 @@ SyslogPrinter::SyslogPrinter() :
   memset(_slots, 0, sizeof(_slots));
   #ifdef ARDUINO_ARCH_ESP32
     _lock = xSemaphoreCreateRecursiveMutexStatic(&_lockStorage);
+    _configLock = xSemaphoreCreateMutexStatic(&_configLockStorage);
   #endif
 }
 
@@ -35,15 +43,16 @@ void SyslogPrinter::unlock() {
   #endif
 }
 
-void SyslogPrinter::enterConfig() {
+// Waits without a timeout, so a settings change is never lost: the holder only copies a few bytes.
+void SyslogPrinter::lockConfig() {
   #ifdef ARDUINO_ARCH_ESP32
-    portENTER_CRITICAL(&_configMux);
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) xSemaphoreTake(_configLock, portMAX_DELAY);
   #endif
 }
 
-void SyslogPrinter::exitConfig() {
+void SyslogPrinter::unlockConfig() {
   #ifdef ARDUINO_ARCH_ESP32
-    portEXIT_CRITICAL(&_configMux);
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) xSemaphoreGive(_configLock);
   #endif
 }
 
@@ -56,7 +65,7 @@ void SyslogPrinter::begin(const char* host, uint16_t port,
   DEBUG_PRINTF_P(PSTR(" Port:      %u\n"), (unsigned)port);
   DEBUG_PRINTF_P(PSTR("======================================\n"));
 
-  enterConfig();
+  lockConfig();
   if (host != syslogHost) strlcpy(syslogHost, host, sizeof(syslogHost));
   syslogPort = port;
   _facility = facility;
@@ -68,7 +77,7 @@ void SyslogPrinter::begin(const char* host, uint16_t port,
   syslogHostIP = IPAddress(0,0,0,0);
   _hasAttemptedResolve = false;
   _configVersion++;
-  exitConfig();
+  unlockConfig();
 }
 
 void SyslogPrinter::setAppName(const String &appName) {
@@ -78,19 +87,12 @@ void SyslogPrinter::setAppName(const String &appName) {
   if (locked) unlock();
 }
 
-// Caller holds the lock.
-bool SyslogPrinter::resolveHostname(IPAddress &ip) {
+// Caller holds the lock. Fills in ep.ip, using only the settings copied to ep.
+bool SyslogPrinter::resolveHostname(Endpoint &ep) {
   if (!WLED_CONNECTED || !syslogEnabled) return false;
 
-  char host[sizeof(syslogHost)];
-  enterConfig();
-  ip = syslogHostIP;
-  strlcpy(host, syslogHost, sizeof(host));
-  unsigned version = _configVersion;
-  exitConfig();
-  
   // If we already have an IP or can parse the hostname as an IP, use that
-  if (ip != IPAddress(0, 0, 0, 0) || ip.fromString(host)) {
+  if (ep.ip != IPAddress(0, 0, 0, 0) || ep.ip.fromString(ep.host)) {
     return true;
   }
 
@@ -106,32 +108,32 @@ bool SyslogPrinter::resolveHostname(IPAddress &ip) {
   #endif
 
   unsigned long now = millis();
-  enterConfig();
+  lockConfig();
   bool tooEarly = _hasAttemptedResolve && (now - _lastResolveAttempt < SYSLOG_RESOLVE_RETRY_MS);
-  if (!tooEarly && version == _configVersion) {
+  if (!tooEarly && ep.version == _configVersion) {
     _hasAttemptedResolve = true;
     _lastResolveAttempt = now;
   }
-  exitConfig();
+  unlockConfig();
   if (tooEarly) return false;
 
   // Otherwise resolve the hostname
   #ifdef ESP8266
-    WiFi.hostByName(host, ip, 750);
+    WiFi.hostByName(ep.host, ep.ip, 750);
   #else
     #ifdef WLED_USE_ETHERNET
-      ETH.hostByName(host, ip);
+      ETH.hostByName(ep.host, ep.ip);
     #else
-      WiFi.hostByName(host, ip);
+      WiFi.hostByName(ep.host, ep.ip);
     #endif
   #endif
   
   // begin() may have set another host during the lookup: then this address is outdated
-  enterConfig();
-  bool current = (version == _configVersion);
-  if (current) syslogHostIP = ip;
-  exitConfig();
-  return current && ip != IPAddress(0, 0, 0, 0);
+  lockConfig();
+  bool current = (ep.version == _configVersion);
+  if (current) syslogHostIP = ep.ip;
+  unlockConfig();
+  return current && ep.ip != IPAddress(0, 0, 0, 0);
 }
 
 const String& SyslogPrinter::cleanedHostname() {
@@ -277,21 +279,27 @@ size_t SyslogPrinter::sendPacket(const uint8_t *buf, size_t size, uint8_t severi
     _lastErrorMessage = F("Syslog is disabled");
     return 0;
   }
-  if (syslogHost[0] == '\0') {
+
+  // Copy everything at once, so a settings change can't mix old and new values
+  Endpoint ep;
+  lockConfig();
+  strlcpy(ep.host, syslogHost, sizeof(ep.host));
+  ep.port = syslogPort;
+  ep.ip = syslogHostIP;
+  ep.version = _configVersion;
+  unlockConfig();
+
+  if (ep.host[0] == '\0') {
     _lastOperationSucceeded = false;
     _lastErrorMessage = F("Syslog host is empty");
     return 0;
   }
-  enterConfig();
-  uint16_t port = syslogPort;
-  exitConfig();
-  if (port == 0) {
+  if (ep.port == 0) {
     _lastOperationSucceeded = false;
     _lastErrorMessage = F("Syslog port is invalid");
     return 0;
   }
-  IPAddress ip;
-  if (!resolveHostname(ip)) {
+  if (!resolveHostname(ep)) {
     _lastOperationSucceeded = false;
     _lastErrorMessage = F("Failed to resolve hostname");
     return 0;
@@ -323,7 +331,7 @@ size_t SyslogPrinter::sendPacket(const uint8_t *buf, size_t size, uint8_t severi
   }
   if (onlyWhitespace) return size; // Skip sending this message
 
-  if (syslogUdp.beginPacket(ip, port) != 1) {
+  if (syslogUdp.beginPacket(ep.ip, ep.port) != 1) {
     _lastOperationSucceeded = false;
     _lastErrorMessage = F("Failed to begin UDP packet");
     return 0;
