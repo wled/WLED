@@ -52,12 +52,12 @@ function tooltip(cont=null) {
 	});
 };
 // sequential loading of external resources (JS or CSS) with retry, calls init() when done
-function loadResources(files, init) {
-	let i = 0;
+function loadResources(files, init, retries = 10) {
+	let i = 0, tries = 0;
 	const loadNext = () => {
 		if (i >= files.length) {
+			d.documentElement.style.visibility = 'visible'; // make page visible after all files are loaded if it was hidden (prevent ugly display)
 			if (init) {
-				d.documentElement.style.visibility = 'visible'; // make page visible after all files are loaded if it was hidden (prevent ugly display)
 				d.readyState === 'complete' ? init() : window.addEventListener('load', init);
 			}
 			return;
@@ -75,13 +75,27 @@ function loadResources(files, init) {
 			el.src = file;
 			d.head.appendChild(el);
 		}
-		el.onload = () => {	loadNext(); };
+		el.onload = () => { tries = 0; loadNext(); };
 		el.onerror = () => {
+			el.remove();
+			if (isCSS && ++tries > retries) { tries = 0; loadNext(); return; } // don't block page visibility/init forever if CSS stays unavailable
 			i--; // load this file again
 			setTimeout(loadNext, 100);
 		};
 	};
 	loadNext();
+}
+// Sequentially fetch JSON with retry on transient errors (e.g. 503 under low ESP8266 heap); returns null on 404 when optional
+async function fetchJSON(path, optional = false, retries = 5) {
+	for (let attempt = 0; !optional || attempt <= retries; attempt++) {
+		try {
+			const r = await fetch(getURL(path));
+			if (r.ok) return await r.json();
+			if (optional && r.status === 404) return null;
+		} catch {}
+		await new Promise(r => setTimeout(r, 300));
+	}
+	return null;
 }
 // https://www.educative.io/edpresso/how-to-dynamically-load-a-js-file-in-javascript
 function loadJS(FILE_URL, async = true, preGetV = undefined, postGetV = undefined) {
