@@ -329,6 +329,7 @@ int  findWiFi(bool doScan = false);
 bool isWiFiConfigured();
 void installIPv6RABlocker();
 void WiFiEvent(WiFiEvent_t event);
+bool isLocalClient(const IPAddress& srcIP, const IPAddress& destIP, bool allowPrivateRanges = false);
 
 //um_manager.cpp
 typedef enum UM_Data_Types {
@@ -617,7 +618,6 @@ void initServer();
 void serveMessage(AsyncWebServerRequest* request, uint16_t code, const String& headl, const String& subl="", byte optionT=255);
 void serveJsonError(AsyncWebServerRequest* request, uint16_t code, uint16_t error);
 bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence = false); // CSRF check for sensitive endpoints
-bool inSameSubnet(const IPAddress &client); // client is on the same network as WLED (station/Ethernet subnet or WLED AP)
 void serveSettings(AsyncWebServerRequest* request, bool post = false);
 void serveSettingsJS(AsyncWebServerRequest* request);
 

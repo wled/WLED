@@ -691,7 +691,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       aOtaEnabled = request->hasArg(F("AO"));
       #endif
       // enabling is always allowed, disabling only from the same network
-      if (request->hasArg(F("SU")) || inSameSubnet(request->client()->remoteIP())) otaSameSubnet = request->hasArg(F("SU"));
+      if (request->hasArg(F("SU")) || isLocalClient(request->client()->remoteIP(), request->client()->localIP())) otaSameSubnet = request->hasArg(F("SU"));
     }
   }
 
