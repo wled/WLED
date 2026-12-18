@@ -58,8 +58,10 @@
 #define REG_SAVE_AREA_SIZE    (SPECREG_OFFSET + SPECREG_SIZE)
 
     .data
+    .align      16
 _rmt_intr_stack:
     .space      RMT_INTR_STACK_SIZE
+    .align      4
 _rmt_save_ctx:
     .space      REG_SAVE_AREA_SIZE
 

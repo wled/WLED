@@ -140,6 +140,7 @@ select {
   font-family: Verdana, sans-serif;
   border: 0.5ch solid #333;
 }
+option:enabled { color: #fff; }
 select.pin {
   max-width: 120px;
   text-overflow: ellipsis;
