@@ -1406,7 +1406,11 @@ void serveJson(AsyncWebServerRequest* request)
     case json_target::networks:
       serializeNetworks(lDoc); break;
     case json_target::config:
-      serializeConfig(lDoc); break;
+      serializeConfig(lDoc);
+      #ifndef WLED_DISABLE_2D
+      lDoc["hw"]["led"][F("maxpnl")] = WLED_MAX_PANELS; // build limit for the 2D settings page, not stored in cfg.json
+      #endif
+      break;
     case json_target::pins:
       serializePins(lDoc); break;
     case json_target::state_info:
