@@ -1320,6 +1320,8 @@ void respondModeData(AsyncWebServerRequest* request) {
         ++fx_index; // we're really done
       }
 
+      // buffer full, but effect list is not complete, try again on next ACK/poll.
+      if ((bytes_written == 0) && (fx_index <= strip.getModeCount())) return RESPONSE_TRY_AGAIN;
       return bytes_written;
   });
 }
