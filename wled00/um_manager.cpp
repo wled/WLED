@@ -39,7 +39,7 @@ bool UsermodManager::getUMData(um_data_t **data, uint8_t mod_id) {
 }
 void UsermodManager::addToJsonState(JsonObject& obj)    { for (auto mod = DYNARRAY_BEGIN(usermods); mod < DYNARRAY_END(usermods); ++mod) (*mod)->addToJsonState(obj); }
 void UsermodManager::addToJsonInfo(JsonObject& obj)     {
-  auto um_id_list = obj.createNestedArray(F("um"));
+  auto um_id_list = obj.createNestedArray("um");  
   for (auto mod = DYNARRAY_BEGIN(usermods); mod < DYNARRAY_END(usermods); ++mod) {
     um_id_list.add((*mod)->getId());
     (*mod)->addToJsonInfo(obj);

@@ -142,8 +142,8 @@ static bool remoteJson(int button)
     return parsed;
   }
 
-  String cmdStr = fdo[F("cmd")].as<String>();
-  JsonObject jsonCmdObj = fdo[F("cmd")]; //object
+  String cmdStr = fdo["cmd"].as<String>();
+  JsonObject jsonCmdObj = fdo["cmd"]; //object
 
   if (jsonCmdObj.isNull())  // we could also use: fdo["cmd"].is<String>()
   {
@@ -156,15 +156,15 @@ static bool remoteJson(int button)
         brightnessDown();
         parsed = true;
       } else if (cmdStr.startsWith(F("!presetF"))) { //!presetFallback
-        uint8_t p1 = fdo[F("PL")] | 1;
-        uint8_t p2 = fdo[F("FX")] | hw_random8(strip.getModeCount() -1);
-        uint8_t p3 = fdo[F("FP")] | 0;
+        uint8_t p1 = fdo["PL"] | 1;
+        uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
+        uint8_t p3 = fdo["FP"] | 0;
         presetWithFallback(p1, p2, p3);
         parsed = true;
       }
     } else {
       // HTTP API command
-      String apireq = F("win"); apireq += '&';
+      String apireq = "win"; apireq += '&';                        // reduce flash string usage
       //if (cmdStr.indexOf("~") || fdo["rpt"]) lastValidCode = code; // repeatable action
       if (!cmdStr.startsWith(apireq)) cmdStr = apireq + cmdStr;    // if no "win&" prefix
       if (!irApplyToAllSelected && cmdStr.indexOf(F("SS="))<0) {

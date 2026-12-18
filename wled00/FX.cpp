@@ -6669,14 +6669,14 @@ void mode_2Dscrollingtext(void) {
         else if (!strncmp_P(token,PSTR("#YYYY"),5))  sprintf_P(temp,          PSTR("%04d")                 ,         year(localTime));
         else if (!strncmp_P(token,PSTR("#MONL"),5))  strlcpy  (temp, monthStr(month(localTime)), sizeof(temp));
         else if (!strncmp_P(token,PSTR("#DDDD"),5))  strlcpy  (temp, dayStr(weekday(localTime)), sizeof(temp));
-        else if (!strncmp_P(token,PSTR("#YY"),3))  { sprintf_P(temp,          PSTR("%02d")                   ,         year(localTime)%100); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#HH"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       AmPmHour); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#MM"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       minute(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#SS"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       second(localTime)); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#YY"),3))  { sprintf  (temp,          ("%02d")                     ,         year(localTime)%100); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#HH"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         AmPmHour); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#MM"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         minute(localTime)); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#SS"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         second(localTime)); advance = 3; }
         else if (!strncmp_P(token,PSTR("#MON"),4)) { strlcpy  (temp, monthShortStr(month(localTime)), sizeof(temp)); advance = 4; }
-        else if (!strncmp_P(token,PSTR("#MO"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       month(localTime)); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#MO"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         month(localTime)); advance = 3; }
         else if (!strncmp_P(token,PSTR("#DAY"),4)) { strlcpy  (temp, dayShortStr(weekday(localTime)), sizeof(temp)); advance = 4; }
-        else if (!strncmp_P(token,PSTR("#DD"),3))  { sprintf_P(temp, zero?    PSTR("%02d")          :PSTR("%d"),       day(localTime)); advance = 3; }
+        else if (!strncmp_P(token,PSTR("#DD"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         day(localTime)); advance = 3; }
         else { temp[0] = '#'; temp[1] = '\0'; zero = false; advance = 1; } // Unknown token, just copy the #
 
         if(zero) advance++; // skip the '0' suffix

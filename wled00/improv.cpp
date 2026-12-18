@@ -196,7 +196,7 @@ void sendImprovIPRPCResult(ImprovRPCType type) {
 void sendImprovInfoResponse() {
   char bString[32];
   #ifdef ESP8266
-  strcpy_P(bString, PSTR("esp8266"));
+  strcpy(bString, "esp8266");
   #else // ESP32
   strncpy(bString, ESP.getChipModel(), 31);
   #if CONFIG_IDF_TARGET_ESP32

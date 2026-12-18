@@ -40,12 +40,12 @@ static void doSaveState() {
   DEBUG_PRINTLN(F("Serialize current state"));
   if (playlistSave) {
     serializePlaylist(sObj);
-    if (includeBri) sObj[F("on")] = true;
+    if (includeBri) sObj["on"] = true;
   } else {
     serializeState(sObj, true, includeBri, segBounds, selectedOnly);
   }
-  if (saveName) sObj[F("n")] = saveName;
-  else          sObj[F("n")] = F("Unkonwn preset"); // should not happen, but just in case...
+  if (saveName) sObj["n"] = saveName;
+  else          sObj["n"] = F("Unkonwn preset"); // should not happen, but just in case...
   if (quickLoad && quickLoad[0]) sObj[F("ql")] = quickLoad;
   if (saveLedmap >= 0) sObj[F("ledmap")] = saveLedmap;
 /*
@@ -90,8 +90,8 @@ bool getPresetName(byte index, String& name)
   bool presetExists = false;
   if (readObjectFromFileUsingId(getPresetsFileName(), index, pDoc)) {
     JsonObject fdo = pDoc->as<JsonObject>();
-    if (fdo[F("n")]) {
-      name = (const char*)(fdo[F("n")]);
+    if (fdo["n"]) {
+      name = (const char*)(fdo["n"]);
       presetExists = true;
     }
   }
@@ -106,7 +106,7 @@ void initPresetsFile()
 
   StaticJsonDocument<64> doc;
   JsonObject sObj = doc.to<JsonObject>();
-  sObj.createNestedObject(F("0"));
+  sObj.createNestedObject("0");
   File f = WLED_FS.open(fileName, "w");
   if (!f) {
     errorFlag = ERR_FS_GENERAL;
@@ -184,9 +184,9 @@ void handlePresets()
   if ((errorFlag == ERR_NONE) || (errorFlag == ERR_FS_PLOAD)) errorFlag = presetErrFlag;
 
   //HTTP API commands
-  const char* httpwin = fdo[F("win")];
+  const char* httpwin = fdo["win"];
   if (httpwin) {
-    String apireq = F("win");
+    String apireq = "win"; // reduce flash string usage
     apireq += F("&IN&"); // internal call
     apireq += httpwin;
     handleSet(nullptr, apireq, false); // may call applyPreset() via PL=
@@ -224,7 +224,7 @@ void savePreset(byte index, const char* pname, JsonObject sObj)
   if (index == 0 || (index > 250 && index < 255)) return;
   if (pname) strlcpy(saveName, pname, 33);
   else {
-    if (sObj[F("n")].is<const char*>()) strlcpy(saveName, sObj[F("n")].as<const char*>(), 33);
+    if (sObj["n"].is<const char*>()) strlcpy(saveName, sObj["n"].as<const char*>(), 33);
     else                             sprintf_P(saveName, PSTR("Preset %d"), index);
   }
 
@@ -242,9 +242,9 @@ void savePreset(byte index, const char* pname, JsonObject sObj)
     configNeedsWrite = true;
   }
 
-  if (sObj.size()==0 || sObj[F("o")].isNull()) { // no "o" means not a playlist or custom API call, saving of state is async (not immediately)
-    includeBri   = sObj[F("ib")].as<bool>() || sObj.size()==0 || index==255; // temporary preset needs brightness
-    segBounds    = sObj[F("sb")].as<bool>() || sObj.size()==0 || index==255; // temporary preset needs bounds
+  if (sObj.size()==0 || sObj["o"].isNull()) { // no "o" means not a playlist or custom API call, saving of state is async (not immediately)
+    includeBri   = sObj["ib"].as<bool>() || sObj.size()==0 || index==255; // temporary preset needs brightness
+    segBounds    = sObj["sb"].as<bool>() || sObj.size()==0 || index==255; // temporary preset needs bounds
     selectedOnly = sObj[F("sc")].as<bool>();
     saveLedmap   = sObj[F("ledmap")] | -1;
   } else {
@@ -253,12 +253,12 @@ void savePreset(byte index, const char* pname, JsonObject sObj)
       // we will save API call immediately (often causes presets.json corruption)
       presetToSave = 0;
       if (index <= 250) { // cannot save API calls to temporary preset (255)
-        sObj.remove(F("o"));
-        sObj.remove(F("v"));
-        sObj.remove(F("time"));
+        sObj.remove("o");
+        sObj.remove("v");
+        sObj.remove("time");
         sObj.remove(F("error"));
         sObj.remove(F("psave"));
-        if (sObj[F("n")].isNull()) sObj[F("n")] = saveName;
+        if (sObj["n"].isNull()) sObj["n"] = saveName;
         initPresetsFile(); // just in case if someone deleted presets.json using /edit
         writeObjectToFileUsingId(getPresetsFileName(), index, pDoc);
         presetsModifiedTime = toki.second(); //unix time
