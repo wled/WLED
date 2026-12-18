@@ -5148,7 +5148,7 @@ static void mode_morsecode(void) {
   // Get the text to display
   char text[WLED_MAX_SEGNAME_LEN+1];
   if (SEGMENT.name && *SEGMENT.name) strlcpy(text, SEGMENT.name, sizeof(text));
-  else strcpy_P(text, PSTR("I Love WLED!"));
+  else strcpy_P(text, "I Love WLED!");
 
   // 16-bit hash of text + option flags decides whether to rebuild the pattern
   uint16_t hash = SEGMENT.check2 | (SEGMENT.check3 << 1);
@@ -6633,9 +6633,9 @@ void mode_2Dscrollingtext(void) {
   if (useAMPM) {
     if (AmPmHour > 11) { AmPmHour -= 12; isitAM = false; }
     if (AmPmHour == 0) { AmPmHour  = 12; }
-    strcpy_P(sec, isitAM ? PSTR(" AM") : PSTR(" PM"));
+    strcpy_P(sec, isitAM ? " AM" : " PM");
   } else {
-    sprintf_P(sec, PSTR(":%02d"), second(localTime));
+    sprintf_P(sec, ":%02d", second(localTime));
   }
 
   // prepare text string from segment name
@@ -6643,7 +6643,7 @@ void mode_2Dscrollingtext(void) {
   if (SEGMENT.name) len = strlen(SEGMENT.name); // note: SEGMENT.name is limited to WLED_MAX_SEGNAME_LEN
   if (len == 0) {
     // fallback if empty segment name: display date and time "#MON #DD #YYYY #TIME"
-    sprintf_P(text, PSTR("%s %d, %d %d:%02d%s"), monthShortStr(month(localTime)), day(localTime), year(localTime), AmPmHour, minute(localTime), sec);
+    sprintf_P(text, "%s %d, %d %d:%02d%s", monthShortStr(month(localTime)), day(localTime), year(localTime), AmPmHour, minute(localTime), sec);
     fontManager.cacheNumbers(true); // cache all numbers when using clock to avoid frequent re-caching
   } else {
     size_t i = 0;
@@ -6663,22 +6663,22 @@ void mode_2Dscrollingtext(void) {
 
         // Process token
         char temp[32];
-        if      (!strncmp_P(token,PSTR("#DATE"),5))  sprintf_P(temp, zero?PSTR("%02d.%02d.%04d"):PSTR("%d.%d.%d"),   day(localTime),   month(localTime),  year(localTime));
-        else if (!strncmp_P(token,PSTR("#DDMM"),5))  sprintf_P(temp, zero?PSTR("%02d.%02d")     :PSTR("%d.%d"),      day(localTime),   month(localTime));
-        else if (!strncmp_P(token,PSTR("#MMDD"),5))  sprintf_P(temp, zero?PSTR("%02d/%02d")     :PSTR("%d/%d"),      month(localTime), day(localTime));
-        else if (!strncmp_P(token,PSTR("#TIME"),5))  sprintf_P(temp, zero?PSTR("%02d:%02d%s")   :PSTR("%2d:%02d%s"), AmPmHour,         minute(localTime), sec);
-        else if (!strncmp_P(token,PSTR("#HHMM"),5))  sprintf_P(temp, zero?PSTR("%02d:%02d")     :PSTR("%d:%02d"),    AmPmHour,         minute(localTime));
-        else if (!strncmp_P(token,PSTR("#YYYY"),5))  sprintf_P(temp,          PSTR("%04d")                 ,         year(localTime));
-        else if (!strncmp_P(token,PSTR("#MONL"),5))  strlcpy  (temp, monthStr(month(localTime)), sizeof(temp));
-        else if (!strncmp_P(token,PSTR("#DDDD"),5))  strlcpy  (temp, dayStr(weekday(localTime)), sizeof(temp));
-        else if (!strncmp_P(token,PSTR("#YY"),3))  { sprintf  (temp,          ("%02d")                     ,         year(localTime)%100); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#HH"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         AmPmHour); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#MM"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         minute(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#SS"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         second(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#MON"),4)) { strlcpy  (temp, monthShortStr(month(localTime)), sizeof(temp)); advance = 4; }
-        else if (!strncmp_P(token,PSTR("#MO"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         month(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#DAY"),4)) { strlcpy  (temp, dayShortStr(weekday(localTime)), sizeof(temp)); advance = 4; }
-        else if (!strncmp_P(token,PSTR("#DD"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         day(localTime)); advance = 3; }
+        if      (!strncmp_P(token,"#DATE",5))  sprintf_P(temp, zero?"%02d.%02d.%04d":"%d.%d.%d",   day(localTime),   month(localTime),  year(localTime));
+        else if (!strncmp_P(token,"#DDMM",5))  sprintf_P(temp, zero?"%02d.%02d"     :"%d.%d",      day(localTime),   month(localTime));
+        else if (!strncmp_P(token,"#MMDD",5))  sprintf_P(temp, zero?"%02d/%02d"     :"%d/%d",      month(localTime), day(localTime));
+        else if (!strncmp_P(token,"#TIME",5))  sprintf_P(temp, zero?"%02d:%02d%s"   :"%2d:%02d%s", AmPmHour,         minute(localTime), sec);
+        else if (!strncmp_P(token,"#HHMM",5))  sprintf_P(temp, zero?"%02d:%02d"     :"%d:%02d",    AmPmHour,         minute(localTime));
+        else if (!strncmp_P(token,"#YYYY",5))  sprintf_P(temp,          "%04d"                 ,         year(localTime));
+        else if (!strncmp_P(token,"#MONL",5))  strlcpy  (temp, monthStr(month(localTime)), sizeof(temp));
+        else if (!strncmp_P(token,"#DDDD",5))  strlcpy  (temp, dayStr(weekday(localTime)), sizeof(temp));
+        else if (!strncmp_P(token,"#YY",3))  { sprintf  (temp,          ("%02d")                     ,         year(localTime)%100); advance = 3; }
+        else if (!strncmp_P(token,"#HH",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         AmPmHour); advance = 3; }
+        else if (!strncmp_P(token,"#MM",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         minute(localTime)); advance = 3; }
+        else if (!strncmp_P(token,"#SS",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         second(localTime)); advance = 3; }
+        else if (!strncmp_P(token,"#MON",4)) { strlcpy  (temp, monthShortStr(month(localTime)), sizeof(temp)); advance = 4; }
+        else if (!strncmp_P(token,"#MO",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         month(localTime)); advance = 3; }
+        else if (!strncmp_P(token,"#DAY",4)) { strlcpy  (temp, dayShortStr(weekday(localTime)), sizeof(temp)); advance = 4; }
+        else if (!strncmp_P(token,"#DD",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         day(localTime)); advance = 3; }
         else { temp[0] = '#'; temp[1] = '\0'; zero = false; advance = 1; } // Unknown token, just copy the #
 
         if(zero) advance++; // skip the '0' suffix
@@ -11318,7 +11318,7 @@ uint8_t WS2812FX::addEffect(uint8_t id, mode_ptr mode_fn, const char *mode_name)
     if (_modeCount < _mode.size()) _modeCount++;
     return _mode.size() - 1;
   } else {
-    DEBUG_PRINT(F("WARNING: effect list full, could not add effect: "));
+    DEBUG_PRINT("WARNING: effect list full, could not add effect: ");
     DEBUG_PRINTLN(FPSTR(mode_name));
     return 255; // The vector is full so return 255
   }
