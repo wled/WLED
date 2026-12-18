@@ -4,7 +4,7 @@
 	<meta charset="utf-8">
 	<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 	<title>2D Set-up</title>
-	<style> html { visibility: hidden; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
+	<style>html{visibility:hidden;background:#111}</style> <!-- dark canvas, hide unstyled content until loadResources() unhides -->
 	<script>
 	var maxPanels=1; // set from /json/cfg hw.led.maxpnl (WLED_MAX_PANELS)
 	var ctx = null;

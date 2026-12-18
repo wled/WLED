@@ -3,32 +3,18 @@
 <head>
 	<meta charset="UTF-8">
 	<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+	<meta name="color-scheme" content="dark">
 	<title>WLED Settings</title>
-	<style> html { visibility: hidden; } </style> <!-- the buttons need common.js: shown once it is loaded -->
-	<script>
-		// load common.js with retry on error
-		(function loadFiles() {
-			const l = document.createElement('script');
-			l.src = 'common.js';
-			// note: loading style.css here causes ugly white button flashes so @import url("style.css") below inlines it for this page (only costs ~30bytes of flash)
-			l.onload = () => {
-				getLoc();
-				document.documentElement.style.visibility = 'visible';
-				loadJS(getURL('/settings/s.js?p=0'), false);
-			};
-			l.onerror = () => setTimeout(loadFiles, 100);
-			document.head.appendChild(l);
-		})();
-	</script>
 	<style>
-		@import url("style.css");
+		html {
+			--h: 9vh;
+			background: #111; /* paint dark canvas immediately before style.css loads */
+			visibility: hidden; /* unhidden by loadResources() once style.css loads */
+		}
 		body {
 			height: 100px;
 			margin: 0 auto;
 			max-width: 520px;
-		}
-		html {
-			--h: 9vh;
 		}
 		button {
 			display: block;
@@ -40,6 +26,19 @@
 			padding: 0;
 		}
 	</style>
+	<script>
+		// load common.js with retry on error
+		(function loadFiles() {
+			const l = document.createElement('script');
+			l.src = 'common.js';
+			l.onload = () => loadResources(['style.css'], () => {
+				getLoc();
+				loadJS(getURL('/settings/s.js?p=0'), false);
+			});
+			l.onerror = () => setTimeout(loadFiles, 100);
+			document.head.appendChild(l);
+		})();
+	</script>
 </head>
 <body>
 <button type=submit id="b" onclick="window.location=getURL('/')">Back</button>
