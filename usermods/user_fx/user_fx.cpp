@@ -1633,7 +1633,7 @@ struct VuMeterState {
 static void mode_vu_meter(void) {
   if (SEGLEN == 1) FX_FALLBACK_STATIC;
 
-  const uint8_t sliderSmoothing = SEGMENT.speed;           // smooth the bar length against previous length
+  const uint8_t sliderSmoothing = SEGMENT.speed;           // higher = slower; fall is slower than rise
   const uint8_t sliderSensitivity = SEGMENT.intensity;     // scale the audio level
   const uint8_t sliderGravity = SEGMENT.custom1;           // how fast the top pixel accelerates while falling
   const uint8_t sliderAudioSensitivity = SEGMENT.custom2;  // how audio level changes blending against background
@@ -1663,14 +1663,17 @@ static void mode_vu_meter(void) {
   const uint16_t volumeClamped = volumeLevelScaled > 255 ? 255 : volumeLevelScaled;
   const uint16_t target88 = maxBar ? (uint16_t)(((uint32_t)volumeClamped * maxBar88) / 255) : 0;
 
-  // Smooth bar length (8.8 EMA). Factor (256 - smoothing) / 256; smoothing=255 still moves by 1/256.
+  // Asymmetric 8.8 EMA: rise uses a stronger blend than fall. Slider still slows both;
+  // smoothing=255 keeps a 1/256 step so the bar can still reach the target.
   const uint16_t oldAmplitude = vuState->smoothBar >> 8;
-  {
-    const int32_t delta = (int32_t)target88 - (int32_t)vuState->smoothBar;
-    vuState->smoothBar = (uint16_t)((int32_t)vuState->smoothBar + (delta * (256 - sliderSmoothing)) / 256);
-  }
+  const int32_t delta = (int32_t)target88 - (int32_t)vuState->smoothBar;
+  const uint16_t alpha = (delta > 0)
+    ? (uint16_t)(256 - (sliderSmoothing >> 1))                 // grow: (256 - s/2) / 256
+    : (uint16_t)max(1, (256 - sliderSmoothing) >> 1);           // fall: half the former rate
+  vuState->smoothBar = (uint16_t)((int32_t)vuState->smoothBar + (delta * alpha) / 256);
   if (vuState->smoothBar > maxBar88) vuState->smoothBar = maxBar88;
   const uint16_t amplitude = vuState->smoothBar >> 8;
+
 
   SEGMENT.fade_out(249);
 
