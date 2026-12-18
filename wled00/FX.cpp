@@ -11415,12 +11415,12 @@ static void diffraction_calc(int numSlits) {
 void mode_diffraction(void) {
   diffraction_calc(1);
 }
-static const char _data_FX_MODE_DIFFRACTION[] PROGMEM = "Diffraction@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15,pal=0";
+static const char _data_FX_MODE_DIFFRACTION[] PROGMEM = "Diffraction@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15";
 
 void mode_doubleslit(void) {
   diffraction_calc(2);
 }
-static const char _data_FX_MODE_DOUBLESLIT[] PROGMEM = "Double Slit@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15,pal=0";
+static const char _data_FX_MODE_DOUBLESLIT[] PROGMEM = "Double Slit@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15";
 // AI: end
 
 //////////////////////////////////////////////////////////////////////////////////////////
