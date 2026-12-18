@@ -508,8 +508,8 @@ class Segment {
     static unsigned      _vWidth, _vHeight;   // 2D dimensions used for current effect
     static uint32_t      _currentColors[NUM_COLORS]; // colors used for current effect (faster access from effect functions)
     static WLEDpalette       _currentPalette;     // palette used for current effect (includes transition, used in color_from_palette())
-    static WLEDpalette4      _randomPalette;      // actual random palette (4 points, 16 B)
-    static WLEDpalette4      _newRandomPalette;   // target random palette (4 points, 16 B)
+    static WLEDpalette16     _randomPalette;      // actual random palette
+    static WLEDpalette16     _newRandomPalette;   // target random palette
     static uint16_t      _lastPaletteChange;  // last random palette change time (in seconds)
     static uint16_t      _lastPaletteBlend;   // last random palette morph step (in millis(), 16 bit)
     // clipping rectangle used for blending
@@ -683,7 +683,10 @@ class Segment {
     inline static unsigned vHeight()                       { return Segment::_vHeight; }
     inline static uint32_t getCurrentColor(unsigned i)     { return Segment::_currentColors[i<NUM_COLORS?i:0]; }
     inline static const WLEDpalette &getCurrentPalette() { return Segment::_currentPalette; }
+    // Load palette stops into a WLEDpalette16 (does not build lookup tables)
     void loadPalette(WLEDpalette16 &tgt, uint8_t pal);
+    // Load palette stops into a WLEDpalette (or CRGBPalette16) and rebuild lookup tables
+    inline void loadPalette(WLEDpalette &tgt, uint8_t pal) { loadPalette(static_cast<WLEDpalette16&>(tgt), pal); tgt.buildTables(); }
 
     inline void setDrawDimensions() const { Segment::_vWidth = virtualWidth(); Segment::_vHeight = virtualHeight(); Segment::_vLength = virtualLength(); }
 

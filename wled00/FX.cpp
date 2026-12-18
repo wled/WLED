@@ -4380,13 +4380,13 @@ void mode_noisepal(void) {                                    // Slow noise pale
   unsigned scale = 15 + (SEGMENT.intensity >> 2); //default was 30
   //#define scale 30
 
-  unsigned dataSize = sizeof(WLEDpalette4) * 2; //allocate space for 2 4-stop Palettes (2 * 16 = 32 bytes)
+  unsigned dataSize = sizeof(WLEDpalette16) * 2; //allocate space for 2 Palettes (2 * 64 = 128 bytes)
   if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
 
-  WLEDpalette4* palettes = reinterpret_cast<WLEDpalette4*>(SEGENV.data);
+  WLEDpalette16* palettes = reinterpret_cast<WLEDpalette16*>(SEGENV.data);
   if (SEGENV.call == 0) {
-    palettes[0] = WLEDpalette4();
-    palettes[1] = WLEDpalette4();
+    palettes[0] = WLEDpalette16();
+    palettes[1] = WLEDpalette16();
   }
 
   unsigned changePaletteMs = 4000 + SEGMENT.speed *10; //between 4 - 6.5sec
@@ -4396,17 +4396,17 @@ void mode_noisepal(void) {                                    // Slow noise pale
 
     unsigned baseI = hw_random8();
     uint32_t minBri = gamma8inv(128); // use gamma inversion on min brightness value to restore pre 16.0 looks (more brilliant palettes)
-    palettes[1] = WLEDpalette4((uint32_t)CRGB(CHSV(baseI+hw_random8(64), 255, hw_random8(minBri,255))),
-                                    (uint32_t)CRGB(CHSV(baseI+128, 255, hw_random8(minBri,255))),
-                                    (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 192, hw_random8(minBri,255))),
-                                    (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 255, hw_random8(minBri,255))));
+    palettes[1] = WLEDpalette16((uint32_t)CRGB(CHSV(baseI+hw_random8(64), 255, hw_random8(minBri,255))),
+                                (uint32_t)CRGB(CHSV(baseI+128, 255, hw_random8(minBri,255))),
+                                (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 192, hw_random8(minBri,255))),
+                                (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 255, hw_random8(minBri,255))));
   }
 
   //EVERY_N_MILLIS(10) { //(don't have to time this, effect function is only called every 24ms)
   nblendPaletteTowardPalette(palettes[0], palettes[1], 48);               // Blend towards the target palette over 48 iterations.
 
   WLEDpalette localPal;
-  if (SEGMENT.palette == 0) localPal.loadFromPoints(WLEDpalette16(palettes[0]));
+  if (SEGMENT.palette == 0) localPal.loadFromPoints(palettes[0]);
   const WLEDpalette& activePal = (SEGMENT.palette > 0) ? SEGPALETTE : localPal;
 
   for (unsigned i = 0; i < SEGLEN; i++) {
@@ -11148,7 +11148,6 @@ typedef struct SlowTransitionData {
 } slow_transition_data;
 
 void mode_slow_transition(void) {
-  constexpr uint32_t NUM_SWEEPS = 256; // 256 sweeps -> at most ±1 LSB per 8-bit channel per sweep
   // aliases
   uint32_t* startTime  = &SEGMENT.step;  // use step to store start time of transition
   uint16_t* lastProg   = &SEGMENT.aux0;  // 16-bit progress (0..0xFFFF)
@@ -11163,8 +11162,7 @@ void mode_slow_transition(void) {
   // (re) init
   if (changed || SEGMENT.call == 0) {
     if (SEGMENT.call == 0) {
-      data->startPalette = SEGPALETTE;
-      data->endPalette = SEGPALETTE;
+      data->startPalette = data->endPalette = SEGPALETTE;
       data->startWhite = data->currentWhite = data->endWhite = W(SEGCOLOR(0));
       data->startCCT = data->currentCCT = data->endCCT = SEGMENT.cct;
       *lastProg = 0xFFFF; // set to max, fading will start once a change is detected
@@ -11172,16 +11170,13 @@ void mode_slow_transition(void) {
       if (*lastProg >= 0xFFFF) {
         data->startPalette = data->endPalette;
       } else {
-        WLEDpalette16 startEq = data->startPalette;
-        WLEDpalette16 endEq   = data->endPalette;
+        WLEDpalette16 startEq = data->startPalette, endEq = data->endPalette;
         equalizePalettePoints(startEq, endEq);
         morphPalette(data->startPalette, startEq, endEq, *lastProg);
       }
       data->endPalette = SEGPALETTE;
-      data->startWhite = data->currentWhite;
-      data->endWhite = W(SEGCOLOR(0));
-      data->startCCT = data->currentCCT;
-      data->endCCT = SEGMENT.cct;
+      data->startWhite = data->currentWhite; data->endWhite = W(SEGCOLOR(0));
+      data->startCCT   = data->currentCCT;   data->endCCT   = SEGMENT.cct;
       *lastProg = 0; // reset progress
     }
     *startSpeed = SEGMENT.speed;
@@ -11197,50 +11192,67 @@ void mode_slow_transition(void) {
   data->currentWhite = (prog16 == 0xFFFFU) ? data->endWhite : (data->startWhite * (255 - blendAmount) + data->endWhite * blendAmount) / 255;
   data->currentCCT   = (prog16 == 0xFFFFU) ? data->endCCT   : (data->startCCT   * (255 - blendAmount) + data->endCCT   * blendAmount) / 255;
 
-  // Unified render path: in normal mode (or finished) front == SEGLEN so every pixel uses palNext;
-  // in sweep mode (check2) palPrev..palNext hold the current 1/256th step while `front` sweeps 1 LED at a time.
-  WLEDpalette palPrev, palNext;
-  uint8_t whitePrev = data->currentWhite;
-  uint8_t whiteNext = data->currentWhite;
-  unsigned front = SEGLEN;
-
-  if (prog16 == 0xFFFFU) {
-    palNext.loadFromPoints(data->endPalette);
-  } else {
-    WLEDpalette16 startEq = data->startPalette;
-    WLEDpalette16 endEq   = data->endPalette;
+  const bool useDither = SEGMENT.check3, useSweep = SEGMENT.check2;
+  const bool stepMode  = (prog16 < 0xFFFFU) && (useSweep || useDither);
+  const uint8_t bri    = gamma8inv(strip.getBrightness());
+  WLEDpalette palA(stepMode ? data->startPalette : data->endPalette);
+  WLEDpalette palB;
+  if (stepMode) {
+    palB.loadFromPoints(data->endPalette);
+  } else if (prog16 < 0xFFFFU) {
+    WLEDpalette16 startEq = data->startPalette, endEq = data->endPalette;
     equalizePalettePoints(startEq, endEq);
-    if (SEGMENT.check2) {
-      uint64_t scaled = (uint64_t)elapsed * NUM_SWEEPS;
-      uint32_t k      = scaled / duration;                          // current sweep 0 .. NUM_SWEEPS-1
-      front           = (unsigned)(((scaled % duration) * SEGLEN) / duration); // exact pixel 0 .. SEGLEN-1
-      uint16_t pPrev  = (uint16_t)((k * 0xFFFFU) / NUM_SWEEPS);
-      uint16_t pNext  = (k + 1 >= NUM_SWEEPS) ? 0xFFFFU : (uint16_t)(((k + 1) * 0xFFFFU) / NUM_SWEEPS);
-      morphPalette(palPrev, startEq, endEq, pPrev);
-      morphPalette(palNext, startEq, endEq, pNext);
-      palPrev.buildTables();
-      palNext.buildTables();
-      uint8_t bPrev = pPrev >> 8;
-      uint8_t bNext = (pNext == 0xFFFFU) ? 255 : (uint8_t)(pNext >> 8);
-      whitePrev = (data->startWhite * (255 - bPrev) + data->endWhite * bPrev) / 255;
-      whiteNext = (data->startWhite * (255 - bNext) + data->endWhite * bNext) / 255;
-    } else {
-      morphPalette(palNext, startEq, endEq, prog16);
-      palNext.buildTables();
-    }
+    morphPalette(palA, startEq, endEq, prog16);
+    palA.buildTables();
   }
-  // display current palette (plus white) over segment
 
   for (unsigned i = 0; i < SEGLEN; i++) {
     uint8_t paletteIndex = (i * 255) / SEGLEN;
-    bool useNext = (i < front);
-    CRGBW palcol = ColorFromPalette(useNext ? palNext : palPrev, paletteIndex, 255, LINEARBLEND_NOWRAP);
-    palcol.w = useNext ? whiteNext : whitePrev;
-    SEGMENT.setPixelColor(i, palcol.color32);
+    if (!stepMode) {
+      CRGBW palcol = ColorFromPalette(palA, paletteIndex, 255, LINEARBLEND_NOWRAP);
+      palcol.w = data->currentWhite;
+      SEGMENT.setPixelColor(i, palcol.color32);
+      continue;
+    }
+    // AI: below section was generated by an AI
+    // Hue-locked integer gamma8/gamma8inv step (linear when gamma is off); Dither uses R1 golden-ratio order
+    uint32_t c0 = ColorFromPalette(palA, paletteIndex, 255, LINEARBLEND_NOWRAP);
+    uint32_t c1 = ColorFromPalette(palB, paletteIndex, 255, LINEARBLEND_NOWRAP);
+    uint8_t o0[4] = { R(c0), G(c0), B(c0), data->startWhite };
+    uint8_t o1[4] = { R(c1), G(c1), B(c1), data->endWhite };
+    uint8_t maxD = 0;
+    int32_t sum0 = 0, sum1 = 0;
+    for (uint8_t c = 0; c < 4; c++) {
+      o0[c] = gamma8((uint8_t)(((uint16_t)o0[c] * bri + 127U) / 255U));
+      o1[c] = gamma8((uint8_t)(((uint16_t)o1[c] * bri + 127U) / 255U));
+      maxD = max(maxD, (uint8_t)abs((int)o1[c] - (int)o0[c]));
+      sum0 += o0[c]; sum1 += o1[c];
+    }
+    if (!maxD) { SEGMENT.setPixelColor(i, (c1 & 0x00FFFFFFU) | ((uint32_t)data->endWhite << 24)); continue; }
+    uint32_t p = prog16;
+    if (sum1 < sum0) { p = 65535U - p; for (uint8_t c = 0; c < 4; c++) std::swap(o0[c], o1[c]); }
+    uint8_t k = (uint8_t)(((uint16_t)gamma8(p >> 8) * maxD) / 255U);
+    if (k >= maxD) k = maxD - 1;
+    while (k + 1 < maxD && ((uint32_t)gamma8inv(((k + 1) * 255U) / maxD) << 8) <= p) k++;
+    while (k > 0 && ((uint32_t)gamma8inv((k * 255U) / maxD) << 8) > p) k--;
+    uint32_t p0 = (uint32_t)gamma8inv((k * 255U) / maxD) << 8;
+    uint32_t p1 = (k + 1 >= maxD) ? 65535U : ((uint32_t)gamma8inv(((k + 1) * 255U) / maxD) << 8);
+    uint16_t frac16 = (p1 > p0 && p > p0) ? (uint16_t)min((uint32_t)65535U, ((p - p0) * 65535U) / (p1 - p0)) : 0;
+    uint16_t h = useDither ? (uint16_t)(i * 40503U) : (uint16_t)((i * 65535U) / SEGLEN);
+    uint32_t sk = k + ((h < frac16) ? 1U : 0U);
+    uint8_t out[4];
+    for (uint8_t c = 0; c < 4; c++) {
+      int32_t d = (int32_t)o1[c] - (int32_t)o0[c];
+      int32_t rnd = (d >= 0) ? (int32_t)(maxD >> 1) : -(int32_t)(maxD >> 1);
+      uint8_t y = (uint8_t)(o0[c] + (d * (int32_t)sk + rnd) / maxD);
+      out[c] = (y && bri) ? (uint8_t)min((uint32_t)255U, ((uint32_t)gamma8inv(y) * 255U + (bri >> 1)) / bri) : 0;
+    }
+    SEGMENT.setPixelColor(i, RGBW32(out[0], out[1], out[2], out[3]));
+    // AI: end
   }
   SEGMENT.cct = data->currentCCT;
 }
-static const char _data_FX_MODE_SLOW_TRANSITION[] PROGMEM = "Slow Transition@Time (min),,,,,,Sweep;!;!;1;pal=2,sx=0,ix=0";
+static const char _data_FX_MODE_SLOW_TRANSITION[] PROGMEM = "Slow Transition@Time (min),,,,,,Sweep,Dither;!;!;1;pal=2,sx=0,ix=0";
 
 
 // Xmas Twinkle

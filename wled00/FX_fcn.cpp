@@ -43,8 +43,8 @@ unsigned      Segment::_vWidth            = 0;
 unsigned      Segment::_vHeight           = 0;
 uint32_t      Segment::_currentColors[NUM_COLORS] = {0,0,0};
 WLEDpalette       Segment::_currentPalette    = WLEDpalette();
-WLEDpalette4      Segment::_randomPalette     = generateRandomPalette();
-WLEDpalette4      Segment::_newRandomPalette  = generateRandomPalette();
+WLEDpalette16     Segment::_randomPalette     = generateRandomPalette();
+WLEDpalette16     Segment::_newRandomPalette  = generateRandomPalette();
 uint16_t      Segment::_lastPaletteChange = 0; // in seconds; perhaps it should be per segment
 uint16_t      Segment::_lastPaletteBlend  = 0; // in millis
 
@@ -242,7 +242,7 @@ void Segment::loadPalette(WLEDpalette16 &targetPalette, uint8_t pal) {
       targetPalette.loadFromProgmemGradient(PartyColors_gc22_gp);
       break;
     case 1: //randomly generated palette
-      targetPalette = WLEDpalette16(_randomPalette); //random palette is generated at intervals in handleRandomPalette()
+      targetPalette = _randomPalette; //random palette is generated at intervals in handleRandomPalette()
       break;
     case 2: //primary color only
       targetPalette = WLEDpalette16(colors[0]);
@@ -513,8 +513,8 @@ void Segment::beginDraw(uint16_t prog) {
   setDrawDimensions();
   // load colors into _currentColors
   for (unsigned i = 0; i < NUM_COLORS; i++) _currentColors[i] = colors[i];
-  // load palette into _currentPalette
-  loadPalette(Segment::_currentPalette, palette);
+  // load palette into _currentPalette (tables built once below after optional transition morph)
+  loadPalette(static_cast<WLEDpalette16&>(Segment::_currentPalette), palette);
 
   // color&palette fade blending: if using FADE or if changed during an ongoing spatial (swipe etc.) transition i.e. fadeTransitionActive()
   if (isInTransition() && prog < 0xFFFFU && fadeTransitionActive()) {

@@ -831,64 +831,619 @@ const uint8_t* const gGradientPalettes[] PROGMEM = {
   RainbowColors_gc22_gp,        //11-05 Rainbow
   RainbowStripeColors_gc22_gp,  //12-06 Rainbow Bands
   Sunset_Real_gp,               //13-07 Sunset
-  es_rivendell_15_gp,           //14-01 Rivendell
-  es_ocean_breeze_036_gp,       //15-02 Breeze
-  rgi_15_gp,                    //16-03 Red & Blue
-  retro2_16_gp,                 //17-04 Yellowout
-  Analogous_1_gp,               //18-05 Analogous
-  es_pinksplash_08_gp,          //19-06 Splash
-  Sunset_Yellow_gp,             //20-07 Pastel
-  Another_Sunset_gp,            //21-08 Sunset2
-  Beech_gp,                     //22-09 Beech
-  es_vintage_01_gp,             //23-10 Vintage
-  departure_gp,                 //24-11 Departure
-  es_landscape_64_gp,           //25-12 Landscape
-  es_landscape_33_gp,           //26-13 Beach
-  rainbowsherbet_gp,            //27-14 Sherbet
-  gr65_hult_gp,                 //28-15 Hult
-  gr64_hult_gp,                 //29-16 Hult64
-  GMT_drywet_gp,                //30-17 Drywet
-  ib_jul01_gp,                  //31-18 Jul
-  es_vintage_57_gp,             //32-19 Grintage
-  ib15_gp,                      //33-20 Rewhi
-  Tertiary_01_gp,               //34-21 Tertiary
-  lava_gp,                      //35-22 Fire
-  fierce_ice_gp,                //36-23 Icefire
-  Colorfull_gp,                 //37-24 Cyane
-  Pink_Purple_gp,               //38-25 Light Pink
-  es_autumn_19_gp,              //39-26 Autumn
-  BlacK_Blue_Magenta_White_gp,  //40-27 Magenta
-  BlacK_Magenta_Red_gp,         //41-28 Magred
-  BlacK_Red_Magenta_Yellow_gp,  //42-29 Yelmag
-  Blue_Cyan_Yellow_gp,          //43-30 Yelblu
-  Orange_Teal_gp,               //44-31 Orange & Teal
-  Tiamat_gp,                    //45-32 Tiamat
-  April_Night_gp,               //46-33 April Night
-  Orangery_gp,                  //47-34 Orangery
-  C9_gp,                        //48-35 C9
-  Sakura_gp,                    //49-36 Sakura
-  Aurora_gp,                    //50-37 Aurora
-  Atlantica_gp,                 //51-38 Atlantica
-  C9_2_gp,                      //52-39 C9 2
-  C9_new_gp,                    //53-40 C9 New
-  temperature_gp,               //54-41 Temperature
-  Aurora2_gp,                   //55-42 Aurora 2
-  retro_clown_gp,               //56-43 Retro Clown
-  candy_gp,                     //57-44 Candy
-  toxy_reaf_gp,                 //58-45 Toxy Reaf
-  fairy_reaf_gp,                //59-46 Fairy Reaf
-  semi_blue_gp,                 //60-47 Semi Blue
-  pink_candy_gp,                //61-48 Pink Candy
-  red_reaf_gp,                  //62-49 Red Reaf
-  aqua_flash_gp,                //63-50 Aqua Flash
-  yelblu_hot_gp,                //64-51 Yelblu Hot
-  lite_light_gp,                //65-52 Lite Light
-  red_flash_gp,                 //66-53 Red Flash
-  blink_red_gp,                 //67-54 Blink Red
-  red_shift_gp,                 //68-55 Red Shift
-  red_tide_gp,                  //69-56 Red Tide
-  candy2_gp,                    //70-57 Candy2
-  trafficlight_gp,              //71-58 Traffic Light
-  fireworks_gp                  //72-59 Fireworks
+  es_rivendell_15_gp,           //14-08 Rivendell
+  es_ocean_breeze_036_gp,       //15-09 Breeze
+  rgi_15_gp,                    //16-10 Red & Blue
+  retro2_16_gp,                 //17-11 Yellowout
+  Analogous_1_gp,               //18-12 Analogous
+  es_pinksplash_08_gp,          //19-13 Splash
+  Sunset_Yellow_gp,             //20-14 Pastel
+  Another_Sunset_gp,            //21-15 Sunset2
+  Beech_gp,                     //22-16 Beech
+  es_vintage_01_gp,             //23-17 Vintage
+  departure_gp,                 //24-18 Departure
+  es_landscape_64_gp,           //25-19 Landscape
+  es_landscape_33_gp,           //26-20 Beach
+  rainbowsherbet_gp,            //27-21 Sherbet
+  gr65_hult_gp,                 //28-22 Hult
+  gr64_hult_gp,                 //29-23 Hult64
+  GMT_drywet_gp,                //30-24 Drywet
+  ib_jul01_gp,                  //31-25 Jul
+  es_vintage_57_gp,             //32-26 Grintage
+  ib15_gp,                      //33-27 Rewhi
+  Tertiary_01_gp,               //34-28 Tertiary
+  lava_gp,                      //35-29 Fire
+  fierce_ice_gp,                //36-30 Icefire
+  Colorfull_gp,                 //37-31 Cyane
+  Pink_Purple_gp,               //38-32 Light Pink
+  es_autumn_19_gp,              //39-33 Autumn
+  BlacK_Blue_Magenta_White_gp,  //40-34 Magenta
+  BlacK_Magenta_Red_gp,         //41-35 Magred
+  BlacK_Red_Magenta_Yellow_gp,  //42-36 Yelmag
+  Blue_Cyan_Yellow_gp,          //43-37 Yelblu
+  Orange_Teal_gp,               //44-38 Orange & Teal
+  Tiamat_gp,                    //45-39 Tiamat
+  April_Night_gp,               //46-40 April Night
+  Orangery_gp,                  //47-41 Orangery
+  C9_gp,                        //48-42 C9
+  Sakura_gp,                    //49-43 Sakura
+  Aurora_gp,                    //50-44 Aurora
+  Atlantica_gp,                 //51-45 Atlantica
+  C9_2_gp,                      //52-46 C9 2
+  C9_new_gp,                    //53-47 C9 New
+  temperature_gp,               //54-48 Temperature
+  Aurora2_gp,                   //55-49 Aurora 2
+  retro_clown_gp,               //56-50 Retro Clown
+  candy_gp,                     //57-51 Candy
+  toxy_reaf_gp,                 //58-52 Toxy Reaf
+  fairy_reaf_gp,                //59-53 Fairy Reaf
+  semi_blue_gp,                 //60-54 Semi Blue
+  pink_candy_gp,                //61-55 Pink Candy
+  red_reaf_gp,                  //62-56 Red Reaf
+  aqua_flash_gp,                //63-57 Aqua Flash
+  yelblu_hot_gp,                //64-58 Yelblu Hot
+  lite_light_gp,                //65-59 Lite Light
+  red_flash_gp,                 //66-60 Red Flash
+  blink_red_gp,                 //67-61 Blink Red
+  red_shift_gp,                 //68-62 Red Shift
+  red_tide_gp,                  //69-63 Red Tide
+  candy2_gp,                    //70-64 Candy2
+  trafficlight_gp,              //71-65 Traffic Light
+  fireworks_gp                  //72-66 Fireworks
   // note: when adding a new gradient palette, also update GRADIENT_PALETTE_COUNT in const.h and add the name to JSON_palette_names in FX_fcn.cpp
 };
+
+// AI: below section was generated by an AI
+// Default constructor: solid black (pos 0 and pos 255)
+WLEDpalette16::WLEDpalette16() {
+  memset(points, 0, sizeof(points));
+  points[1] = 0xFF000000U; // solid black: pos 0 and pos 255 (guarantees >= 2 points)
+}
+
+// Create palette from a single RGB color
+WLEDpalette16::WLEDpalette16(uint32_t c1) {
+  uint32_t rgb = c1 & 0x00FFFFFFU;
+  memset(points, 0, sizeof(points));
+  points[0] = rgb;
+  points[1] = 0xFF000000U | rgb;
+}
+
+// Create palette from two RGB colors
+WLEDpalette16::WLEDpalette16(uint32_t c1, uint32_t c2) {
+  memset(points, 0, sizeof(points));
+  points[0] = c1 & 0x00FFFFFFU;
+  points[1] = 0xFF000000U | (c2 & 0x00FFFFFFU);
+}
+
+// Create palette from three RGB colors
+WLEDpalette16::WLEDpalette16(uint32_t c1, uint32_t c2, uint32_t c3) {
+  memset(points, 0, sizeof(points));
+  points[0] = c1 & 0x00FFFFFFU;
+  points[1] = (128U << 24) | (c2 & 0x00FFFFFFU);
+  points[2] = 0xFF000000U  | (c3 & 0x00FFFFFFU);
+}
+
+// Create palette from four RGB colors
+WLEDpalette16::WLEDpalette16(uint32_t c1, uint32_t c2, uint32_t c3, uint32_t c4) {
+  memset(points, 0, sizeof(points));
+  points[0] = c1 & 0x00FFFFFFU;
+  points[1] = (85U  << 24) | (c2 & 0x00FFFFFFU);
+  points[2] = (170U << 24) | (c3 & 0x00FFFFFFU);
+  points[3] = 0xFF000000U  | (c4 & 0x00FFFFFFU);
+}
+
+// Return the number of active stops up to and including pos == 255
+uint8_t WLEDpalette16::countPoints() const {
+  for (uint8_t i = 0; i < MAX_POINTS; i++) {
+    if ((points[i] >> 24) == 255) return i + 1;
+  }
+  return MAX_POINTS;
+}
+
+// Load 16 evenly spaced RGB colors (pos = i * 17) from RAM
+void WLEDpalette16::loadFrom16Colors(const uint32_t* colors) {
+  for (uint8_t i = 0; i < MAX_POINTS; i++) {
+    uint8_t pos = i * 17;
+    points[i] = ((uint32_t)pos << 24) | (colors[i] & 0x00FFFFFFU);
+  }
+}
+
+// Load 16 evenly spaced RGB colors (pos = i * 17) from PROGMEM
+void WLEDpalette16::loadFromProgmem16Colors(const uint32_t* colors) {
+  for (uint8_t i = 0; i < MAX_POINTS; i++) {
+    uint8_t pos = i * 17;
+    points[i] = ((uint32_t)pos << 24) | (pgm_read_dword(colors + i) & 0x00FFFFFFU);
+  }
+}
+
+// Ensure at least 2 stops, monotonic positions, start == 0, and end == 255
+static void finalizePaletteStops(uint32_t* points, uint8_t count) {
+  if (count == 0) {
+    points[0] = 0x00000000U;
+    points[1] = 0xFF000000U;
+    return;
+  }
+  if (count == 1) {
+    points[1] = points[0];
+    count = 2;
+  }
+  points[0] &= 0x00FFFFFFU;
+  points[count - 1] |= 0xFF000000U;
+}
+
+// Load stops from a PROGMEM gradient byte array ([pos, r, g, b], terminated by pos == 255)
+void WLEDpalette16::loadFromProgmemGradient(const uint8_t* gp) {
+  memset(points, 0, sizeof(points));
+  uint8_t count = 0;
+  uint8_t prevPos = 0;
+  for (uint8_t i = 0; i < MAX_POINTS; i++) {
+    uint8_t pos = pgm_read_byte(gp++);
+    uint8_t r   = pgm_read_byte(gp++);
+    uint8_t g   = pgm_read_byte(gp++);
+    uint8_t b   = pgm_read_byte(gp++);
+    if (pos < prevPos) pos = prevPos;
+    prevPos = pos;
+    points[i] = ((uint32_t)pos << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+    count++;
+    if (pos == 255) break;
+  }
+  finalizePaletteStops(points, count);
+}
+
+// Load stops from a RAM gradient byte array; resamples to 16 uniform stops if >16 stops.
+// Guarantees monotonic positions, >= 2 stops, start pos == 0, and end pos == 255.
+void WLEDpalette16::loadFromDynamicGradient(const uint8_t* gp, uint8_t maxStops) {
+  memset(points, 0, sizeof(points));
+  // Bound stop scanning to avoid walking past unterminated external buffers
+  uint8_t limit = maxStops ? maxStops : 32;
+  const uint8_t* scan = gp;
+  uint8_t count = 0;
+  while (count < limit) {
+    uint8_t pos = *scan;
+    scan += 4;
+    count++;
+    if (pos == 255) break;
+  }
+  if (count > MAX_POINTS) {
+    // Resample arbitrary >16-stop external gradient onto 16 uniform points (pos = i * 17)
+    uint8_t s = 0;
+    for (uint8_t i = 0; i < MAX_POINTS; i++) {
+      uint8_t targetPos = i * 17;
+      while (s + 1 < count && gp[s * 4] < 255 && gp[(s + 1) * 4] <= targetPos) s++;
+      uint8_t p0 = gp[s * 4];
+      uint32_t c0 = ((uint32_t)gp[s * 4 + 1] << 16) | ((uint32_t)gp[s * 4 + 2] << 8) | gp[s * 4 + 3];
+      uint32_t rgb = c0;
+      if (p0 < 255 && s + 1 < count && targetPos > p0) {
+        uint8_t p1 = gp[(s + 1) * 4];
+        if (p1 > p0) {
+          uint32_t c1 = ((uint32_t)gp[(s + 1) * 4 + 1] << 16) | ((uint32_t)gp[(s + 1) * 4 + 2] << 8) | gp[(s + 1) * 4 + 3];
+          uint8_t frac = (uint8_t)(((uint32_t)(targetPos - p0) * 255U) / (p1 - p0));
+          rgb = color_blend(c0, c1, frac) & 0x00FFFFFFU;
+        }
+      }
+      points[i] = ((uint32_t)targetPos << 24) | rgb;
+    }
+    return;
+  }
+  uint8_t prevPos = 0;
+  for (uint8_t i = 0; i < count; i++) {
+    uint8_t pos = *gp++;
+    uint8_t r   = *gp++;
+    uint8_t g   = *gp++;
+    uint8_t b   = *gp++;
+    if (pos < prevPos) pos = prevPos;
+    prevPos = pos;
+    points[i] = ((uint32_t)pos << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+  }
+  finalizePaletteStops(points, count);
+}
+
+// Default constructor: solid black with built lookup tables
+WLEDpalette::WLEDpalette() : WLEDpalette16() {
+  buildTables();
+}
+
+// Create active palette from a WLEDpalette16 and build lookup tables
+WLEDpalette::WLEDpalette(const WLEDpalette16& src) {
+  loadFromPoints(src);
+}
+
+// Copy assignment operator from a WLEDpalette16
+WLEDpalette& WLEDpalette::operator=(const WLEDpalette16& src) {
+  loadFromPoints(src);
+  return *this;
+}
+
+// Precompute Q8.8 interval reciprocals and 64-entry nibble bucket lookup table
+void WLEDpalette::buildTables() {
+  numPoints = countPoints();
+  // Precompute Q8.8 reciprocals for each interval
+  for (uint8_t i = 0; i + 1 < numPoints; i++) {
+    uint8_t p0 = points[i] >> 24;
+    uint8_t p1 = points[i + 1] >> 24;
+    invWidth[i] = (p1 > p0) ? calcInv(p1 - p0) : 0;
+  }
+  invWidth[numPoints - 1] = 0;
+
+  // Build 64-entry nibble bucket table (each bucket covers 4 indices: [b*4 .. b*4+3])
+  memset(buckets, 0, sizeof(buckets));
+  uint8_t s = 0;
+  for (uint8_t b = 0; b < 64; b++) {
+    uint8_t idx = b << 2;
+    while (s + 1 < numPoints && (points[s + 1] >> 24) <= idx) s++;
+    if (b & 1) buckets[b >> 1] |= (s << 4);
+    else       buckets[b >> 1] |= (s & 0x0F);
+  }
+}
+
+// Copy stops from a WLEDpalette16 and rebuild lookup tables
+void WLEDpalette::loadFromPoints(const WLEDpalette16& src) {
+  memcpy(points, src.points, sizeof(points));
+  buildTables();
+}
+
+// Load stops from a PROGMEM gradient byte array and rebuild lookup tables
+void WLEDpalette::loadFromProgmemGradient(const uint8_t* gp) {
+  WLEDpalette16::loadFromProgmemGradient(gp);
+  buildTables();
+}
+
+// Load stops from a RAM gradient byte array and rebuild lookup tables
+void WLEDpalette::loadFromDynamicGradient(const uint8_t* gp, uint8_t maxStops) {
+  WLEDpalette16::loadFromDynamicGradient(gp, maxStops);
+  buildTables();
+}
+
+// Sample a color from a WLEDpalette using nibble-bucket lookup, Q8.8 reciprocal interpolation,
+// and optional wrap-around (LINEARBLEND wraps over 240..255) and brightness scaling
+uint32_t ColorFromPalette(const WLEDpalette& pal, unsigned index, uint8_t brightness, TBlendType blendType) {
+  uint8_t idx = (uint8_t)index;
+  uint8_t last = pal.numPoints - 1;
+  uint32_t c0, c1 = 0;
+  uint32_t t = 0;
+
+  if (blendType == LINEARBLEND && idx >= 240) {
+    // Wrap zone (240..255): smoothly blend from last point back to first point
+    c0 = pal.points[last];
+    c1 = pal.points[0];
+    t  = (uint32_t)(idx - 240) << 4; // 0, 16, 32, ..., 240
+  } else {
+    if (blendType == LINEARBLEND) {
+      // Stretch 0..239 across 0..254 so 240 lands cleanly on points[last] (and k*16 -> k*17 for 16-point palettes)
+      idx = (uint8_t)(((uint32_t)idx * 273U) >> 8);
+    }
+    uint8_t s = (pal.buckets[idx >> 3] >> (idx & 4)) & 0x0F;
+    while (s < last && (pal.points[s + 1] >> 24) <= idx) {
+      s++;
+    }
+    c0 = pal.points[s];
+    if (blendType != NOBLEND && s < last) {
+      uint8_t delta = idx - (uint8_t)(c0 >> 24);
+      if (delta != 0) {
+        c1 = pal.points[s + 1];
+        t  = ((uint32_t)delta * pal.invWidth[s]) >> 8;
+      }
+    }
+  }
+
+  uint32_t col;
+  if (t == 0) {
+    col = c0 & 0x00FFFFFFU;
+  } else {
+    constexpr uint32_t RB_MASK = 0x00FF00FFU;
+    constexpr uint32_t G_MASK  = 0x0000FF00U;
+    uint32_t rb0 = c0 & RB_MASK;
+    uint32_t rb1 = c1 & RB_MASK;
+    uint32_t g0  = c0 & G_MASK;
+    uint32_t g1  = c1 & G_MASK;
+    uint32_t invT = 256U - t;
+    uint32_t rb = (rb0 * invT + rb1 * t) >> 8;
+    uint32_t g  = (g0  * invT + g1  * t) >> 8;
+    col = (rb & RB_MASK) | (g & G_MASK);
+  }
+
+  if (brightness < 255) {
+    uint32_t scale = (uint32_t)brightness + 1U;
+    constexpr uint32_t RB_MASK = 0x00FF00FFU;
+    constexpr uint32_t G_MASK  = 0x0000FF00U;
+    uint32_t rb = ((col & RB_MASK) * scale) >> 8;
+    uint32_t g  = ((col & G_MASK)  * scale) >> 8;
+    col = (rb & RB_MASK) | (g & G_MASK);
+  }
+
+  return col;
+}
+
+// Equalize point counts of `a` and `b` to max(len(a), len(b)) <= 16 by bisecting
+// the widest intervals in the shorter palette with visually lossless points.
+void equalizePalettePoints(WLEDpalette16 &a, WLEDpalette16 &b) {
+  uint8_t na = a.countPoints();
+  uint8_t nb = b.countPoints();
+  if (na == nb) return;
+
+  WLEDpalette16 &shorter = (na < nb) ? a : b;
+  uint8_t ns = (na < nb) ? na : nb;
+  uint8_t nl = (na < nb) ? nb : na;
+  WLEDpalette src(shorter);
+
+  while (ns < nl) {
+    uint8_t bestIdx = 0, maxGap = 0;
+    for (uint8_t i = 0; i + 1 < ns; i++) {
+      uint8_t gap = (shorter.points[i + 1] >> 24) - (shorter.points[i] >> 24);
+      if (gap > maxGap) { maxGap = gap; bestIdx = i; }
+    }
+    uint8_t pos = (shorter.points[bestIdx] >> 24) + (maxGap >> 1);
+    uint32_t rgb = ColorFromPalette(src, pos, 255, LINEARBLEND_NOWRAP) & 0x00FFFFFFU;
+    memmove(&shorter.points[bestIdx + 2], &shorter.points[bestIdx + 1], (ns - bestIdx - 1) * sizeof(uint32_t));
+    shorter.points[bestIdx + 1] = ((uint32_t)pos << 24) | rgb;
+    ns++;
+  }
+}
+
+// Morph point positions and RGB colors from `from` to `to` using 16-bit progress (0..65535).
+// Alias-safe in-place (`out` may alias `from` or `to`); assumes equal point counts.
+void morphPalette(WLEDpalette16 &out, const WLEDpalette16 &from, const WLEDpalette16 &to, uint16_t prog16) {
+  uint32_t prog = (uint32_t)prog16 + (prog16 >> 15); // 0..65536 (exact endpoints at 0 and 0xFFFF)
+  uint32_t inv  = 65536U - prog;
+  uint8_t count = from.countPoints();
+  for (uint8_t i = 0; i < count; i++) {
+    uint32_t s0 = from.points[i], s1 = to.points[i], res = 0;
+    for (uint8_t sh = 0; sh < 32; sh += 8) {
+      uint32_t c = (((s0 >> sh) & 0xFFU) * inv + ((s1 >> sh) & 0xFFU) * prog + 32768U) >> 16;
+      res |= (c << sh);
+    }
+    out.points[i] = res;
+  }
+  if (count < WLEDpalette16::MAX_POINTS)
+    memset(&out.points[count], 0, (WLEDpalette16::MAX_POINTS - count) * sizeof(uint32_t));
+}
+
+// Step packed [pos, r, g, b] point bytes in `cur` toward `tgt` by up to maxChanges steps
+static void nblendPointsToward(uint32_t *cur, const uint32_t *tgt, uint8_t count, uint8_t maxChanges) {
+  uint32_t changes = 0;
+  for (uint8_t i = 0; i < count && changes < maxChanges; i++) {
+    uint32_t s1 = cur[i], s2 = tgt[i];
+    if (s1 == s2) continue;
+    uint32_t res = 0;
+    for (uint8_t sh = 0; sh < 32; sh += 8) {
+      uint8_t c1 = (uint8_t)(s1 >> sh), c2 = (uint8_t)(s2 >> sh);
+      if (changes < maxChanges && c1 != c2) {
+        // Clamp target stop position to neighbor bounds before counting a change
+        // so positions stay monotonic without starving later stops when maxChanges is small
+        if (sh == 24) {
+          if (i > 0) {
+            uint8_t minPos = (uint8_t)(cur[i - 1] >> 24);
+            if (c2 < minPos) c2 = minPos;
+          }
+          if (i + 1 < count) {
+            uint8_t maxPos = (uint8_t)(cur[i + 1] >> 24);
+            if (c2 > maxPos) c2 = maxPos;
+          }
+        }
+        if (c1 != c2) {
+          if (c1 < c2) { c1++; changes++; }
+          else { c1--; changes++; if (c1 > c2) c1--; }
+        }
+      }
+      res |= ((uint32_t)c1 << sh);
+    }
+    cur[i] = res;
+  }
+}
+
+// Compatibility shim for legacy callers / external usermods
+void nblendPaletteTowardPalette(WLEDpalette16 &current, const WLEDpalette16 &target, uint8_t maxChanges) {
+  WLEDpalette16 tgtCopy = target;
+  equalizePalettePoints(current, tgtCopy);
+  nblendPointsToward(current.points, tgtCopy.points, current.countPoints(), maxChanges);
+}
+// AI: end
+
+/*
+ * generates a random palette based on harmonic color theory
+ * takes a base palette as the input, it will choose one color of the base palette and keep it
+ */
+WLEDpalette16 generateHarmonicRandomPalette(const WLEDpalette16 &basepalette)
+{
+  CHSV palettecolors[4]; // array of colors for the new palette
+  uint8_t keepcolorposition = hw_random8(4); // color position of current random palette to keep
+  palettecolors[keepcolorposition] = rgb2hsv(CRGB(basepalette.points[keepcolorposition] & 0x00FFFFFFU)); // read one of the base colors of the current palette
+  palettecolors[keepcolorposition].hue += hw_random8(10)-5; // +/- 5 randomness of base color
+  // generate 4 saturation and brightness value numbers
+  // only one saturation is allowed to be below 200 creating mostly vibrant colors
+  // only one brightness value number is allowed below 200, creating mostly bright palettes
+
+  for (int i = 0; i < 3; i++) { // generate three high values
+    palettecolors[i].saturation = hw_random8(200,255);
+    palettecolors[i].value = hw_random8(220,255);
+  }
+  // allow one to be lower
+  palettecolors[3].saturation = hw_random8(20,255);
+  palettecolors[3].value = hw_random8(80,255);
+
+  // shuffle the arrays
+  for (int i = 3; i > 0; i--) {
+    std::swap(palettecolors[i].saturation, palettecolors[hw_random8(i + 1)].saturation);
+    std::swap(palettecolors[i].value, palettecolors[hw_random8(i + 1)].value);
+  }
+
+  // now generate three new hues based off of the hue of the chosen current color
+  uint8_t basehue = palettecolors[keepcolorposition].hue;
+  uint8_t harmonics[3]; // hues that are harmonic but still a little random
+  uint8_t type = hw_random8(5); // choose a harmony type
+
+  switch (type) {
+    case 0: // analogous
+      harmonics[0] = basehue + hw_random8(30, 50);
+      harmonics[1] = basehue + hw_random8(10, 30);
+      harmonics[2] = basehue - hw_random8(10, 30);
+      break;
+
+    case 1: // triadic
+      harmonics[0] = basehue + 113 + hw_random8(15);
+      harmonics[1] = basehue + 233 + hw_random8(15);
+      harmonics[2] = basehue -   7 + hw_random8(15);
+      break;
+
+    case 2: // split-complementary
+      harmonics[0] = basehue + 145 + hw_random8(10);
+      harmonics[1] = basehue + 205 + hw_random8(10);
+      harmonics[2] = basehue -   5 + hw_random8(10);
+      break;
+
+    case 3: // square
+      harmonics[0] = basehue +  85 + hw_random8(10);
+      harmonics[1] = basehue + 175 + hw_random8(10);
+      harmonics[2] = basehue + 265 + hw_random8(10);
+     break;
+
+    case 4: // tetradic
+      harmonics[0] = basehue +  80 + hw_random8(20);
+      harmonics[1] = basehue + 170 + hw_random8(20);
+      harmonics[2] = basehue -  15 + hw_random8(30);
+     break;
+  }
+
+  if (hw_random8() < 128) {
+    // 50:50 chance of shuffling hues or keep the color order
+    for (int i = 2; i > 0; i--) {
+      std::swap(harmonics[i], harmonics[hw_random8(i + 1)]);
+    }
+  }
+
+  // now set the hues
+  int j = 0;
+  for (int i = 0; i < 4; i++) {
+    if (i==keepcolorposition) continue; // skip the base color
+    palettecolors[i].hue = harmonics[j];
+    j++;
+  }
+
+  bool makepastelpalette = false;
+  if (hw_random8() < 25) { // ~10% chance of desaturated 'pastel' colors
+    makepastelpalette = true;
+  }
+
+  // apply saturation
+  CRGB RGBpalettecolors[4];
+  for (int i = 0; i < 4; i++) {
+    if (makepastelpalette && palettecolors[i].saturation > 180) {
+      palettecolors[i].saturation -= 160; //desaturate all four colors
+    }
+    RGBpalettecolors[i] = (CRGB)palettecolors[i]; //convert to RGB
+    RGBpalettecolors[i] = ((uint32_t)RGBpalettecolors[i]) & 0x00FFFFFFU; //strip alpha from CRGB
+  }
+
+  return WLEDpalette16((uint32_t)RGBpalettecolors[0],
+                       (uint32_t)RGBpalettecolors[1],
+                       (uint32_t)RGBpalettecolors[2],
+                       (uint32_t)RGBpalettecolors[3]);
+}
+
+WLEDpalette16 generateRandomPalette()  // generate fully random palette
+{
+  return WLEDpalette16((uint32_t)CRGB(CHSV(hw_random8(), hw_random8(160, 255), hw_random8(128, 255))),
+                       (uint32_t)CRGB(CHSV(hw_random8(), hw_random8(160, 255), hw_random8(128, 255))),
+                       (uint32_t)CRGB(CHSV(hw_random8(), hw_random8(160, 255), hw_random8(128, 255))),
+                       (uint32_t)CRGB(CHSV(hw_random8(), hw_random8(160, 255), hw_random8(128, 255))));
+}
+
+// AI: below section was generated by an AI
+// Free the packed custom palette buffer and reset palette count
+void CustomPaletteStore::clear() {
+  p_free(buf);
+  buf = nullptr;
+  count = 0;
+}
+// AI: end
+
+void loadCustomPalettes() {
+  byte tcp[72]; //support gradient palettes with up to 18 entries
+  customPalettes.clear(); // start fresh
+  std::vector<uint16_t> offsets;
+  std::vector<uint8_t>  packedData;
+  StaticJsonDocument<1536> pDoc; // barely enough to fit 72 numbers -> TODO: current format uses 214 bytes max per palette, why is this buffer so large?
+  unsigned emptyPaletteGap = 0; // count gaps in palette files to stop looking for more (each exists() call takes ~5ms)
+  for (int index = 0; index < WLED_MAX_CUSTOM_PALETTES; index++) {
+    char fileName[32];
+    sprintf_P(fileName, PSTR("/palette%d.json"), index);
+    if (WLED_FS.exists(fileName)) {
+      // add gray placeholders to preserve palette IDs for subsequent slots (is omitted in UI but shown in cpal.htm)
+      for (unsigned g = 0; g < emptyPaletteGap; g++) {
+        offsets.push_back((uint16_t)packedData.size());
+        static const uint8_t grayPlaceholder[8] PROGMEM = {0, 128, 128, 128, 255, 128, 128, 128};
+        for (uint8_t b = 0; b < sizeof(grayPlaceholder); b++) packedData.push_back(pgm_read_byte(grayPlaceholder + b));
+      }
+      emptyPaletteGap = 0;  // reset gap counter if file exists
+      DEBUGFX_PRINTF_P(PSTR("Reading palette from %s\n"), fileName);
+      if (readObjectFromFile(fileName, nullptr, &pDoc)) {
+        JsonArray pal = pDoc[F("palette")];
+        if (!pal.isNull() && pal.size()>3) { // not an empty palette (at least 2 entries)
+          memset(tcp, 255, sizeof(tcp));
+          if (pal[0].is<int>() && pal[1].is<const char *>()) {
+            // we have an array of index & hex strings
+            size_t palSize = MIN(pal.size(), 36);
+            palSize -= palSize % 2; // make sure size is multiple of 2
+            for (size_t i=0, j=0; i<palSize && pal[i].as<int>()<256; i+=2) {
+              uint8_t rgbw[] = {0,0,0,0};
+              if (colorFromHexString(rgbw, pal[i+1].as<const char *>())) { // will catch non-string entires
+                tcp[ j ] = (uint8_t) pal[ i ].as<int>(); // index
+                for (size_t c=0; c<3; c++) tcp[j+1+c] = rgbw[c]; // only use RGB component
+                DEBUGFX_PRINTF_P(PSTR("%2u -> %3d [%3d,%3d,%3d]\n"), i, int(tcp[j]), int(tcp[j+1]), int(tcp[j+2]), int(tcp[j+3]));
+                j += 4;
+              }
+            }
+          } else {
+            size_t palSize = MIN(pal.size(), 72);
+            palSize -= palSize % 4; // make sure size is multiple of 4
+            for (size_t i=0; i<palSize && pal[i].as<int>()<256; i+=4) {
+              tcp[ i ] = (uint8_t) pal[ i ].as<int>(); // index
+              for (size_t c=0; c<3; c++) tcp[i+1+c] = (uint8_t) pal[i+1+c].as<int>();
+              DEBUGFX_PRINTF_P(PSTR("%2u -> %3d [%3d,%3d,%3d]\n"), i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
+            }
+          }
+          // AI: below section was generated by an AI
+          // Pack exact points (4 bytes/stop); if >16 points, resample once at load time
+          WLEDpalette16 norm;
+          norm.loadFromDynamicGradient(tcp, sizeof(tcp) / 4);
+          offsets.push_back((uint16_t)packedData.size());
+          for (uint8_t s = 0; s < WLEDpalette16::MAX_POINTS; s++) {
+            uint32_t st = norm.points[s];
+            uint8_t pos = (uint8_t)(st >> 24);
+            packedData.push_back(pos);
+            packedData.push_back((uint8_t)(st >> 16));
+            packedData.push_back((uint8_t)(st >> 8));
+            packedData.push_back((uint8_t)st);
+            if (pos == 255) break;
+          }
+          // AI: end
+        } else {
+          DEBUGFX_PRINTLN(F("Wrong palette format."));
+        }
+      }
+    } else {
+      emptyPaletteGap++;
+      if (emptyPaletteGap > WLED_MAX_CUSTOM_PALETTE_GAP) break; // stop looking for more palettes
+    }
+  }
+  // AI: below section was generated by an AI
+  if (!offsets.empty()) {
+    size_t tableBytes = offsets.size() * sizeof(uint16_t);
+    customPalettes.buf = static_cast<uint8_t*>(p_malloc(tableBytes + packedData.size()));
+    if (customPalettes.buf) {
+      memcpy(customPalettes.buf, offsets.data(), tableBytes);
+      memcpy(customPalettes.buf + tableBytes, packedData.data(), packedData.size());
+      customPalettes.count = (uint8_t)offsets.size();
+    }
+  }
+  // AI: end
+}
+
+size_t removeUsermodPalettes(const char *name) {
+  size_t before = usermodPalettes.size();
+  for (int i = usermodPalettes.size() - 1; i >= 0; i--) {
+    if (usermodPalettes[i].name == name)
+      usermodPalettes.erase(usermodPalettes.begin() + i);
+  }
+  return before - usermodPalettes.size();
+}
