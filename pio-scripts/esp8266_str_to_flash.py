@@ -35,13 +35,16 @@ INJECTION = (
 # escape table (a string literal) for every serialized character, which costs
 # one non-32-bit-access exception per table byte when it lives in flash
 # (measured: GET /json about 2.8x slower).  Its literals are less than 0.5 KB in total.
+# The pattern is anchored to functions *inside* the ArduinoJson namespace
+# (_ZN18ArduinoJson... / _ZNK18ArduinoJson...): a plain *ArduinoJson* would also
+# match every WLED function that merely takes a JsonObject parameter.
 # newlib (libc.a) literals stay in DRAM as well: nano-vfprintf calls memchr() on
 # its flag/qualifier strings ("#-0+ ", "hlL", ...) for every conversion, so in
 # flash every sprintf()/snprintf() call traps several times (measured: ~80% of
 # the remaining exceptions while serving pages).
 KEEP_IN_DRAM = (
     "\n    /* String literals kept in DRAM (hot byte-wise readers) */\n"
-    "    *(.rodata.*ArduinoJson*.str1.*)\n"
+    "    *(.rodata._ZN[0-9][0-9]ArduinoJson*.str1.* .rodata._ZNK[0-9][0-9]ArduinoJson*.str1.*)\n"
     "    *libc.a:*(.rodata.str1.* .rodata.*.str1.*)\n"
     "    "
 )
