@@ -16,96 +16,74 @@
 // See /src/dependencies/fastled_slim/LICENSE.txt for details
 
 // Cloudy color palette
-const TProgmemRGBPalette16 CloudColors_p PROGMEM = {
-  CRGB::Blue,
-  CRGB::DarkBlue,
-  CRGB::DarkBlue,
-  CRGB::DarkBlue,
-
-  CRGB::DarkBlue,
-  CRGB::DarkBlue,
-  CRGB::DarkBlue,
-  CRGB::DarkBlue,
-
-  CRGB::Blue,
-  CRGB::DarkBlue,
-  CRGB::SkyBlue,
-  CRGB::SkyBlue,
-
-  CRGB::LightBlue,
-  CRGB::White,
-  CRGB::LightBlue,
-  CRGB::SkyBlue
-};
+const uint8_t CloudColors_gp[] PROGMEM = {
+    0,   0,   0, 255, // Blue
+   17,   0,   0, 139, // DarkBlue
+  119,   0,   0, 139, // DarkBlue
+  136,   0,   0, 255, // Blue
+  153,   0,   0, 139, // DarkBlue
+  170, 135, 206, 235, // SkyBlue
+  187, 135, 206, 235, // SkyBlue
+  204, 173, 216, 230, // LightBlue
+  221, 255, 255, 255, // White
+  238, 173, 216, 230, // LightBlue
+  255, 135, 206, 235}; // SkyBlue
 
 // Lava color palette
-const TProgmemRGBPalette16 LavaColors_p PROGMEM = {
-  CRGB::Black,
-  CRGB::Maroon,
-  CRGB::Black,
-  CRGB::Maroon,
-
-  CRGB::DarkRed,
-  CRGB::DarkRed,
-  CRGB::Maroon,
-  CRGB::DarkRed,
-
-  CRGB::DarkRed,
-  CRGB::DarkRed,
-  CRGB::Red,
-  CRGB::Orange,
-
-  CRGB::White,
-  CRGB::Orange,
-  CRGB::Red,
-  CRGB::DarkRed
-};
+const uint8_t LavaColors_gp[] PROGMEM = {
+    0,   0,   0,   0, // Black
+   17, 128,   0,   0, // Maroon
+   34,   0,   0,   0, // Black
+   51, 128,   0,   0, // Maroon
+   68, 139,   0,   0, // DarkRed
+   85, 139,   0,   0, // DarkRed
+  102, 128,   0,   0, // Maroon
+  119, 139,   0,   0, // DarkRed
+  153, 139,   0,   0, // DarkRed
+  170, 255,   0,   0, // Red
+  187, 255, 165,   0, // Orange
+  204, 255, 255, 255, // White
+  221, 255, 165,   0, // Orange
+  238, 255,   0,   0, // Red
+  255, 139,   0,   0}; // DarkRed
 
 // Ocean colors, blues and whites
-const TProgmemRGBPalette16 OceanColors_p PROGMEM = {
-  CRGB::MidnightBlue,
-  CRGB::DarkBlue,
-  CRGB::MidnightBlue,
-  CRGB::Navy,
-
-  CRGB::DarkBlue,
-  CRGB::MediumBlue,
-  CRGB::SeaGreen,
-  CRGB::Teal,
-
-  CRGB::CadetBlue,
-  CRGB::Blue,
-  CRGB::DarkCyan,
-  CRGB::CornflowerBlue,
-
-  CRGB::Aquamarine,
-  CRGB::SeaGreen,
-  CRGB::Aqua,
-  CRGB::LightSkyBlue
-};
+const uint8_t OceanColors_gp[] PROGMEM = {
+    0,  25,  25, 112, // MidnightBlue
+   17,   0,   0, 139, // DarkBlue
+   34,  25,  25, 112, // MidnightBlue
+   51,   0,   0, 128, // Navy
+   68,   0,   0, 139, // DarkBlue
+   85,   0,   0, 205, // MediumBlue
+  102,  46, 139,  87, // SeaGreen
+  119,   0, 128, 128, // Teal
+  136,  95, 158, 160, // CadetBlue
+  153,   0,   0, 255, // Blue
+  170,   0, 139, 139, // DarkCyan
+  187, 100, 149, 237, // CornflowerBlue
+  204, 127, 255, 212, // Aquamarine
+  221,  46, 139,  87, // SeaGreen
+  238,   0, 255, 255, // Aqua
+  255, 135, 206, 250}; // LightSkyBlue
 
 // Forest colors, greens
-const TProgmemRGBPalette16 ForestColors_p PROGMEM = {
-  CRGB::DarkGreen,
-  CRGB::DarkGreen,
-  CRGB::DarkOliveGreen,
-  CRGB::DarkGreen,
-
-  CRGB::Green,
-  CRGB::ForestGreen,
-  CRGB::OliveDrab,
-  CRGB::Green,
-
-  CRGB::SeaGreen,
-  CRGB::MediumAquamarine,
-  CRGB::LimeGreen,
-  CRGB::YellowGreen,
-
-  CRGB::LightGreen,
-  CRGB::LawnGreen,
-  CRGB::MediumAquamarine,
-  CRGB::ForestGreen
-};
+const uint8_t ForestColors_gp[] PROGMEM = {
+    0,   0, 100,   0, // DarkGreen
+   17,   0, 100,   0, // DarkGreen
+   34,  85, 107,  47, // DarkOliveGreen
+   51,   0, 100,   0, // DarkGreen
+   68,   0, 128,   0, // Green
+   85,  34, 139,  34, // ForestGreen
+  102, 107, 142,  35, // OliveDrab
+  119,   0, 128,   0, // Green
+  136,  46, 139,  87, // SeaGreen
+  153, 102, 205, 170, // MediumAquamarine
+  170,  50, 205,  50, // LimeGreen
+  187, 154, 205,  50, // YellowGreen
+  204, 144, 238, 144, // LightGreen
+  221, 124, 252,   0, // LawnGreen
+  238, 102, 205, 170, // MediumAquamarine
+  255,  34, 139,  34}; // ForestGreen
 
 // Gradient palette "ib_jul01_gp", originally from
 // http://seaviewsensing.com/pub/cpt-city/ing/xmas/ib_jul01.c3g
@@ -486,24 +464,23 @@ const byte Tiamat_gp[] PROGMEM = {
   240, 193,213,253, //gc from 203,239,253
   255, 255,249,255};
 
-//Custom palette by Aircoookie
+//Custom palette by Aircoookie (phase-shifted -10 so the 5 evenly spaced color peaks fit in 16 stops)
 const byte April_Night_gp[] PROGMEM = {
     0,   1,  5, 45, //deep blue
-   10,   1,  5, 45,
-   25,   5,169,175, //light blue
-   40,   1,  5, 45,
-   61,   1,  5, 45,
-   76,  45,175, 31, //green
-   91,   1,  5, 45,
-  112,   1,  5, 45,
-  127, 249,150,  5, //yellow
-  143,   1,  5, 45,
-  162,   1,  5, 45,
-  178, 255, 92,  0, //pastel orange
-  193,   1,  5, 45,
-  214,   1,  5, 45,
-  229, 223, 45, 72, //pink
-  244,   1,  5, 45,
+   15,   5,169,175, //light blue
+   30,   1,  5, 45,
+   51,   1,  5, 45,
+   66,  45,175, 31, //green
+   81,   1,  5, 45,
+  102,   1,  5, 45,
+  117, 249,150,  5, //yellow
+  133,   1,  5, 45,
+  152,   1,  5, 45,
+  168, 255, 92,  0, //pastel orange
+  183,   1,  5, 45,
+  204,   1,  5, 45,
+  219, 223, 45, 72, //pink
+  234,   1,  5, 45,
   255,   1,  5, 45};
 
 const byte Orangery_gp[] PROGMEM = {
@@ -576,10 +553,9 @@ const byte Atlantica_gp[] PROGMEM = {
 
 // Gradient palette "temperature_gp", originally from
 // http://seaviewsensing.com/pub/cpt-city/arendal/temperature.c3g
+// Reduced from 18 to 16 stops by dropping near-linear stops at 14 and 28 (max error 4 LSB, RMS 0.73 LSB)
 const uint8_t temperature_gp[] PROGMEM = {
     0,  20,  92, 171,
-   14,  15, 111, 186,
-   28,   6, 142, 211,
    42,   2, 161, 227,
    56,  16, 181, 239,
    70,  38, 188, 201,
@@ -786,43 +762,75 @@ const byte fireworks_gp[] PROGMEM = {
 // FastLed palettes, corrected with inverse gamma of 2.2 to match original looks
 
 // Party colors
-const TProgmemRGBPalette16 PartyColors_gc22 PROGMEM = {
-  0x9B00D5, 0xBD00B8, 0xDA0092, 0xF3005C,
-  0xF45500, 0xDC8F00, 0xD5B400, 0xD5D500,
-  0xD59B00, 0xEF6600, 0xF90044, 0xE10086,
-  0xC400B0, 0xA300CF, 0x7600E8, 0x0032FC};
+const uint8_t PartyColors_gc22_gp[] PROGMEM = {
+    0, 155,   0, 213,
+   17, 189,   0, 184,
+   34, 218,   0, 146,
+   51, 243,   0,  92,
+   68, 244,  85,   0,
+   85, 220, 143,   0,
+  102, 213, 180,   0,
+  119, 213, 213,   0,
+  136, 213, 155,   0,
+  153, 239, 102,   0,
+  170, 249,   0,  68,
+  187, 225,   0, 134,
+  204, 196,   0, 176,
+  221, 163,   0, 207,
+  238, 118,   0, 232,
+  255,   0,  50, 252};
 
 // Rainbow colors
-const TProgmemRGBPalette16 RainbowColors_gc22 PROGMEM = {
-  0xFF0000, 0xEB7000, 0xD59B00, 0xD5BA00,
-  0xD5D500, 0x9CEB00, 0x00FF00, 0x00EB70,
-  0x00D59B, 0x009CD4, 0x0000FF, 0x7000EB,
-  0x9B00D5, 0xBA00BB, 0xD5009B, 0xEB0072};
+const uint8_t RainbowColors_gc22_gp[] PROGMEM = {
+    0, 255,   0,   0,
+   17, 235, 112,   0,
+   34, 213, 155,   0,
+   51, 213, 186,   0,
+   68, 213, 213,   0,
+   85, 156, 235,   0,
+  102,   0, 255,   0,
+  119,   0, 235, 112,
+  136,   0, 213, 155,
+  153,   0, 156, 212,
+  170,   0,   0, 255,
+  187, 112,   0, 235,
+  204, 155,   0, 213,
+  221, 186,   0, 187,
+  238, 213,   0, 155,
+  255, 235,   0, 114};
 
 // Rainbow colors with alternatating stripes of black
-const TProgmemRGBPalette16 RainbowStripeColors_gc22 PROGMEM = {
-  0xFF0000, 0x000000, 0xD59B00, 0x000000,
-  0xD5D500, 0x000000, 0x00FF00, 0x000000,
-  0x00D59B, 0x000000, 0x0000FF, 0x000000,
-  0x9B00D5, 0x000000, 0xD5009B, 0x000000};
+const uint8_t RainbowStripeColors_gc22_gp[] PROGMEM = {
+    0, 255,   0,   0,
+   17,   0,   0,   0,
+   34, 213, 155,   0,
+   51,   0,   0,   0,
+   68, 213, 213,   0,
+   85,   0,   0,   0,
+  102,   0, 255,   0,
+  119,   0,   0,   0,
+  136,   0, 213, 155,
+  153,   0,   0,   0,
+  170,   0,   0, 255,
+  187,   0,   0,   0,
+  204, 155,   0, 213,
+  221,   0,   0,   0,
+  238, 213,   0, 155,
+  255,   0,   0,   0};
 
-// array of fastled palettes (palette 6 - 12)
-const TProgmemRGBPalette16 *const fastledPalettes[] PROGMEM = {
-  &PartyColors_gc22,            //06-00 Party
-  &CloudColors_p,               //07-01 Cloud
-  &LavaColors_p,                //08-02 Lava
-  &OceanColors_p,               //09-03 Ocean
-  &ForestColors_p,              //10-04 Forest
-  &RainbowColors_gc22,          //11-05 Rainbow
-  &RainbowStripeColors_gc22     //12-06 Rainbow Bands
-};
-
-// Single array of defined cpt-city color palettes.
+// Single array of all built-in gradient color palettes (FastLED + cpt-city + custom).
 // This will let us programmatically choose one based on
 // a number, rather than having to activate each explicitly
 // by name every time.
 const uint8_t* const gGradientPalettes[] PROGMEM = {
-  Sunset_Real_gp,               //13-00 Sunset
+  PartyColors_gc22_gp,          //06-00 Party
+  CloudColors_gp,               //07-01 Cloud
+  LavaColors_gp,                //08-02 Lava
+  OceanColors_gp,               //09-03 Ocean
+  ForestColors_gp,              //10-04 Forest
+  RainbowColors_gc22_gp,        //11-05 Rainbow
+  RainbowStripeColors_gc22_gp,  //12-06 Rainbow Bands
+  Sunset_Real_gp,               //13-07 Sunset
   es_rivendell_15_gp,           //14-01 Rivendell
   es_ocean_breeze_036_gp,       //15-02 Breeze
   rgi_15_gp,                    //16-03 Red & Blue

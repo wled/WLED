@@ -42,9 +42,9 @@ unsigned      Segment::_vLength           = 0;
 unsigned      Segment::_vWidth            = 0;
 unsigned      Segment::_vHeight           = 0;
 uint32_t      Segment::_currentColors[NUM_COLORS] = {0,0,0};
-CRGBPalette16 Segment::_currentPalette    = CRGBPalette16();
-CRGBPalette16 Segment::_randomPalette     = generateRandomPalette();  // was CRGBPalette16(DEFAULT_COLOR);
-CRGBPalette16 Segment::_newRandomPalette  = generateRandomPalette();  // was CRGBPalette16(DEFAULT_COLOR);
+WLEDpalette       Segment::_currentPalette    = WLEDpalette();
+WLEDpalette4      Segment::_randomPalette     = generateRandomPalette();
+WLEDpalette4      Segment::_newRandomPalette  = generateRandomPalette();
 uint16_t      Segment::_lastPaletteChange = 0; // in seconds; perhaps it should be per segment
 uint16_t      Segment::_lastPaletteBlend  = 0; // in millis
 
@@ -221,9 +221,9 @@ void Segment::resetIfRequired() {
   #endif
 }
 
-void Segment::loadPalette(CRGBPalette16 &targetPalette, uint8_t pal) {
+void Segment::loadPalette(WLEDpalette16 &targetPalette, uint8_t pal) {
   // there is one randomly generated palette (1) followed by 4 palettes created from segment colors (2-5)
-  // those are followed by 7 fastled palettes (6-12) and GRADIENT_PALETTE_COUNT built in gradient palettes
+  // those are followed by GRADIENT_PALETTE_COUNT built in gradient palettes (6-72)
   // then come user custom palettes (IDs <=200) and usermod palettes (IDs 201-255), both growing downward from their respective base IDs
   // palette 0 is a varying palette depending on effect and may be replaced by segment's color if so
   // instructed in color_from_palette()
@@ -239,47 +239,49 @@ void Segment::loadPalette(CRGBPalette16 &targetPalette, uint8_t pal) {
   }
   switch (pal) {
     case 0: //default palette. Exceptions for specific effects above
-      targetPalette = PartyColors_gc22;
+      targetPalette.loadFromProgmemGradient(PartyColors_gc22_gp);
       break;
     case 1: //randomly generated palette
-      targetPalette = _randomPalette; //random palette is generated at intervals in handleRandomPalette()
+      targetPalette = WLEDpalette16(_randomPalette); //random palette is generated at intervals in handleRandomPalette()
       break;
-    case 2: {//primary color only
-      CRGB prim = colors[0];
-      targetPalette = CRGBPalette16(prim);
-      break;}
-    case 3: {//primary + secondary
-      CRGB prim = colors[0];
-      CRGB sec  = colors[1];
-      targetPalette = CRGBPalette16(prim,prim,sec,sec);
-      break;}
-    case 4: {//primary + secondary + tertiary
-      CRGB prim = colors[0];
-      CRGB sec  = colors[1];
-      CRGB ter  = colors[2];
-      targetPalette = CRGBPalette16(ter,sec,prim);
-      break;}
-    case 5: {//primary + secondary (+tertiary if not off), more distinct
-      CRGB prim = colors[0];
-      CRGB sec  = colors[1];
+    case 2: //primary color only
+      targetPalette = WLEDpalette16(colors[0]);
+      break;
+    case 3: //primary + secondary
+      targetPalette = WLEDpalette16(colors[0], colors[0], colors[1], colors[1]);
+      break;
+    case 4: //primary + secondary + tertiary
+      targetPalette = WLEDpalette16(colors[2], colors[1], colors[0]);
+      break;
+    case 5: { //primary + secondary (+tertiary if not off), more distinct
+      uint32_t prim = colors[0] & 0x00FFFFFFU;
+      uint32_t sec  = colors[1] & 0x00FFFFFFU;
+      memset(targetPalette.points, 0, sizeof(targetPalette.points));
       if (colors[2]) {
-        CRGB ter = colors[2];
-        targetPalette = CRGBPalette16(prim,prim,prim,prim,prim,sec,sec,sec,sec,sec,ter,ter,ter,ter,ter,prim);
+        uint32_t ter = colors[2] & 0x00FFFFFFU;
+        targetPalette.points[0] = prim;
+        targetPalette.points[1] = (68U  << 24) | prim;
+        targetPalette.points[2] = (85U  << 24) | sec;
+        targetPalette.points[3] = (153U << 24) | sec;
+        targetPalette.points[4] = (170U << 24) | ter;
+        targetPalette.points[5] = (238U << 24) | ter;
+        targetPalette.points[6] = 0xFF000000U  | prim;
       } else {
-        targetPalette = CRGBPalette16(prim,prim,prim,prim,prim,prim,prim,prim,sec,sec,sec,sec,sec,sec,sec,sec);
+        targetPalette.points[0] = prim;
+        targetPalette.points[1] = (119U << 24) | prim;
+        targetPalette.points[2] = (136U << 24) | sec;
+        targetPalette.points[3] = 0xFF000000U  | sec;
       }
-      break;}
+      break;
+    }
     default: //progmem palettes
       if (pal > WLED_CUSTOM_PALETTE_ID_BASE) { // usermod palette
         targetPalette = usermodPalettes[WLED_USERMOD_PALETTE_ID_BASE - pal].palette;
       } else if (pal >= FIXED_PALETTE_COUNT) { // user custom palette
-        targetPalette = customPalettes[WLED_CUSTOM_PALETTE_ID_BASE - pal];
-      } else if (pal < DYNAMIC_PALETTE_COUNT + FASTLED_PALETTE_COUNT) { // palette 6 - 12, fastled palettes
-        targetPalette = *fastledPalettes[pal - DYNAMIC_PALETTE_COUNT];
-      } else {
-        byte tcp[72];
-        memcpy_P(tcp, (byte*)pgm_read_dword(&(gGradientPalettes[pal - (DYNAMIC_PALETTE_COUNT + FASTLED_PALETTE_COUNT)])), sizeof(tcp));
-        targetPalette.loadDynamicGradientPalette(tcp);
+        const uint8_t *cp = customPalettes[WLED_CUSTOM_PALETTE_ID_BASE - pal];
+        if (cp) targetPalette.loadFromDynamicGradient(cp);
+      } else { // palette 6 - 72, built-in gradient palettes
+        targetPalette.loadFromProgmemGradient((const uint8_t*)pgm_read_dword(&(gGradientPalettes[pal - DYNAMIC_PALETTE_COUNT])));
       }
       break;
   }
@@ -339,9 +341,12 @@ void Segment::startTransition(uint16_t dur, uint8_t kind) {
   // helper lambda function to capture current _bri/_cct and optionally _colors to the segments transitions (_t) state  TDODO: needs refinement
   const auto captureBlend = [&](unsigned long fadeStart) {
     for (unsigned i = 0; i < NUM_COLORS; i++) _t->_colors[i] = color_blend16(_t->_colors[i], colors[i], _t->_fadeProgress);
+    if (_t->_palEqualized) {
+      morphPalette(_t->_palFrom, _t->_palFrom, _t->_palTo, _t->_fadeProgress);
+      _t->_palEqualized = false;
+    }
     _t->_bri       = currentBri();
     _t->_cct       = currentCCT();
-    _t->_prevPaletteBlends = 0;
     _t->_fadeDur   = dur;
     _t->_fadeStart = fadeStart;
   };
@@ -379,7 +384,8 @@ void Segment::startTransition(uint16_t dur, uint8_t kind) {
         if (!fadeTransitionActive() && _t->_oldSegment != nullptr) {
           // spatial transition with no fade running: enable fade and let the spatial transition continue. Need to capture the current "revealed" state i.e. copy segment colors to _t
           for (unsigned i = 0; i < NUM_COLORS; i++) _t->_colors[i] = colors[i]; // rebase transition colors&palette from current final state
-          loadPalette(_t->_palT, palette);
+          loadPalette(_t->_palFrom, palette);
+          _t->_palEqualized = false;
         }
         captureBlend(millis()); // restart fade channel from the current visual state
         if (segmentCopy) {
@@ -445,7 +451,8 @@ void Segment::startTransition(uint16_t dur, uint8_t kind) {
     _t->_cct = cct;
     _t->_palette = palette;
     _t->_flags = power ? TRANSITION_FLAG_POWER | (targetOn ? TRANSITION_FLAG_POWER_ON : 0) : 0;
-    loadPalette(_t->_palT, palette); // load target palette, will be blended in beginDraw() if FADE is used
+    loadPalette(_t->_palFrom, palette); // capture start palette; equalized with target on first beginDraw()
+    _t->_palEqualized = false;
     for (int i=0; i<NUM_COLORS; i++) _t->_colors[i] = colors[i];
     if (segmentCopy) createOldSegment(0xFFFFU); // spatial transition, create copy of current segment (falls back to fade if this fails)
     if (_t->_oldSegment) {
@@ -513,14 +520,15 @@ void Segment::beginDraw(uint16_t prog) {
   if (isInTransition() && prog < 0xFFFFU && fadeTransitionActive()) {
     // blend colors
     for (unsigned i = 0; i < NUM_COLORS; i++) _currentColors[i] = color_blend16(_t->_colors[i], colors[i], prog);
-    // blend palettes
-    // there are about 255 blend passes of 48 "blends" to completely blend two palettes (in _dur time)
-    // minimum blend time is 100ms maximum is 65535ms
-    unsigned noOfBlends = ((255U * prog) / 0xFFFFU) - _t->_prevPaletteBlends;
-    if (noOfBlends > 255) noOfBlends = 255; // safety check
-    for (unsigned i = 0; i < noOfBlends; i++, _t->_prevPaletteBlends++) nblendPaletteTowardPalette(_t->_palT, Segment::_currentPalette, 48);
-    Segment::_currentPalette = _t->_palT; // copy transitioning/temporary palette
+    // equalize stop counts once with the new target palette, then morph both position and color using 16-bit prog
+    if (!_t->_palEqualized) {
+      _t->_palTo = Segment::_currentPalette;
+      equalizePalettePoints(_t->_palFrom, _t->_palTo);
+      _t->_palEqualized = true;
+    }
+    morphPalette(Segment::_currentPalette, _t->_palFrom, _t->_palTo, prog);
   }
+  Segment::_currentPalette.buildTables();
 }
 
 // relies on WS2812FX::service() to call it for each frame
@@ -552,7 +560,7 @@ void Segment::handleRandomPalette() {
   // blend the palette: use 48 steps so all palette entries converge evenly
   for (unsigned i = 0; i < passes; i++) nblendPaletteTowardPalette(Segment::_randomPalette, Segment::_newRandomPalette, 48);
   // check if done, mark blending as finished by moving the blend clock "far" into the past
-  if (memcmp(&Segment::_randomPalette, &Segment::_newRandomPalette, sizeof(CRGBPalette16)) == 0)
+  if (Segment::_randomPalette == Segment::_newRandomPalette)
     Segment::_lastPaletteBlend = now_ms - PALETTE_BLEND_DONE_MS;
 }
 
