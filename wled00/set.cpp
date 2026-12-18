@@ -396,6 +396,11 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         buttons[i].pin  = hw_btn_pin;
         buttons[i].type = request->arg(be).toInt();
       }
+      #ifdef ESP8266
+      if (buttons[i].type == BTN_TYPE_ANALOG || buttons[i].type == BTN_TYPE_ANALOG_INVERTED) {
+        buttons[i].pin = -1; // ESP8266 has A0 as its only dedicated analog pin, handled without PinManager
+      } else
+      #endif
       if (buttons[i].pin >= 0 && PinManager::allocatePin(buttons[i].pin, false, PinOwner::Button)) {
         #ifdef ARDUINO_ARCH_ESP32
         // ESP32 only: check that button pin is a valid gpio
@@ -756,7 +761,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       aOtaEnabled = request->hasArg(F("AO"));
       #endif
       // enabling is always allowed, disabling only from the same network
-      if (request->hasArg(F("SU")) || inSameSubnet(request->client()->remoteIP())) otaSameSubnet = request->hasArg(F("SU"));
+      if (request->hasArg(F("SU")) || isLocalClient(request->client()->remoteIP(), request->client()->localIP())) otaSameSubnet = request->hasArg(F("SU"));
     }
   } break;
 

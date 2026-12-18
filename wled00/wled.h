@@ -458,7 +458,7 @@ WLED_GLOBAL bool arlsForceMaxBri _INIT(false);                    // enable to f
   #else
   WLED_GLOBAL int dmxInputPort _INIT(1);  // some MCUs only have two UART units
   #endif
-  WLED_GLOBAL DMXInput dmxInput;
+  WLED_GLOBAL DMXInput *dmxInput _INIT(nullptr);
 #endif
 
 WLED_GLOBAL uint16_t e131Universe _INIT(1);                       // settings for E1.31 (sACN) protocol (only DMX_MODE_MULTIPLE_* can span over consequtive universes)
@@ -730,7 +730,7 @@ WLED_GLOBAL byte interfaceUpdateCallMode _INIT(CALL_MODE_INIT);
 // alexa udp
 WLED_GLOBAL String escapedMac;
 #ifndef WLED_DISABLE_ALEXA
-  WLED_GLOBAL Espalexa espalexa;
+  WLED_GLOBAL Espalexa *espalexa _INIT(nullptr);
   WLED_GLOBAL EspalexaDevice* espalexaDevice;
 #endif
 
@@ -795,6 +795,7 @@ WLED_GLOBAL WiFiUDP ntpUdp;
 WLED_GLOBAL ESPAsyncE131 e131 _INIT_N(((handleE131Packet)));
 WLED_GLOBAL ESPAsyncE131 ddp  _INIT_N(((handleE131Packet)));
 WLED_GLOBAL bool e131NewData _INIT(false);
+WLED_GLOBAL bool e131NewDataPushed _INIT(false); // the pending realtime data is a DDP frame that ended with PUSH
 
 // led fx library object
 WLED_GLOBAL WS2812FX   strip         _INIT(WS2812FX());
