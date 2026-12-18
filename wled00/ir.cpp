@@ -582,8 +582,8 @@ static void decodeIRJson(uint32_t code)
     return;
   }
 
-  cmdStr = fdo[F("cmd")].as<String>();
-  jsonCmdObj = fdo[F("cmd")]; //object
+  cmdStr = fdo["cmd"].as<String>();
+  jsonCmdObj = fdo["cmd"]; //object
 
   if (jsonCmdObj.isNull())  // we could also use: fdo["cmd"].is<String>()
   {
@@ -596,15 +596,15 @@ static void decodeIRJson(uint32_t code)
         lastValidCode = code;
         decBrightness();
       } else if (cmdStr.startsWith(F("!presetF"))) { //!presetFallback
-        uint8_t p1 = fdo[F("PL")] | 1;
-        uint8_t p2 = fdo[F("FX")] | hw_random8(strip.getModeCount() -1);
-        uint8_t p3 = fdo[F("FP")] | 0;
+        uint8_t p1 = fdo["PL"] | 1;
+        uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
+        uint8_t p3 = fdo["FP"] | 0;
         presetFallback(p1, p2, p3);
       }
     } else {
       // HTTP API command
-      String apireq = F("win"); apireq += '&';
-      if (cmdStr.indexOf('~') > 0 || fdo[F("rpt")]) lastValidCode = code; // repeatable action
+      String apireq = "win"; apireq += '&';                        // reduce flash string usage
+      if (cmdStr.indexOf('~') > 0 || fdo["rpt"]) lastValidCode = code; // repeatable action
       if (!cmdStr.startsWith(apireq)) cmdStr = apireq + cmdStr;    // if no "win&" prefix
       if (!irApplyToAllSelected && cmdStr.indexOf(F("SS="))<0) {
         char tmp[10];
@@ -617,10 +617,10 @@ static void decodeIRJson(uint32_t code)
   } else {
     // command is JSON object
     if (jsonCmdObj[F("psave")].isNull()) {
-      if (irApplyToAllSelected && jsonCmdObj[F("seg")].is<JsonArray>()) {
-        JsonObject seg = jsonCmdObj[F("seg")][0];                    // take 1st segment from array and use it to apply to all selected segments
-        seg.remove(F("id"));                                         // remove segment ID if it exists
-        jsonCmdObj[F("seg")] = seg;                                  // replace array with object
+      if (irApplyToAllSelected && jsonCmdObj["seg"].is<JsonArray>()) {
+        JsonObject seg = jsonCmdObj["seg"][0];                    // take 1st segment from array and use it to apply to all selected segments
+        seg.remove("id");                                         // remove segment ID if it exists
+        jsonCmdObj["seg"] = seg;                                  // replace array with object
       }
       deserializeState(jsonCmdObj, CALL_MODE_BUTTON_PRESET);      // **will call stateUpdated() with correct CALL_MODE**
     } else {

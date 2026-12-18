@@ -56,11 +56,11 @@ void wsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventTyp
           releaseJSONBufferLock();
           return;
         }
-        if (root[F("v")] && root.size() == 1) {
+        if (root["v"] && root.size() == 1) {
           //if the received value is just "{"v":true}", send only to this client
           verboseResponse = true;
-        } else if (root.containsKey(F("lv"))) {
-          wsLiveClientId = root[F("lv")] ? client->id() : 0;
+        } else if (root.containsKey("lv")) {
+          wsLiveClientId = root["lv"] ? client->id() : 0;
         } else {
           verboseResponse = deserializeState(root);
         }
@@ -144,9 +144,9 @@ void sendDataWs(AsyncWebSocketClient * client)
     return;
   }
 
-  JsonObject state = pDoc->createNestedObject(F("state"));
+  JsonObject state = pDoc->createNestedObject("state");
   serializeState(state);
-  JsonObject info  = pDoc->createNestedObject(F("info"));
+  JsonObject info  = pDoc->createNestedObject("info");
   serializeInfo(info);
 
   size_t len = measureJson(*pDoc);

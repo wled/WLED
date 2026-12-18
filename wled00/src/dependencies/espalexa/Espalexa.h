@@ -483,7 +483,7 @@ public:
     EA_DEBUG("URL: ");
     EA_DEBUGLN(req);
     EA_DEBUGLN("AlexaApiCall");
-    if (req.indexOf(F("api")) <0) return false; //return if not an API call
+    if (req.indexOf("api") <0) return false; //return if not an API call
     EA_DEBUGLN("ok");
 
     if (body.indexOf(F("devicetype")) > 0) //client wants a hue api username, we don't care and give static
@@ -494,7 +494,7 @@ public:
       return true;
     }
 
-    if ((req.indexOf(F("state")) > 0) && (body.length() > 0)) //client wants to control light
+    if ((req.indexOf("state") > 0) && (body.length() > 0)) //client wants to control light
     {
       uint32_t devId = req.substring(req.indexOf(F("lights"))+7).toInt();
       EA_DEBUG("ls"); EA_DEBUGLN(devId);
@@ -508,7 +508,7 @@ public:
       
       dev->setPropertyChanged(EspalexaDeviceProperty::none);
       
-      if (body.indexOf(F("false"))>0) //OFF command
+      if (body.indexOf("false")>0) //OFF command
       {
         dev->setValue(0);
         dev->setPropertyChanged(EspalexaDeviceProperty::off);
@@ -516,15 +516,15 @@ public:
         return true;
       }
       
-      if (body.indexOf(F("true")) >0) //ON command
+      if (body.indexOf("true") >0) //ON command
       {
         dev->setValue(dev->getLastValue());
         dev->setPropertyChanged(EspalexaDeviceProperty::on);
       }
       
-      if (body.indexOf(F("bri"))  >0) //BRIGHTNESS command
+      if (body.indexOf("bri")  >0) //BRIGHTNESS command
       {
-        uint8_t briL = body.substring(body.indexOf(F("bri")) +5).toInt();
+        uint8_t briL = body.substring(body.indexOf("bri") +5).toInt();
         if (briL == 255)
         {
          dev->setValue(255);
@@ -534,21 +534,21 @@ public:
         dev->setPropertyChanged(EspalexaDeviceProperty::bri);
       }
       
-      if (body.indexOf(F("xy"))   >0) //COLOR command (XY mode)
+      if (body.indexOf("xy")   >0) //COLOR command (XY mode)
       {
-        dev->setColorXY(body.substring(body.indexOf('[') +1).toFloat(), body.substring(body.indexOf(F(",0")) +1).toFloat());
+        dev->setColorXY(body.substring(body.indexOf('[') +1).toFloat(), body.substring(body.indexOf(",0") +1).toFloat());
         dev->setPropertyChanged(EspalexaDeviceProperty::xy);
       }
       
-      if (body.indexOf(F("hue"))  >0) //COLOR command (HS mode)
+      if (body.indexOf("hue")  >0) //COLOR command (HS mode)
       {
-        dev->setColor(body.substring(body.indexOf(F("hue")) +5).toInt(), body.substring(body.indexOf(F("sat")) +5).toInt());
+        dev->setColor(body.substring(body.indexOf("hue") +5).toInt(), body.substring(body.indexOf("sat") +5).toInt());
         dev->setPropertyChanged(EspalexaDeviceProperty::hs);
       }
       
-      if (body.indexOf(F("ct"))   >0) //COLOR TEMP command (white spectrum)
+      if (body.indexOf("ct")   >0) //COLOR TEMP command (white spectrum)
       {
-        dev->setColor(body.substring(body.indexOf(F("ct")) +4).toInt());
+        dev->setColor(body.substring(body.indexOf("ct") +4).toInt());
         dev->setPropertyChanged(EspalexaDeviceProperty::ct);
       }
       
@@ -592,7 +592,7 @@ public:
 
         if (idx >= currentDeviceCount) idx = 0; //send first device if invalid
         if (currentDeviceCount == 0) {
-          server->send(200, F("application/json"), F("{}"));
+          server->send(200, F("application/json"), "{}");
           return true;
         }
         char buf[512];
@@ -604,7 +604,7 @@ public:
     }
 
     //we don't care about other api commands at this time and send empty JSON
-    server->send(200, F("application/json"), F("{}"));
+    server->send(200, F("application/json"), "{}");
     return true;
   }
   

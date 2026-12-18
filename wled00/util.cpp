@@ -208,7 +208,7 @@ static void sanitizeHostname(char* hostname, size_t maxLen) {
  *   preferMDNSname -> use mDNS name if set, otherwise fall back to WLED "server description" name (legacy behaviour)
  */
 void getWLEDhostname(char* hostname, size_t maxLen, bool preferMDNS) {
-  if (maxLen <= 6) { if (maxLen) { strncpy_P(hostname, PSTR("wled"), maxLen - 1); hostname[maxLen - 1] = '\0'; } return; } // buffer too small (should not happen)
+  if (maxLen <= 6) { strlcpy(hostname, "wled", maxLen); return; } // buffer too small (should not happen)
   if (preferMDNS && (strlen(cmDNS) > 0) && (strcmp_P(cmDNS, PSTR(DEFAULT_MDNS_NAME)) != 0)) {     // avoid "x" = not set (use wled-MAC)
     strlcpy(hostname, cmDNS, maxLen);
     sanitizeHostname(hostname, maxLen);  // sanitize cmDNS name
@@ -229,7 +229,7 @@ void getWLEDhostname(char* hostname, size_t maxLen, bool preferMDNS) {
  */
 void prepareHostname(char* hostname, size_t maxLen)
 {
-  if (maxLen <= 6) { if (maxLen) { strncpy_P(hostname, PSTR("wled"), maxLen - 1); hostname[maxLen - 1] = '\0'; } return; } // buffer too small (should not happen)
+  if (maxLen <= 6) { strlcpy(hostname, "wled", maxLen); return; } // buffer too small (should not happen)
   if (strncasecmp_P(serverDescription, PSTR("wled"), 4) == 0)     // avoid wled-WLED-... as a hostname
     strlcpy(hostname, serverDescription, maxLen);
   else
@@ -485,7 +485,7 @@ uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxL
           } // next slider
         } else if (slider == 255) {
           // palette
-          if (maxLen) { strncpy_P(dest, PSTR("pal"), maxLen - 1); dest[maxLen - 1] = '\0'; }
+          strlcpy(dest, "pal", maxLen);
           names = lineBuffer.substring(stop+1); // stop has index of color slot names
           nameBegin = names.indexOf(';'); // look for palette
           if (nameBegin >= 0) {
@@ -526,10 +526,10 @@ int16_t extractModeDefaults(uint8_t mode, const char *segVar)
       char* startPtr = strrchr(lineBuffer, ';'); // last ";" in FX data
       if (!startPtr) return -1;
 
-      char* stopPtr = strstr_P(startPtr, segVar);
+      char* stopPtr = strstr(startPtr, segVar);
       if (!stopPtr) return -1;
 
-      stopPtr += strlen_P(segVar) +1; // skip "="
+      stopPtr += strlen(segVar) +1; // skip "="
       return atoi(stopPtr);
     }
   }
@@ -733,7 +733,7 @@ static const char s_ledmap_tmpl[] PROGMEM = "ledmap%d.json";
 // enumerate all ledmapX.json files on FS and extract ledmap names if existing
 void enumerateLedmaps() {
   StaticJsonDocument<64> filter;
-  filter[F("n")] = true;
+  filter["n"] = true;
   ledMaps = 1;
   for (size_t i=1; i<WLED_MAX_LEDMAPS; i++) {
     char fileName[33] = "/";
@@ -755,9 +755,9 @@ void enumerateLedmaps() {
         if (readObjectFromFile(fileName, nullptr, pDoc, &filter)) {
           size_t len = 0;
           JsonObject root = pDoc->as<JsonObject>();
-          if (!root[F("n")].isNull()) {
+          if (!root["n"].isNull()) {
             // name field exists
-            const char *name = root[F("n")].as<const char*>();
+            const char *name = root["n"].as<const char*>();
             if (name != nullptr) len = strlen(name);
             if (len > 0 && len < 33) {
               ledmapNames[i-1] = static_cast<char*>(malloc(len+1));

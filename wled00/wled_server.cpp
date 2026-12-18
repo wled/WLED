@@ -550,7 +550,7 @@ void initServer()
       serveJsonError(request, 400, ERR_JSON);
       return;
     }
-    if (root.containsKey(F("pin")) && isTrustedSource(request)) checkSettingsPIN(root[F("pin")].as<const char*>());
+    if (root.containsKey("pin") && isTrustedSource(request)) checkSettingsPIN(root["pin"].as<const char*>());
 
     const String& url = request->url();
     isConfig = url.indexOf(F("cfg")) > -1;
@@ -889,15 +889,15 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
     else if (url.indexOf(F("wifi")) > 0) subPage = SUBPAGE_WIFI;
     else if (url.indexOf(F("leds")) > 0) subPage = SUBPAGE_LEDS;
     else if (url.indexOf(F("ui"))   > 0) subPage = SUBPAGE_UI;
-    else if (url.indexOf(F("sync")) > 0) subPage = SUBPAGE_SYNC;
-    else if (url.indexOf(F("time")) > 0) subPage = SUBPAGE_TIME;
+    else if (url.indexOf(  "sync")  > 0) subPage = SUBPAGE_SYNC;
+    else if (url.indexOf(  "time")  > 0) subPage = SUBPAGE_TIME;
     else if (url.indexOf(F("sec"))  > 0) subPage = SUBPAGE_SEC;
 #ifdef WLED_ENABLE_DMX
-    else if (url.indexOf(F("dmx"))  > 0) subPage = SUBPAGE_DMX;
+    else if (url.indexOf(  "dmx")   > 0) subPage = SUBPAGE_DMX;
 #endif
-    else if (url.indexOf(F("um"))   > 0) subPage = SUBPAGE_UM;
+    else if (url.indexOf(  "um")    > 0) subPage = SUBPAGE_UM;
 #ifndef WLED_DISABLE_2D
-    else if (url.indexOf(F("2D"))   > 0) subPage = SUBPAGE_2D;
+    else if (url.indexOf(  "2D")    > 0) subPage = SUBPAGE_2D;
 #endif
     else if (url.indexOf(F("pins")) > 0) subPage = SUBPAGE_PINS;
     else if (url.indexOf(F("lock")) > 0) subPage = SUBPAGE_LOCK;

@@ -912,7 +912,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
             value.replace(",",".");      // just in case conversion
             if (value.indexOf(".") >= 0) subObj[name] = value.toFloat();  // we do have a float
             else                         subObj[name] = value.toInt();    // we may have an int
-          } else if (type == F("int"))     subObj[name] = value.toInt();
+          } else if (type == "int")      subObj[name] = value.toInt();
           else                           subObj[name] = value;  // text fields
         }
         DEBUG_PRINTF_P(PSTR(" = %s\n"), value.c_str());

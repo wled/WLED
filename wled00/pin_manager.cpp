@@ -359,33 +359,33 @@ void PinManager::deallocateLedc(byte pos, byte channels)
 }
 #endif
 
-// Convert PinOwner enum to PROGMEM string for allocated pins
+// Convert PinOwner enum to string for allocated pins
 const char* PinManager::getPinOwnerName(uint8_t gpio) {
   PinOwner owner = PinManager::getPinOwner(gpio); // returns "none" if allocated by system, unallocated or unavailable
   switch (owner) {
-    case PinOwner::None:          return PinManager::isPinAllocated(gpio) ? PSTR("System") : PSTR("Unknown");
-    case PinOwner::Ethernet:      return PSTR("Ethernet");
-    case PinOwner::BusDigital:    return PSTR("LED Digital");
-    case PinOwner::BusOnOff:      return PSTR("LED On/Off");
-    case PinOwner::BusPwm:        return PSTR("LED PWM");
-    case PinOwner::Button:        return PSTR("Button");
-    case PinOwner::IR:            return PSTR("IR Receiver");
-    case PinOwner::Relay:         return PSTR("Relay");
-    case PinOwner::SPI_RAM:       return PSTR("SPI RAM");
-    case PinOwner::DebugOut:      return PSTR("Debug");
-    case PinOwner::DMX:           return PSTR("DMX Output");
-    case PinOwner::HW_I2C:        return PSTR("I2C");
-    case PinOwner::HW_SPI:        return PSTR("SPI");
-    case PinOwner::DMX_INPUT:     return PSTR("DMX Input");
-    case PinOwner::HUB75:         return PSTR("HUB75");
+    case PinOwner::None:          return PinManager::isPinAllocated(gpio) ? "System" : "Unknown";
+    case PinOwner::Ethernet:      return "Ethernet";
+    case PinOwner::BusDigital:    return "LED Digital";
+    case PinOwner::BusOnOff:      return "LED On/Off";
+    case PinOwner::BusPwm:        return "LED PWM";
+    case PinOwner::Button:        return "Button";
+    case PinOwner::IR:            return "IR Receiver";
+    case PinOwner::Relay:         return "Relay";
+    case PinOwner::SPI_RAM:       return "SPI RAM";
+    case PinOwner::DebugOut:      return "Debug";
+    case PinOwner::DMX:           return "DMX Output";
+    case PinOwner::HW_I2C:        return "I2C";
+    case PinOwner::HW_SPI:        return "SPI";
+    case PinOwner::DMX_INPUT:     return "DMX Input";
+    case PinOwner::HUB75:         return "HUB75";
     // Usermods - return generic name for now
     // TODO: Get actual usermod name from UsermodManager
     default:
       // Check if it's a usermod (high bit not set)
       if (static_cast<uint8_t>(owner) > 0 && !(static_cast<uint8_t>(owner) & 0x80)) {
-        return PSTR("Usermod");
+        return "Usermod";
       }
-      return PSTR("Unknown");
+      return "Unknown";
   }
 }
 
