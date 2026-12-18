@@ -218,7 +218,7 @@ private:
     EA_DEBUGLN("# Responding to description.xml ... #\n");
     IPAddress localIP = Network.localIP();
     char s[16];
-    snprintf_P(s, sizeof(s), PSTR("%d.%d.%d.%d"), localIP[0], localIP[1], localIP[2], localIP[3]);
+    snprintf(s, sizeof(s), "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
     char buf[1024];
     
     snprintf_P(buf, sizeof(buf), PSTR("<?xml version=\"1.0\" ?>"
@@ -240,7 +240,7 @@ private:
         "</device>"
         "</root>"),s,s,escapedMac.c_str(),escapedMac.c_str());
           
-    server->send(200, F("text/xml"), buf);
+    server->send(200, "text/xml", buf);
     
     EA_DEBUGLN("Send setup.xml");
     EA_DEBUGLN(buf);
@@ -292,7 +292,7 @@ private:
   {
     IPAddress localIP = Network.localIP();
     char s[16];
-    snprintf_P(s, sizeof(s), PSTR("%d.%d.%d.%d"), localIP[0], localIP[1], localIP[2], localIP[3]);
+    snprintf(s, sizeof(s), "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
 
     char buf[1024];
 

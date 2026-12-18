@@ -324,7 +324,7 @@ static void handleUpload(AsyncWebServerRequest *request, const String& filename,
       doReboot = true;
       request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("Config restore ok.\nRebooting..."));
     } else {
-      if (filename.indexOf(F("palette")) >= 0 && filename.indexOf(F(".json")) >= 0) loadCustomPalettes();
+      if (filename.indexOf(F("palette")) >= 0 && filename.indexOf(".json") >= 0) loadCustomPalettes();
       request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("File Uploaded!"));
     }
     cacheInvalidate++;
@@ -359,7 +359,7 @@ static void createEditHandler() {
       bool first = true;
       AsyncResponseStream* response = request->beginResponseStream(FPSTR(CONTENT_TYPE_JSON));
       response->addHeader(FPSTR(s_cache_control), FPSTR(s_no_store));
-      response->addHeader(FPSTR(s_expires), F("0"));
+      response->addHeader(FPSTR(s_expires), "0");
       response->write('[');
 
       File rootdir = WLED_FS.open("/", "r");
@@ -551,7 +551,7 @@ void initServer()
       #endif
       */
       #ifdef WLED_ENABLE_PRESET_CSRF_BLOCK
-      const char *win = root[F("win")] | "";
+      const char *win = root["win"] | "";
       if ((!root[F("psave")].isNull() || !root[F("pdel")].isNull() || strstr_P(win, PSTR("PS="))) && !isTrustedSource(request)) {
         releaseJSONBufferLock();
         serveJsonError(request, 403, ERR_DENIED); // cross-site preset save/delete blocked
@@ -830,7 +830,7 @@ void serveMessage(AsyncWebServerRequest* request, uint16_t code, const String& h
 void serveJsonError(AsyncWebServerRequest* request, uint16_t code, uint16_t error)
 {
     AsyncJsonResponse *response = new AsyncJsonResponse(64);
-    if (error < ERR_NOT_IMPL) response->addHeader(F("Retry-After"), F("1"));
+    if (error < ERR_NOT_IMPL) response->addHeader(F("Retry-After"), "1");
     response->setContentType(CONTENT_TYPE_JSON);
     response->setCode(code);
     JsonObject obj = response->getRoot();
@@ -846,7 +846,7 @@ void serveSettingsJS(AsyncWebServerRequest* request)
     handleStaticContent(request, FPSTR(_common_js), 200, FPSTR(CONTENT_TYPE_JAVASCRIPT), JS_common, JS_common_length);
     return;
   }
-  byte subPage = request->arg(F("p")).toInt();
+  byte subPage = request->arg("p").toInt();
   if (subPage > SUBPAGE_LAST) {
     request->send_P(501, FPSTR(CONTENT_TYPE_JAVASCRIPT), PSTR("alert('Settings for this request are not implemented.');"));
     return;
@@ -858,11 +858,11 @@ void serveSettingsJS(AsyncWebServerRequest* request)
   
   AsyncResponseStream *response = request->beginResponseStream(FPSTR(CONTENT_TYPE_JAVASCRIPT));
   response->addHeader(FPSTR(s_cache_control), FPSTR(s_no_store));
-  response->addHeader(FPSTR(s_expires), F("0"));
+  response->addHeader(FPSTR(s_expires), "0");
 
   response->print(F("function GetV(){var d=document;"));
   getSettingsJS(subPage, *response);
-  response->print(F("}"));
+  response->print("}");
   request->send(response);
 }
 
@@ -932,7 +932,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #endif
       case SUBPAGE_UM     : strcpy_P(s, PSTR("Usermods")); break;
 #ifndef WLED_DISABLE_2D
-      case SUBPAGE_2D     : strcpy_P(s, PSTR("2D")); break;
+      case SUBPAGE_2D     : strcpy(s, "2D"); break;
 #endif
       case SUBPAGE_PINREQ : strcpy_P(s, correctPIN ? PSTR("PIN accepted") : PSTR("PIN rejected")); break;
     }

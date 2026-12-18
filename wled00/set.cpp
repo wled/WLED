@@ -655,7 +655,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     }
 
     // Check if any OTA-related settings are being changed
-    bool otaSettingsChanged = (request->hasArg(F("NO")) != otaLock) ||
+    bool otaSettingsChanged = (request->hasArg("NO") != otaLock) ||
                                (request->hasArg(F("OW")) != wifiLock) ||
                                #ifndef WLED_DISABLE_OTA
                                (request->hasArg(F("AO")) != aOtaEnabled) ||
@@ -685,7 +685,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     if (pwdCorrect) //allow changes if correct pwd or no ota active
     {
-      otaLock = request->hasArg(F("NO"));
+      otaLock = request->hasArg("NO");
       wifiLock = request->hasArg(F("OW"));
       #ifndef WLED_DISABLE_OTA
       aOtaEnabled = request->hasArg(F("AO"));
@@ -713,7 +713,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     if (t>0 && t<513) {
       DMXGap = t;
     }
-    t = request->arg(F("SL")).toInt();
+    t = request->arg("SL").toInt();
     if (t>=0 && t < MAX_LEDS) {
       DMXStartLED = t;
     }

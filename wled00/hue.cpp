@@ -162,7 +162,7 @@ void onHueData(void* arg, AsyncClient* client, void *data, size_t len)
         } else //hs mode
         {
           hueHue = root["hue"];
-          hueSat = root[F("sat")];
+          hueSat = root["sat"];
           hueColormode = 2;
         }
       }
