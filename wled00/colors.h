@@ -44,6 +44,8 @@ class WLEDGamma {
   public:
     [[gnu::hot]] static uint32_t inverseGamma32(uint32_t color);    // apply inverse Gamma to RGBW32 color
     static void calcGammaTable(float gamma);                        // re-calculates & fills gamma tables
+    static inline const uint8_t* gammaTable() { return gammaT; }
+    static inline uint8_t gammaGeneration() { return gammaGen; }
     static inline uint8_t rawGamma8(uint8_t val) { return gammaT[val]; }            // get value from Gamma table
     static inline uint8_t rawInverseGamma8(uint8_t val) { return gammaT_inv[val]; } // get value from inverse Gamma table
     static inline uint32_t Correct32(uint32_t color) {                              // apply Gamma to RGBW32 color
@@ -52,6 +54,7 @@ class WLEDGamma {
   private:
     static uint8_t gammaT[];
     static uint8_t gammaT_inv[];
+    static uint8_t gammaGen;
 };
 #define gamma32(c) WLEDGamma::Correct32(c)
 #define gamma8(c)  WLEDGamma::rawGamma8(c)
@@ -61,6 +64,24 @@ class WLEDGamma {
 inline uint32_t color_blend16(uint32_t c1, uint32_t c2, uint16_t b) { return color_blend(c1, c2, b >> 8); };
 [[gnu::hot, gnu::pure]] uint32_t color_add(uint32_t, uint32_t, bool preserveCR = false);
 [[gnu::hot, gnu::pure]] uint32_t color_fade(uint32_t c1, uint8_t amount, bool video = false);
+
+// --- segment blending modes (see "bm" in index.js) ---
+// Fast modes (0=top, 1=bottom, 2=add, 16=stencil) stay inline; remaining modes live out-of-line
+// in colors.cpp so the function-pointer table and channel helpers are not duplicated per TU.
+#define BLENDMODES  17 // number of blend modes must match "bm" in index.js, all cases must be handled in segblend()
+
+uint32_t segblend_slow(uint8_t blendMode, uint32_t t, uint32_t b);
+
+// blend top layer "t" over bottom layer "b" using the given blend mode
+static inline uint32_t segblend(uint8_t blendMode, uint32_t t, uint32_t b) {
+  switch (blendMode) {
+    case 0 : return t;                   // top
+    case 1 : return b;                   // bottom
+    case 2 : return color_add(t,b,true); // add with preserve color ratio
+    case 16: return t ? t : b;           // stencil
+    default: return segblend_slow(blendMode, t, b);
+  }
+}
 void adjust_color(CRGBW& rgb, int32_t hueShift, int32_t satChange,int32_t valueChange);
 
 [[gnu::hot, gnu::pure]] uint32_t ColorFromPalette(const CRGBPalette16 &pal, unsigned index, uint8_t brightness = (uint8_t)255U, TBlendType blendType = LINEARBLEND);

@@ -46,87 +46,97 @@ void WS2812FX::setUpMatrix() {
       return;
     }
 
-    customMappingSize = 0; // prevent use of mapping if anything goes wrong
+    _logicalLength = Segment::maxWidth * Segment::maxHeight;
+    if (_length > _logicalLength) _logicalLength = _length;
+    _hasPanelGaps = false;
+    _hasCustomFileMap = false;
 
     d_free(customMappingTable);
-    // Segment::maxWidth and Segment::maxHeight are set according to panel layout
-    // and the product will include at least all leds in matrix
-    // if actual LEDs are more, getLengthTotal() will return correct number of LEDs
-    customMappingTable = static_cast<uint16_t*>(d_malloc(sizeof(uint16_t)*getLengthTotal())); // prefer to not use SPI RAM
+    customMappingTable = nullptr;
+    customMappingSize = 0;
+#ifdef WLED_DISABLE_PHYSMAP
+    d_free(_invMappingTable);
+    _invMappingTable = nullptr;
+    _invMappingSize = 0;
+    _invMapPackedXY = false;
+#endif
 
+    const unsigned matrixSize = Segment::maxWidth * Segment::maxHeight;
+    const bool hasGapsFile = WLED_FS.exists(F("/2d-gaps.json"));
+
+    // Pure panel[] setups on _physMap builds compute phys<->log directly from panel[] with 0 mapping RAM.
+    // Only allocate customMappingTable when /2d-gaps.json is present (or _invMappingTable on WLED_DISABLE_PHYSMAP).
+#ifndef WLED_DISABLE_PHYSMAP
+    if (!hasGapsFile) {
+      _physMapHash = 0;
+      return;
+    }
+    const unsigned mapSize = getLengthTotal();
+    customMappingTable = static_cast<uint16_t*>(allocate_buffer(sizeof(uint16_t) * mapSize, BFRALLOC_PREFER_DRAM));
     if (customMappingTable) {
-      customMappingSize = getLengthTotal();
-
-      // fill with empty in case we don't fill the entire matrix
-      unsigned matrixSize = Segment::maxWidth * Segment::maxHeight;
-      for (unsigned i = 0; i<matrixSize; i++) customMappingTable[i] = 0xFFFFU;
-      for (unsigned i = matrixSize; i<getLengthTotal(); i++) customMappingTable[i] = i; // trailing LEDs for ledmap (after matrix) if it exist
-
-      // we will try to load a "gap" array (a JSON file)
-      // the array has to have the same amount of values as mapping array (or larger)
-      // "gap" array is used while building ledmap (mapping array)
-      // and discarded afterwards as it has no meaning after the process
-      // content of the file is just raw JSON array in the form of [val1,val2,val3,...]
-      // there are no other "key":"value" pairs in it
-      // allowed values are: -1 (missing pixel/no LED attached), 0 (inactive/unused pixel), 1 (active/used pixel)
-      char    fileName[32]; strcpy_P(fileName, PSTR("/2d-gaps.json"));
-      bool    isFile = WLED_FS.exists(fileName);
-      int8_t *gapTable = nullptr;
-
-      if (isFile) {
-        DEBUG_PRINT(F("Reading LED gap from "));
-        DEBUG_PRINTLN(fileName);
-        // read the gap array directly from the file, a file with fewer entries than matrix positions is ignored
-        // the array is similar to ledmap, except it has only 3 values:
-        // -1 ... missing pixel (do not increase pixel count)
-        //  0 ... inactive pixel (it does count, but should be mapped out (-1))
-        //  1 ... active pixel (it will count and will be mapped)
-        File f = WLED_FS.open(fileName, "r");
-        if (f) {
-          gapTable = static_cast<int8_t*>(p_malloc(matrixSize));
-          if (gapTable) {
-            int value;
-            unsigned count = 0;
-            while (count < matrixSize && readNextIntFromFile(f, value)) {
-              gapTable[count++] = (int8_t)constrain(value, -1, 1);
-            }
-            if (count < matrixSize) { // incomplete gap file, ignore it so below loop does not read OOB
-              p_free(gapTable);
-              gapTable = nullptr;
-            }
-          }
-          f.close();
-        }
-        DEBUG_PRINTLN(F("Gaps loaded."));
+      customMappingSize = mapSize;
+      for (unsigned i = 0; i < matrixSize; i++) customMappingTable[i] = 0xFFFFU;
+      for (unsigned i = matrixSize; i < mapSize; i++) customMappingTable[i] = (uint16_t)i;
+      buildPanelGapMap(customMappingTable, customMappingSize, true, &_hasPanelGaps, false, true);
+      if (!_hasPanelGaps) {
+        // Incomplete or unreadable /2d-gaps.json: drop table and use 0-RAM panel[] math
+        d_free(customMappingTable);
+        customMappingTable = nullptr;
+        customMappingSize = 0;
       }
-
-      unsigned x, y, pix=0; //pixel
-      for (const Panel &p : panel) {
-        unsigned h = p.vertical ? p.height : p.width;
-        unsigned v = p.vertical ? p.width  : p.height;
-        for (size_t j = 0; j < v; j++){
-          for(size_t i = 0; i < h; i++) {
-            y = (p.vertical?p.rightStart:p.bottomStart) ? v-j-1 : j;
-            x = (p.vertical?p.bottomStart:p.rightStart) ? h-i-1 : i;
-            x = p.serpentine && j%2 ? h-x-1 : x;
-            size_t index = (p.yOffset + (p.vertical?x:y)) * Segment::maxWidth + p.xOffset + (p.vertical?y:x);
-            if (!gapTable || (gapTable && gapTable[index] >  0)) customMappingTable[index] = pix; // a useful pixel (otherwise -1 is retained)
-            if (!gapTable || (gapTable && gapTable[index] >= 0)) pix++; // not a missing pixel
-          }
-        }
-      }
-
-      // delete gap array as we no longer need it
-      p_free(gapTable);
-
       #ifdef WLED_DEBUG
-      DEBUG_PRINT(F("Matrix ledmap:"));
-      for (unsigned i=0; i<customMappingSize; i++) {
-        if (!(i%Segment::maxWidth)) DEBUG_PRINTLN();
-        DEBUG_PRINTF_P(PSTR("%4d,"), customMappingTable[i]);
-        #if defined(CONFIG_IDF_TARGET_ESP32S2)
-        delay(1); // on S2 the CDC output can crash without a delay
-        #endif
+      if (customMappingSize) {
+        DEBUG_PRINT(F("Matrix ledmap:"));
+        for (unsigned i = 0; i < customMappingSize; i++) {
+          if (!(i % Segment::maxWidth)) DEBUG_PRINTLN();
+          DEBUG_PRINTF_P(PSTR("%4d,"), customMappingTable[i] < 0xFFFFU ? customMappingTable[i] : -1);
+          #if defined(CONFIG_IDF_TARGET_ESP32S2)
+          delay(1); // on S2 the CDC output can crash without a delay
+          #endif
+        }
+        DEBUG_PRINTLN();
+      }
+      #endif
+    } else { // memory allocation error
+      DEBUG_PRINTLN(F("ERROR 2D LED map allocation error."));
+      isMatrix = false;
+      panel.clear();
+      Segment::maxWidth = _length;
+      Segment::maxHeight = 1;
+      resetSegments();
+    }
+#else
+    _invMappingTable = static_cast<uint16_t*>(allocate_buffer(sizeof(uint16_t) * _length, BFRALLOC_PREFER_DRAM));
+    if (_invMappingTable) {
+      _invMappingSize = _length;
+      const bool packXY = (_length <= matrixSize); // pure 2D matrix: pack x|(y<<8) to avoid per-pixel div/mod on ESP8266
+      _invMapPackedXY = packXY;
+      for (unsigned i = 0; i < _length; i++) {
+        _invMappingTable[i] = (!packXY && i >= matrixSize) ? (uint16_t)i : 0xFFFFU;
+      }
+      buildPanelGapMap(_invMappingTable, _invMappingSize, false, &_hasPanelGaps, packXY, hasGapsFile);
+      if (_hasPanelGaps) {
+        // Also keep forward customMappingTable in RAM for O(1) liveview/realtime/overlay lookups
+        const unsigned mapSize = getLengthTotal();
+        customMappingTable = static_cast<uint16_t*>(allocate_buffer(sizeof(uint16_t) * mapSize, BFRALLOC_PREFER_DRAM));
+        if (customMappingTable) {
+          customMappingSize = mapSize;
+          memset(customMappingTable, 0xFF, sizeof(uint16_t) * mapSize);
+          for (uint16_t phys = 0; phys < _invMappingSize; phys++) {
+            const uint16_t v = _invMappingTable[phys];
+            if (v == 0xFFFFU) continue;
+            const uint16_t logIdx = packXY ? (uint16_t)((v >> 8) * Segment::maxWidth + (v & 0xFFu)) : v;
+            if (logIdx < customMappingSize) customMappingTable[logIdx] = phys;
+          }
+        }
+      }
+      #ifdef WLED_DEBUG
+      DEBUG_PRINT(F("Matrix invMap:"));
+      for (unsigned i = 0; i < _invMappingSize; i++) {
+        if (!(i % Segment::maxWidth)) DEBUG_PRINTLN();
+        uint16_t v = _invMappingTable[i];
+        int logVal = (v < 0xFFFFU) ? (packXY ? (int)((v >> 8) * Segment::maxWidth + (v & 0xFFu)) : (int)v) : -1;
+        DEBUG_PRINTF_P(PSTR("%4d,"), logVal);
       }
       DEBUG_PRINTLN();
       #endif
@@ -138,58 +148,75 @@ void WS2812FX::setUpMatrix() {
       Segment::maxHeight = 1;
       resetSegments();
     }
+#endif
   }
+#ifndef WLED_DISABLE_PHYSMAP
+  _physMapHash = 0; // force rebuild of _physMap
+#endif
 #else
   isMatrix = false; // no matter what config says
 #endif
 }
 
 
+#ifndef WLED_DISABLE_2D
+void WS2812FX::buildPanelGapMap(uint16_t* table, size_t tableLen, bool forward, bool* outHasGaps, bool packXY, bool loadGapFile) const {
+  if (!table || !tableLen) return;
+  const unsigned matrixSize = (unsigned)Segment::maxWidth * Segment::maxHeight;
+  int8_t* gapTable = nullptr;
+  if (loadGapFile) {
+    char fileName[16];
+    strcpy_P(fileName, PSTR("/2d-gaps.json"));
+    DEBUG_PRINT(F("Reading LED gap from "));
+    DEBUG_PRINTLN(fileName);
+    File f = WLED_FS.open(fileName, "r");
+    if (f) {
+      gapTable = static_cast<int8_t*>(p_malloc(matrixSize));
+      if (gapTable) {
+        int value;
+        unsigned count = 0;
+        while (count < matrixSize && readNextIntFromFile(f, value)) {
+          gapTable[count++] = (int8_t)constrain(value, -1, 1);
+        }
+        if (count < matrixSize) {
+          p_free(gapTable);
+          gapTable = nullptr;
+        }
+      }
+      f.close();
+    }
+    DEBUG_PRINTLN(F("Gaps loaded."));
+  }
+  if (gapTable && outHasGaps) *outHasGaps = true;
+  unsigned pix = 0;
+  for (const Panel &p : panel) {
+    const unsigned h = p.vertical ? p.height : p.width;
+    const unsigned v = p.vertical ? p.width  : p.height;
+    for (size_t j = 0; j < v; j++) {
+      for (size_t i = 0; i < h; i++) {
+        const unsigned y = (p.vertical ? p.rightStart  : p.bottomStart) ? v - j - 1 : j;
+        unsigned x       = (p.vertical ? p.bottomStart : p.rightStart)  ? h - i - 1 : i;
+        if (p.serpentine && (j & 1)) x = h - x - 1;
+        const unsigned lx = p.xOffset + (p.vertical ? y : x);
+        const unsigned ly = p.yOffset + (p.vertical ? x : y);
+        const size_t index = ly * Segment::maxWidth + lx;
+        if (!gapTable || gapTable[index] > 0) {
+          if (forward) { if (index < tableLen) table[index] = (uint16_t)pix; }
+          else if (pix < tableLen) table[pix] = packXY ? (uint16_t)(lx | (ly << 8)) : (uint16_t)index;
+        }
+        if (!gapTable || gapTable[index] >= 0) pix++;
+      }
+    }
+  }
+  p_free(gapTable);
+}
+#endif
+
 ///////////////////////////////////////////////////////////
 // Segment:: routines
 ///////////////////////////////////////////////////////////
 
 #ifndef WLED_DISABLE_2D
-// pixel is clipped if it falls outside clipping range
-// if clipping start > stop the clipping range is inverted
-bool Segment::isPixelXYClipped(int x, int y, uint8_t style) const {
-  if (style != TRANSITION_FADE && isInTransition() && _clipStart != _clipStop) {
-    const bool invertX = _clipStart  > _clipStop;
-    const bool invertY = _clipStartY > _clipStopY;
-    const int  cStartX = invertX ? _clipStop   : _clipStart;
-    const int  cStopX  = invertX ? _clipStart  : _clipStop;
-    const int  cStartY = invertY ? _clipStopY  : _clipStartY;
-    const int  cStopY  = invertY ? _clipStartY : _clipStopY;
-    if (style == TRANSITION_FAIRY_DUST) {
-      const unsigned width = cStopX - cStartX;          // assumes full segment width (faster than virtualWidth())
-      const unsigned len = width * (cStopY - cStartY);  // assumes full segment height (faster than virtualHeight())
-      if (len < 2) return false;
-      const unsigned shuffled = hashInt(x + y * width) % len;
-      const unsigned pos = (shuffled * 0xFFFFU) / len;
-      return spatialProgress() <= pos;
-    }
-    if (style == TRANSITION_CIRCULAR_IN || style == TRANSITION_CIRCULAR_OUT) {
-      const int cx   = (cStopX-cStartX+1) / 2;
-      const int cy   = (cStopY-cStartY+1) / 2;
-      const bool out = (style == TRANSITION_CIRCULAR_OUT);
-      unsigned prog = out ? spatialProgress() : invertProgress(spatialProgress());
-      int radius2    = max(cx, cy) * prog / 0xFFFF;
-      radius2 = 2 * radius2 * radius2;
-      if (radius2 == 0) return out;
-      const int dx = x - cx;
-      const int dy = y - cy;
-      const bool outside = dx * dx + dy * dy > radius2;
-      const bool clip = out ? outside : !outside;
-      return clip;
-    }
-    bool xInside = (x >= cStartX && x < cStopX); if (invertX) xInside = !xInside;
-    bool yInside = (y >= cStartY && y < cStopY); if (invertY) yInside = !yInside;
-    const bool notclipped = style == TRANSITION_OUTSIDE_IN ? xInside || yInside : xInside && yInside;
-    return !notclipped;
-  }
-  return false;
-}
-
 void IRAM_ATTR_YN Segment::setPixelColorXY(int x, int y, uint32_t col) const
 {
   if (!isActive()) return; // not active

@@ -63,6 +63,9 @@ constexpr size_t  WLED_MAX_USERMOD_PALETTES     = WLED_USERMOD_PALETTE_ID_BASE -
 #endif
 
 #ifdef ESP8266
+  #ifndef WLED_DISABLE_PHYSMAP
+    #define WLED_DISABLE_PHYSMAP            // skip 3 B/px physical->segment lookup cache on ESP8266 to save DRAM
+  #endif
   #define WLED_MAX_DIGITAL_CHANNELS 8
   #define WLED_MAX_RMT_CHANNELS     0       // ESP8266 does not have RMT nor I2S
   #define WLED_MAX_PARHW_CHANNELS   0
