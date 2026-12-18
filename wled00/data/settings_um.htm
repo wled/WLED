@@ -319,10 +319,10 @@
 		if (!d.Sf.checkValidity()) return;
 		if (modFilter) {
 			// Per-mod page
-			fetch(getURL('/json/cfg'), {
+			fetch(getURL('/json/cfg/um'), {
 				method: 'post',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({"um":{[modFilter]: getModConfig(modFilter)}})
+				body: JSON.stringify({[modFilter]: getModConfig(modFilter)})
 			})
 			.then(res => {
 				if (res.ok) {

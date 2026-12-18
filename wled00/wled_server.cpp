@@ -622,7 +622,16 @@ void initServer()
         serveJsonError(request, 401, ERR_DENIED);
         return;
       }
-      verboseResponse = deserializeConfig(root); //use verboseResponse to determine whether cfg change should be saved immediately
+      if (url.endsWith(F("/cfg/um"))) {  // body is only the "um" block, merged over the current usermod settings
+        if (!deserializeUsermodConfig(root)) {
+          releaseJSONBufferLock();
+          serveJsonError(request, 500, ERR_JSON);
+          return;
+        }
+        verboseResponse = true; // save
+      } else {
+        verboseResponse = deserializeConfig(root); //use verboseResponse to determine whether cfg change should be saved immediately
+      }
     }
     releaseJSONBufferLock();
 
