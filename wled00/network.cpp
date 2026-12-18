@@ -4,6 +4,7 @@
 
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_USE_ETHERNET)
+#if CONFIG_IDF_TARGET_ESP32 // these options are only valid for classic esp32
 // The following six pins are neither configurable nor
 // can they be re-assigned through IOMUX / GPIO matrix.
 // See https://docs.espressif.com/projects/esp-idf/en/latest/esp32/hw-reference/esp32/get-started-ethernet-kit-v1.1.html#ip101gri-phy-interface
@@ -45,7 +46,7 @@ const ethernet_settings ethernetBoards[] = {
     ETH_CLOCK_GPIO17_OUT  // eth_clk_mode
   },
 
-   // WESP32
+   // WESP32 rev 6 and earlier
   {
     0,			              // eth_address,
     -1,			              // eth_power,
@@ -87,7 +88,7 @@ const ethernet_settings ethernetBoards[] = {
 
   // ESP32-ETHERNET-KIT-VE
   {
-    0,                    // eth_address,
+    1,                    // eth_address,
     5,                    // eth_power,
     23,                   // eth_mdc,
     18,                   // eth_mdio,
@@ -148,14 +149,69 @@ const ethernet_settings ethernetBoards[] = {
 
  // Gledopto Series With Ethernet
  {
-    1,                    // eth_address, 
-    5,                    // eth_power, 
-    23,                   // eth_mdc, 
-    33,                   // eth_mdio, 
+    1,                    // eth_address,
+    5,                    // eth_power,
+    23,                   // eth_mdc,
+    33,                   // eth_mdio,
     ETH_PHY_LAN8720,      // eth_type,
     ETH_CLOCK_GPIO0_IN	 // eth_clk_mode
   },
+ 
+ // WLED_ETH_QUINLED_V4 (14) - QuinLED Dig-Uno/Quad v4
+  {
+    0,                   // eth_address
+    -1,                  // eth_power
+    7,                   // eth_mdc
+    8,                   // eth_mdio
+    ETH_PHY_LAN8720,     // eth_type
+    ETH_CLOCK_GPIO0_IN   // eth_clk_mode
+  },
+ 
+ // WLED_ETH_QUINLED_OCTA_V4 (15) - QuinLED Dig-Octa 32-8L v4
+  {
+    0,                   // eth_address
+    -1,                  // eth_power
+    23,                  // eth_mdc
+    18,                  // eth_mdio
+    ETH_PHY_LAN8720,     // eth_type
+    ETH_CLOCK_GPIO0_IN   // eth_clk_mode
+  },
+
+ // WLED_ETH_DOMRAEM_ETHV1 (16) - Domraem ETHV1
+  {
+    0,                   // eth_address
+    5,                  // eth_power
+    23,                  // eth_mdc
+    33,                  // eth_mdio
+    ETH_PHY_LAN8720,     // eth_type
+    ETH_CLOCK_GPIO0_IN   // eth_clk_mode
+  },
+
+ // WLED_ETH_WESP32_RTL8201 (16) - WESP32 rev 7 and later
+  {
+    0,                   // eth_address
+    -1,                  // eth_power
+    16,                  // eth_mdc
+    17,                  // eth_mdio
+    ETH_PHY_RTL8201,     // eth_type
+    ETH_CLOCK_GPIO0_IN   // eth_clk_mode
+  },
 };
+
+// sanity checks for ethernet config table and WLED_ETH_DEFAULT
+static_assert((sizeof(ethernetBoards)/sizeof(ethernetBoards[0])) == WLED_NUM_ETH_TYPES, "WLED_NUM_ETH_TYPES does not match size of ethernetBoards[] table.");
+
+#elif CONFIG_IDF_TARGET_ESP32P4
+// ToDO: add P4 specific ethernet options
+#error "Ethernet is not yet supported on your ESP32-P4".
+
+#else
+#error "Ethernet is not yet supported on your MCU".
+#endif
+
+#ifdef WLED_ETH_DEFAULT
+  static_assert(((WLED_ETH_DEFAULT) >= WLED_ETH_NONE) && ((WLED_ETH_DEFAULT) < WLED_NUM_ETH_TYPES), "WLED_ETH_DEFAULT is out of range.");
+#endif
 
 bool initEthernet()
 {
@@ -213,30 +269,12 @@ bool initEthernet()
     return false;
   }
 
-  /*
-  For LAN8720 the most correct way is to perform clean reset each time before init
-  applying LOW to power or nRST pin for at least 100 us (please refer to datasheet, page 59)
-  ESP_IDF > V4 implements it (150 us, lan87xx_reset_hw(esp_eth_phy_t *phy) function in 
-  /components/esp_eth/src/esp_eth_phy_lan87xx.c, line 280)
-  but ESP_IDF < V4 does not. Lets do it:
-  [not always needed, might be relevant in some EMI situations at startup and for hot resets]
-  */
-  #if ESP_IDF_VERSION_MAJOR==3
-  if(es.eth_power>0 && es.eth_type==ETH_PHY_LAN8720) {
-    pinMode(es.eth_power, OUTPUT);
-    digitalWrite(es.eth_power, 0);
-    delayMicroseconds(150);
-    digitalWrite(es.eth_power, 1);
-    delayMicroseconds(10);
-  }
-  #endif
-
   if (!ETH.begin(
-                (uint8_t) es.eth_address,
-                (int)     es.eth_power,
+                (eth_phy_type_t)   es.eth_type,
+                (int32_t) es.eth_address,
                 (int)     es.eth_mdc,
                 (int)     es.eth_mdio,
-                (eth_phy_type_t)   es.eth_type,
+                (int)     es.eth_power,
                 (eth_clock_mode_t) es.eth_clk_mode
                 )) {
     DEBUG_PRINTLN(F("initE: ETH.begin() failed"));
@@ -248,7 +286,7 @@ bool initEthernet()
   }
 
   // https://github.com/wled/WLED/issues/5247
-  if (multiWiFi[0].staticIP != (uint32_t)0x00000000 && multiWiFi[0].staticGW != (uint32_t)0x00000000) {
+  if (multiWiFi.size() && multiWiFi[0].staticIP != IPAddress() && multiWiFi[0].staticGW != IPAddress()) {
     ETH.config(multiWiFi[0].staticIP, multiWiFi[0].staticGW, multiWiFi[0].staticSN, dnsAddress);
   } else {
     ETH.config(INADDR_NONE, INADDR_NONE, INADDR_NONE);
@@ -283,7 +321,7 @@ int getSignalQuality(int rssi)
 
 
 void fillMAC2Str(char *str, const uint8_t *mac) {
-  sprintf_P(str, PSTR("%02x%02x%02x%02x%02x%02x"), MAC2STR(mac));
+  formatHexBytes(mac, 6, str);
   byte nul = 0;
   for (int i = 0; i < 6; i++) nul |= *mac++;  // do we have 0
   if (!nul) str[0] = '\0';                    // empty string
@@ -313,7 +351,7 @@ int findWiFi(bool doScan) {
   } else if (status >= 0) {   // status contains number of found networks (including duplicate SSIDs with different BSSID)
     DEBUG_PRINTF_P(PSTR("WiFi: Found %d SSIDs. @ %lus\n"), status, millis()/1000);
     int rssi = -9999;
-    int selected = selectedWiFi;
+    size_t selected = (static_cast<size_t>(selectedWiFi) < multiWiFi.size()) ? static_cast<size_t>(selectedWiFi) : 0; // ensure valid starting index
     for (int o = 0; o < status; o++) {
       DEBUG_PRINTF_P(PSTR(" SSID: %s (BSSID: %s) RSSI: %ddB\n"), WiFi.SSID(o).c_str(), WiFi.BSSIDstr(o).c_str(), WiFi.RSSI(o));
       for (unsigned n = 0; n < multiWiFi.size(); n++)
@@ -345,20 +383,11 @@ bool isWiFiConfigured() {
   #define ARDUINO_EVENT_WIFI_STA_GOT_IP         WIFI_EVENT_STAMODE_GOT_IP
   #define ARDUINO_EVENT_WIFI_STA_CONNECTED      WIFI_EVENT_STAMODE_CONNECTED
   #define ARDUINO_EVENT_WIFI_STA_DISCONNECTED   WIFI_EVENT_STAMODE_DISCONNECTED
-#elif defined(ARDUINO_ARCH_ESP32) && !defined(ESP_ARDUINO_VERSION_MAJOR) //ESP_IDF_VERSION_MAJOR==3
-  // not strictly IDF v3 but Arduino core related
-  #define ARDUINO_EVENT_WIFI_AP_STADISCONNECTED SYSTEM_EVENT_AP_STADISCONNECTED
-  #define ARDUINO_EVENT_WIFI_AP_STACONNECTED    SYSTEM_EVENT_AP_STACONNECTED
-  #define ARDUINO_EVENT_WIFI_STA_GOT_IP         SYSTEM_EVENT_STA_GOT_IP
-  #define ARDUINO_EVENT_WIFI_STA_CONNECTED      SYSTEM_EVENT_STA_CONNECTED
-  #define ARDUINO_EVENT_WIFI_STA_DISCONNECTED   SYSTEM_EVENT_STA_DISCONNECTED
-  #define ARDUINO_EVENT_WIFI_AP_START           SYSTEM_EVENT_AP_START
-  #define ARDUINO_EVENT_WIFI_AP_STOP            SYSTEM_EVENT_AP_STOP
-  #define ARDUINO_EVENT_WIFI_SCAN_DONE          SYSTEM_EVENT_SCAN_DONE
-  #define ARDUINO_EVENT_ETH_START               SYSTEM_EVENT_ETH_START
-  #define ARDUINO_EVENT_ETH_CONNECTED           SYSTEM_EVENT_ETH_CONNECTED
-  #define ARDUINO_EVENT_ETH_DISCONNECTED        SYSTEM_EVENT_ETH_DISCONNECTED
 #endif
+
+// Runtime state private to this file - previously WLED_GLOBAL, a leftover from
+// when all state lived in one big extern block regardless of who used it.
+static byte apClients = 0;
 
 //handle Ethernet connection event
 void WiFiEvent(WiFiEvent_t event)
@@ -366,7 +395,8 @@ void WiFiEvent(WiFiEvent_t event)
   switch (event) {
     case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
       // AP client disconnected
-      if (--apClients == 0 && isWiFiConfigured()) forceReconnect = true; // no clients reconnect WiFi if awailable
+      if (apClients > 0) apClients--;
+      if (apClients == 0 && isWiFiConfigured()) forceReconnect = true; // no clients reconnect WiFi if available
       DEBUG_PRINTF_P(PSTR("WiFi-E: AP Client Disconnected (%d) @ %lus.\n"), (int)apClients, millis()/1000);
       break;
     case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
@@ -375,7 +405,7 @@ void WiFiEvent(WiFiEvent_t event)
       DEBUG_PRINTF_P(PSTR("WiFi-E: AP Client Connected (%d) @ %lus.\n"), (int)apClients, millis()/1000);
       break;
     case ARDUINO_EVENT_WIFI_STA_GOT_IP:
-      DEBUG_PRINT(F("WiFi-E: IP address: ")); DEBUG_PRINTLN(Network.localIP());
+      DEBUG_PRINT(F("WiFi-E: IP address: ")); DEBUG_PRINTLN(WLEDNetwork.localIP());
       break;
     case ARDUINO_EVENT_WIFI_STA_CONNECTED:
       // followed by IDLE and SCAN_DONE
@@ -393,10 +423,26 @@ void WiFiEvent(WiFiEvent_t event)
       }
       break;
   #ifdef ARDUINO_ARCH_ESP32
+    case ARDUINO_EVENT_WIFI_READY:
+      DEBUG_PRINTLN(F("WiFi-E: driver ready."));
+      break;
     case ARDUINO_EVENT_WIFI_SCAN_DONE:
       // also triggered when connected to selected SSID
       DEBUG_PRINTLN(F("WiFi-E: SSID scan completed."));
       break;
+    case ARDUINO_EVENT_WIFI_STA_START:
+      DEBUG_PRINTLN(F("WiFi-E: STA Started"));
+      break;
+    case ARDUINO_EVENT_WIFI_STA_STOP:
+      DEBUG_PRINTLN(F("WiFi-E: STA Stopped"));
+      break;
+    case ARDUINO_EVENT_WIFI_STA_AUTHMODE_CHANGE:
+      DEBUG_PRINTLN(F("WiFi-E: STA authentication mode change."));
+      break;
+    case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+      DEBUG_PRINTLN(F("WiFi-E: IP address lost."));
+      break;
+
     case ARDUINO_EVENT_WIFI_AP_START:
       DEBUG_PRINTLN(F("WiFi-E: AP Started"));
       break;
@@ -404,18 +450,20 @@ void WiFiEvent(WiFiEvent_t event)
       DEBUG_PRINTLN(F("WiFi-E: AP Stopped"));
       break;
     #if defined(WLED_USE_ETHERNET)
-    case ARDUINO_EVENT_ETH_START:
+    case ARDUINO_EVENT_ETH_START: { // occurs before physical link connection and before ETH_CONNECTED
       DEBUG_PRINTLN(F("ETH-E: Started"));
-      break;
+      char ethHostname[64] = {'\0'};
+      getWLEDhostname(ethHostname, sizeof(ethHostname), true);
+      ETH.setHostname(ethHostname); // hostname must be set _before_ ETH connects (fixes #5831)
+    } break;
     case ARDUINO_EVENT_ETH_CONNECTED:
       {
       DEBUG_PRINTLN(F("ETH-E: Connected"));
       if (!apActive) {
         WiFi.disconnect(true); // disable WiFi entirely
       }
-      // convert the "serverDescription" into a valid DNS hostname (alphanumeric)
-      char hostname[64];
-      prepareHostname(hostname);
+      char hostname[64] = {'\0'}; // any "hostname" within a Fully Qualified Domain Name (FQDN) must not exceed 63 characters
+      getWLEDhostname(hostname, sizeof(hostname), true); // create DNS name based on mDNS name if set, or fall back to standard WLED server name
       ETH.setHostname(hostname);
       showWelcomePage = false;
       break;
@@ -438,3 +486,132 @@ void WiFiEvent(WiFiEvent_t event)
   }
 }
 
+// AI: below section was generated by an AI
+#include "lwip/opt.h"
+#if !NO_SYS
+#include "lwip/tcpip.h"
+#include "lwip/priv/tcpip_priv.h"  // tcpip_api_call()
+#endif
+
+// Run fn() with exclusive access to the lwIP core (netif list, addresses).
+// Must not be called from the tcpip thread itself, nor while already holding the lwIP core lock (not recursive);
+// fine for AsyncTCP/web server handlers.
+template <typename F>
+static inline void withTcpipCore(F&& fn) {
+#if NO_SYS
+  fn();                                   // single-threaded lwIP: nothing to do
+#elif LWIP_TCPIP_CORE_LOCKING
+  LOCK_TCPIP_CORE();
+  fn();
+  UNLOCK_TCPIP_CORE();
+#else
+  // No core lock: run fn in the tcpip thread and wait for it
+  struct Call {
+    struct tcpip_api_call_data call;    // must be first
+    typename std::remove_reference<F>::type* fn;
+  } c{{}, &fn};
+  tcpip_api_call(
+      [](struct tcpip_api_call_data* data) -> err_t {
+        (*reinterpret_cast<Call*>(data)->fn)();
+        return ERR_OK;
+      },
+      &c.call);
+#endif
+}
+
+// Convert an Arduino IPAddress to lwIP's ip_addr_t, using whichever conversion this core's
+// IPAddress offers (picked by overload resolution, so no core/version checks are needed).
+template <typename T>  // arduino-esp32 3.x
+static auto toLwipAddr(const T& ip, int) -> decltype(ip.to_ip_addr_t(nullptr), ip_addr_t()) {
+  ip_addr_t addr;
+  ip.to_ip_addr_t(&addr);
+  return addr;
+}
+template <typename T>  // ESP8266: IPAddress wraps an ip_addr_t
+static auto toLwipAddr(const T& ip, long) -> decltype(static_cast<ip_addr_t>(ip)) {
+  return static_cast<ip_addr_t>(ip);
+}
+
+// IPAddress -> ip_addr_t, unwrapping IPv4-mapped IPv6 (::ffff:a.b.c.d) from dual-stack sockets
+static ip_addr_t toLwipAddr(const IPAddress& ip) {
+  ip_addr_t addr = toLwipAddr(ip, 0);
+#if LWIP_IPV6
+  if (IP_IS_V6_VAL(addr) && ip6_addr_isipv4mappedipv6(ip_2_ip6(&addr))) {
+    const u32_t v4 = ip_2_ip6(&addr)->addr[3];
+    ip_addr_set_ip4_u32_val(addr, v4);
+  }
+#endif
+  return addr;
+}
+
+// RFC 1918 / RFC 3927 (IPv4), or ULA fc00::/7 / link-local fe80::/10 (IPv6)
+static bool isPrivateOrLocalAddress(const ip_addr_t& addr) {
+  if (IP_IS_V4_VAL(addr)) {
+    const ip4_addr_t* ip4 = ip_2_ip4(&addr);
+    const u8_t b0 = ip4_addr1(ip4), b1 = ip4_addr2(ip4);
+    return b0 == 10                              // 10.0.0.0/8
+        || (b0 == 172 && (b1 & 0xF0) == 16)      // 172.16.0.0/12
+        || (b0 == 192 && b1 == 168)              // 192.168.0.0/16
+        || (b0 == 169 && b1 == 254);             // 169.254.0.0/16 (link-local)
+  }
+#if LWIP_IPV6
+  if (IP_IS_V6_VAL(addr)) {
+    const ip6_addr_t* ip6 = ip_2_ip6(&addr);
+    return ip6_addr_isuniquelocal(ip6) || ip6_addr_islinklocal(ip6);
+  }
+#endif
+  return false;
+}
+
+// Find the active netif that owns dest (the local address the request arrived on).
+// Call with the lwIP core held (see withTcpipCore()).
+static struct netif* findNetifByAddr(const ip_addr_t& dest) {
+  struct netif* nif;
+  NETIF_FOREACH(nif) {
+    if (!netif_is_up(nif)) continue;
+    if (IP_IS_V4_VAL(dest)) {
+      if (!ip4_addr_isany_val(*netif_ip4_addr(nif)) && ip4_addr_cmp(netif_ip4_addr(nif), ip_2_ip4(&dest))) return nif;
+    }
+#if LWIP_IPV6
+    else {
+      for (int i = 0; i < LWIP_IPV6_NUM_ADDRESSES; i++) {
+        if (ip6_addr_isvalid(netif_ip6_addr_state(nif, i)) && ip6_addr_cmp_zoneless(netif_ip6_addr(nif, i), ip_2_ip6(&dest))) return nif;
+      }
+    }
+#endif
+  }
+  return nullptr;
+}
+
+// Is src on the same network as the interface that owns dest (the address the request arrived on)?
+// src and dest may differ in address family (e.g. an IPv4 Origin header host for a request received over IPv6):
+// src is compared with the interface's address of src's own family.
+// With allowPrivateRanges, any private/link-local source is also accepted.
+bool isLocalClient(const IPAddress& srcIP, const IPAddress& destIP, bool allowPrivateRanges) {
+  const ip_addr_t src  = toLwipAddr(srcIP);
+  const ip_addr_t dest = toLwipAddr(destIP);
+
+  if (ip_addr_isloopback(&src) && ip_addr_isloopback(&dest)) return true;
+  if (allowPrivateRanges && isPrivateOrLocalAddress(src)) return true;
+
+  bool matched = false;
+  withTcpipCore([&] {
+    struct netif* nif = findNetifByAddr(dest);
+    if (nif == nullptr) return;
+
+    if (IP_IS_V4_VAL(src)) {
+      // an interface without IPv4 address has netmask 0.0.0.0, which would match any source
+      matched = !ip4_addr_isany_val(*netif_ip4_addr(nif)) && ip4_addr_netcmp(ip_2_ip4(&src), netif_ip4_addr(nif), netif_ip4_netmask(nif));
+    }
+#if LWIP_IPV6
+    else {
+      for (int i = 0; i < LWIP_IPV6_NUM_ADDRESSES && !matched; i++) {
+        matched = ip6_addr_isvalid(netif_ip6_addr_state(nif, i)) && ip6_addr_netcmp_zoneless(netif_ip6_addr(nif, i), ip_2_ip6(&src));  // /64
+      }
+    }
+#endif
+  });
+
+  return matched;
+}
+// AI: end

@@ -59,6 +59,7 @@ class PWMFanUsermod : public Usermod {
     uint8_t maxPWMValuePct    = 100;
     uint8_t numberOfInterrupsInOneSingleRotation = 2;     // Number of interrupts ESP32 sees on tacho signal on a single fan rotation. All the fans I've seen trigger two interrups.
     uint8_t pwmValuePct       = 0;
+    bool    invertPwm         = false;  // invert PWM output for fan drivers that are active-low
 
     // constant values
     static const uint8_t _pwmMaxValue     = 255;
@@ -77,6 +78,7 @@ class PWMFanUsermod : public Usermod {
     static const char _IRQperRotation[];
     static const char _speed[];
     static const char _lock[];
+    static const char _invertPwm[];
 
     void initTacho(void) {
       if (tachoPin < 0 || !PinManager::allocatePin(tachoPin, false, PinOwner::UM_Unspecified)){
@@ -129,10 +131,10 @@ class PWMFanUsermod : public Usermod {
       if (pwmChannel == 255) { //no more free LEDC channels
         deinitPWMfan(); return;
       }
-      // configure LED PWM functionalitites
-      ledcSetup(pwmChannel, 25000, 8);
-      // attach the channel to the GPIO to be controlled
-      ledcAttachPin(pwmPin, pwmChannel);
+      // configure LED PWM functionalities - ESP-IDF 5.x API
+      if (!ledcAttachChannel(pwmPin, 25000, 8, pwmChannel)) {
+        deinitPWMfan(); return;
+      }
       #endif
       DEBUG_PRINTLN(F("Fan PWM sucessfully initialized."));
     }
@@ -140,20 +142,26 @@ class PWMFanUsermod : public Usermod {
     void deinitPWMfan(void) {
       if (pwmPin < 0) return;
 
-      PinManager::deallocatePin(pwmPin, PinOwner::UM_Unspecified);
       #ifdef ARDUINO_ARCH_ESP32
-      PinManager::deallocateLedc(pwmChannel, 1);
+      if (pwmChannel != 255) {
+        ledcDetach(pwmPin);
+        PinManager::deallocateLedc(pwmChannel, 1);
+        pwmChannel = 255;
+      }
       #endif
+      PinManager::deallocatePin(pwmPin, PinOwner::UM_Unspecified);
       pwmPin = -1;
     }
 
     void updateFanSpeed(uint8_t pwmValue){
       if (!enabled || pwmPin < 0) return;
 
+      uint8_t outValue = invertPwm ? (_pwmMaxValue - pwmValue) : pwmValue;
+
       #ifdef ESP8266
-      analogWrite(pwmPin, pwmValue);
+      analogWrite(pwmPin, outValue);
       #else
-      ledcWrite(pwmChannel, pwmValue);
+      ledcWrite(pwmPin, outValue);
       #endif
     }
 
@@ -319,6 +327,7 @@ class PWMFanUsermod : public Usermod {
       top[FPSTR(_minPWMValuePct)] = minPWMValuePct;
       top[FPSTR(_maxPWMValuePct)] = maxPWMValuePct;
       top[FPSTR(_IRQperRotation)] = numberOfInterrupsInOneSingleRotation;
+      top[FPSTR(_invertPwm)]      = invertPwm;
       DEBUG_PRINTLN(F("Autosave config saved."));
     }
 
@@ -355,6 +364,7 @@ class PWMFanUsermod : public Usermod {
       maxPWMValuePct    = (uint8_t) min(100,max((int)minPWMValuePct,(int)maxPWMValuePct)); // bounds checking
       numberOfInterrupsInOneSingleRotation = top[FPSTR(_IRQperRotation)] | numberOfInterrupsInOneSingleRotation;
       numberOfInterrupsInOneSingleRotation = (uint8_t) max(1,(int)numberOfInterrupsInOneSingleRotation); // bounds checking
+      invertPwm         = top[FPSTR(_invertPwm)] | invertPwm;
 
       if (!initDone) {
         // first run: reading from cfg.json
@@ -377,7 +387,7 @@ class PWMFanUsermod : public Usermod {
       }
 
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[FPSTR(_IRQperRotation)].isNull();
+      return !top[FPSTR(_invertPwm)].isNull();
   }
 
     /*
@@ -401,6 +411,7 @@ const char PWMFanUsermod::_maxPWMValuePct[] PROGMEM = "max-PWM-percent";
 const char PWMFanUsermod::_IRQperRotation[] PROGMEM = "IRQs-per-rotation";
 const char PWMFanUsermod::_speed[]          PROGMEM = "speed";
 const char PWMFanUsermod::_lock[]           PROGMEM = "lock";
+const char PWMFanUsermod::_invertPwm[]      PROGMEM = "invert-PWM";
 
 
 static PWMFanUsermod pwm_fan;
