@@ -1099,7 +1099,6 @@ class WS2812FX {
 
     uint8_t                 _modeCount;
     std::vector<CustomMode> _customModes; // only populated when usermods call addEffect(); built-in modes live in PROGMEM
-    // AI: end
 
     uint8_t _segment_index;
     uint8_t _mainSegment;

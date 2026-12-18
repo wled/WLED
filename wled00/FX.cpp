@@ -11297,7 +11297,7 @@ static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,
 static const char _data_RESERVED[] PROGMEM = "RSVD";
 
 // Built-in effect function pointers and metadata pointers are built at compile time and put in flash
-// Usermod-added effects via addEffect() are stored in WS2812FX::_customEffects
+// Usermod-added effects via addEffect() are stored in WS2812FX::_customModes
 struct BuiltinFXTable {
   void (*fn[MODE_COUNT])();
   const char *data[MODE_COUNT];
