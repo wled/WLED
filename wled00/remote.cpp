@@ -134,7 +134,7 @@ static bool remoteJson(int button)
 
   if (!requestJSONBufferLock(JSON_LOCK_REMOTE)) return false;
 
-  sprintf_P(objKey, PSTR("\"%d\":"), button);
+  sprintf(objKey, "\"%d\":", button);
 
   unsigned long start = millis();
   while (strip.isUpdating() && millis()-start < ESPNOW_BUSWAIT_TIMEOUT) yield(); // wait for strip to finish updating, accessing FS during sendout causes glitches

@@ -369,7 +369,7 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
 // presetId is non-0 if called from handlePreset()
 bool deserializeState(JsonObject root, byte callMode, byte presetId)
 {
-  bool stateResponse = root[F("v")] | false;
+  bool stateResponse = root["v"] | false;
 
   #if defined(WLED_DEBUG) && defined(WLED_DEBUG_HOST)
   netDebugEnabled = root[F("debug")] | netDebugEnabled;
@@ -557,7 +557,7 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
 
   JsonObject wifi = root[F("wifi")];
   if (!wifi.isNull()) {
-    bool apMode = getBoolVal(wifi[F("ap")], apActive);
+    bool apMode = getBoolVal(wifi["ap"], apActive);
     if (!apActive && apMode) WLED::instance().initAP();  // start AP mode immediately
     else if (apActive && !apMode) { // stop AP mode immediately
       dnsServer.stop();
@@ -672,7 +672,7 @@ void serializeState(JsonObject root, bool forPreset, bool includeBri, bool segme
 
     JsonObject udpn = root.createNestedObject("udpn");
     udpn[F("send")] = sendNotificationsRT;
-    udpn[F("recv")] = receiveGroups != 0;
+    udpn["recv"] = receiveGroups != 0;
     udpn[F("sgrp")] = syncGroups;
     udpn[F("rgrp")] = receiveGroups;
 
@@ -836,7 +836,7 @@ void serializeInfo(JsonObject root)
   } else {
     wifi_info[F("band")] = F("not connected");
   }
-  wifi_info[F("ap")] = apActive;
+  wifi_info["ap"] = apActive;
 
   JsonObject fs_info = root.createNestedObject("fs");
   fs_info["u"] = getFsBytesUsed() / 1000;
@@ -891,7 +891,7 @@ void serializeInfo(JsonObject root)
 
   char time[32];
   getTimeString(time);
-  root[F("time")] = time;
+  root["time"] = time;
 
   UsermodManager::addToJsonInfo(root);
 
@@ -935,7 +935,7 @@ void serializeInfo(JsonObject root)
   if (WLEDNetwork.isConnected())
   {
     IPAddress localIP = WLEDNetwork.localIP();
-    sprintf_P(s, PSTR("%d.%d.%d.%d"), localIP[0], localIP[1], localIP[2], localIP[3]);
+    sprintf(s, "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
   }
   root["ip"] = s;
 }
@@ -999,7 +999,7 @@ void serializePalettes(JsonObject root, int page)
   const int start = itemPerPage * page;
   int end = min(start + itemPerPage, palettesCount + umPalettesCount + customPalettesCount);
 
-  root[F("m")] = maxPage; // inform caller how many pages there are
+  root["m"] = maxPage; // inform caller how many pages there are
   JsonObject palettes  = root.createNestedObject("p");
 
   for (int i = start; i < end; i++) {
@@ -1359,7 +1359,7 @@ void serveJson(AsyncWebServerRequest* request)
   if      (url.indexOf("state")    > 0) subJson = json_target::state;
   else if (url.indexOf("info")     > 0) subJson = json_target::info;
   else if (url.indexOf("si")       > 0) subJson = json_target::state_info;
-  else if (url.indexOf(F("nodes")) > 0) subJson = json_target::nodes;
+  else if (url.indexOf("nodes") > 0) subJson = json_target::nodes;
   else if (url.indexOf(F("eff"))   > 0) subJson = json_target::effects;
   else if (url.indexOf(F("palx"))  > 0) subJson = json_target::palettes;
   else if (url.indexOf(F("fxda"))  > 0) { respondModeData(request); return; }

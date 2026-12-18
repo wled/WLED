@@ -714,7 +714,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     fpass[l] = 0;
     memset(fpass,'0',l);
     printSetFormValue(settingsScript,PSTR("PIN"),fpass);
-    printSetFormCheckbox(settingsScript,PSTR("NO"),otaLock);
+    printSetFormCheckbox(settingsScript,"NO",otaLock);
     printSetFormCheckbox(settingsScript,PSTR("OW"),wifiLock);
     printSetFormCheckbox(settingsScript,PSTR("AO"),aOtaEnabled);
     printSetFormCheckbox(settingsScript,PSTR("SU"),otaSameSubnet);
@@ -741,7 +741,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     printSetFormValue(settingsScript,PSTR("CN"),DMXChannels);
     printSetFormValue(settingsScript,PSTR("CG"),DMXGap);
     printSetFormValue(settingsScript,PSTR("CS"),DMXStart);
-    printSetFormValue(settingsScript,PSTR("SL"),DMXStartLED);
+    printSetFormValue(settingsScript,"SL",DMXStartLED);
 
     printSetFormIndex(settingsScript,PSTR("CH1"),DMXFixtureMap[0]);
     printSetFormIndex(settingsScript,PSTR("CH2"),DMXFixtureMap[1]);

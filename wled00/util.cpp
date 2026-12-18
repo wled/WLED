@@ -230,7 +230,7 @@ void getWLEDhostname(char* hostname, size_t maxLen, bool preferMDNS) {
 void prepareHostname(char* hostname, size_t maxLen)
 {
   if (maxLen <= 6) { strlcpy(hostname, "wled", maxLen); return; } // buffer too small (should not happen)
-  if (strncasecmp_P(serverDescription, PSTR("wled"), 4) == 0)     // avoid wled-WLED-... as a hostname
+  if (strncasecmp(serverDescription, "wled", 4) == 0)     // avoid wled-WLED-... as a hostname
     strlcpy(hostname, serverDescription, maxLen);
   else
     snprintf_P(hostname, maxLen, PSTR("wled-%s"), serverDescription);
