@@ -17,11 +17,11 @@ private:
   // NOTE: Do not implement any compile-time variables, anything the user needs to configure
   // should be configurable from the Usermod menu using the methods below
   // key settings set via usermod menu
-  uint8_t  TemperatureDecimals = 0;  // Number of decimal places in published temperaure values
+  uint8_t  TemperatureDecimals = 1;  // Number of decimal places in published temperaure values
   uint8_t  HumidityDecimals = 0;    // Number of decimal places in published humidity values
   uint8_t  PressureDecimals = 0;    // Number of decimal places in published pressure values
-  uint16_t TemperatureInterval = 5; // Interval to measure temperature (and humidity, dew point if available) in seconds
-  uint16_t PressureInterval = 300;  // Interval to measure pressure in seconds
+  uint16_t TemperatureInterval = 30; // Interval to measure temperature (and humidity, dew point if available) in seconds
+  uint16_t PressureInterval = 30;  // Interval to measure pressure in seconds
   BME280I2C::I2CAddr I2CAddress = BME280I2C::I2CAddr_0x76;  // i2c address, defaults to 0x76
   bool PublishAlways = false;             // Publish values even when they have not changed
   bool UseCelsius = true;                 // Use Celsius for Reporting
@@ -417,31 +417,28 @@ public:
   // Read Usermod Config Settings
   bool readFromConfig(JsonObject& root)
   {
-    // default settings values could be set here (or below using the 3-argument getJsonValue()) instead of in the class definition or constructor
-    // setting them inside readFromConfig() is slightly more robust, handling the rare but plausible use case of single value being missing after boot (e.g. if the cfg.json was manually edited and a value was removed)
-
     JsonObject top = root[FPSTR(_name)];
     if (top.isNull()) {
       DEBUG_PRINT(F(_name));
       DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
       return false;
     }
-    bool configComplete = !top.isNull();
+    
+    bool configUpdated = false;
+    configUpdated &= getJsonValueChanged(top[FPSTR(_enabled)], enabled);
 
-    configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
-    // A 3-argument getJsonValue() assigns the 3rd argument as a default value if the Json value is missing
-    uint8_t tmpI2cAddress;
-    configComplete &= getJsonValue(top[F("I2CAddress")], tmpI2cAddress, 0x76);
+    uint8_t tmpI2cAddress = 0x76;
+    configUpdated &= getJsonValueChanged(top[F("I2CAddress")], tmpI2cAddress);
     I2CAddress = static_cast<BME280I2C::I2CAddr>(tmpI2cAddress);
 
-    configComplete &= getJsonValue(top[F("TemperatureDecimals")], TemperatureDecimals, 1);
-    configComplete &= getJsonValue(top[F("HumidityDecimals")], HumidityDecimals, 0);
-    configComplete &= getJsonValue(top[F("PressureDecimals")], PressureDecimals, 0);
-    configComplete &= getJsonValue(top[F("TemperatureInterval")], TemperatureInterval, 30);
-    configComplete &= getJsonValue(top[F("PressureInterval")], PressureInterval, 30);
-    configComplete &= getJsonValue(top[F("PublishAlways")], PublishAlways, false);
-    configComplete &= getJsonValue(top[F("UseCelsius")], UseCelsius, true);
-    configComplete &= getJsonValue(top[F("HomeAssistantDiscovery")], HomeAssistantDiscovery, false);
+    configUpdated &= getJsonValueChanged(top[F("TemperatureDecimals")], TemperatureDecimals);
+    configUpdated &= getJsonValueChanged(top[F("HumidityDecimals")], HumidityDecimals);
+    configUpdated &= getJsonValueChanged(top[F("PressureDecimals")], PressureDecimals);
+    configUpdated &= getJsonValueChanged(top[F("TemperatureInterval")], TemperatureInterval);
+    configUpdated &= getJsonValueChanged(top[F("PressureInterval")], PressureInterval);
+    configUpdated &= getJsonValueChanged(top[F("PublishAlways")], PublishAlways);
+    configUpdated &= getJsonValueChanged(top[F("UseCelsius")], UseCelsius);
+    configUpdated &= getJsonValueChanged(top[F("HomeAssistantDiscovery")], HomeAssistantDiscovery);
 
     DEBUG_PRINT(FPSTR(_name));
     if (!initDone) {
@@ -467,7 +464,7 @@ public:
       initializeBmeComms();
     }
 
-    return configComplete;
+    return configUpdated;
   }
 
   uint16_t getId() {

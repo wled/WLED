@@ -69,6 +69,18 @@ bool getJsonValue(const JsonVariant& element, DestType& destination, const Defau
   return true;
 }
 
+template<typename DestType>
+bool getJsonValueChanged(const JsonVariant& element, DestType& destination) {
+  if (element.isNull()) {
+    return false;
+  }
+
+  auto v = element.as<DestType>();
+  if (destination == v) return false;
+  destination = v;
+  return true;
+}
+
 typedef struct WiFiConfig {
   char clientSSID[33];
   char clientPass[65];
