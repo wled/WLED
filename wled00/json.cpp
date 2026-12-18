@@ -945,13 +945,13 @@ void serializeInfo(JsonObject root)
 static void setPaletteColors(JsonArray json, const WLEDpalette16 &pal)
 {
     for (uint8_t i = 0; i < WLEDpalette16::MAX_POINTS; i++) {
-      uint32_t st = pal.points[i];
-      uint8_t pos = (uint8_t)(st >> 24);
+      uint32_t stop = pal.points[i];
+      uint8_t pos = (uint8_t)(stop >> 24);
       JsonArray colors = json.createNestedArray();
       colors.add(pos);
-      colors.add((uint8_t)(st >> 16));
-      colors.add((uint8_t)(st >> 8));
-      colors.add((uint8_t)st);
+      colors.add((uint8_t)(stop >> 16));
+      colors.add((uint8_t)(stop >> 8));
+      colors.add((uint8_t)stop);
       if (pos == 255) break;
     }
 }

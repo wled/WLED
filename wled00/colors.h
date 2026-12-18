@@ -91,9 +91,9 @@ struct CustomPaletteStore {
   // Return pointer to packed [pos, r, g, b] stop bytes for palette idx, or nullptr if out of bounds
   inline const uint8_t *operator[](size_t idx) const {
     if (!buf || idx >= count) return nullptr;
-    uint16_t off;
-    memcpy(&off, buf + idx * sizeof(uint16_t), sizeof(uint16_t));
-    return buf + count * sizeof(uint16_t) + off;
+    uint16_t offset;
+    memcpy(&offset, buf + idx * sizeof(uint16_t), sizeof(uint16_t)); // avoid unaligned 16-bit read
+    return buf + count * sizeof(uint16_t) + offset;               // stop data starts right after offset table
   }
   // Free the packed buffer and reset palette count to zero
   void clear();

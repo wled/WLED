@@ -981,7 +981,7 @@ void WLEDpalette16::loadFromProgmemGradient(const uint8_t* gp) {
     uint8_t r   = pgm_read_byte(gp++);
     uint8_t g   = pgm_read_byte(gp++);
     uint8_t b   = pgm_read_byte(gp++);
-    if (pos < prevPos) pos = prevPos;
+    if (pos < prevPos) pos = prevPos; // clamp positions to non-decreasing order
     prevPos = pos;
     points[i] = ((uint32_t)pos << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
     count++;
@@ -1006,19 +1006,19 @@ void WLEDpalette16::loadFromDynamicGradient(const uint8_t* gp, uint8_t maxStops)
   }
   if (count > MAX_POINTS) {
     // Resample arbitrary >16-stop external gradient onto 16 uniform points (pos = i * 17)
-    uint8_t s = 0;
+    uint8_t stopIdx = 0;
     for (uint8_t i = 0; i < MAX_POINTS; i++) {
-      uint8_t targetPos = i * 17;
-      while (s + 1 < count && gp[s * 4] < 255 && gp[(s + 1) * 4] <= targetPos) s++;
-      uint8_t p0 = gp[s * 4];
-      uint32_t c0 = ((uint32_t)gp[s * 4 + 1] << 16) | ((uint32_t)gp[s * 4 + 2] << 8) | gp[s * 4 + 3];
-      uint32_t rgb = c0;
-      if (p0 < 255 && s + 1 < count && targetPos > p0) {
-        uint8_t p1 = gp[(s + 1) * 4];
-        if (p1 > p0) {
-          uint32_t c1 = ((uint32_t)gp[(s + 1) * 4 + 1] << 16) | ((uint32_t)gp[(s + 1) * 4 + 2] << 8) | gp[(s + 1) * 4 + 3];
-          uint8_t frac = (uint8_t)(((uint32_t)(targetPos - p0) * 255U) / (p1 - p0));
-          rgb = color_blend(c0, c1, frac) & 0x00FFFFFFU;
+      uint8_t targetPos = i * 17;                                                  // uniform 0, 17, 34, ..., 255
+      while (stopIdx + 1 < count && gp[stopIdx * 4] < 255 && gp[(stopIdx + 1) * 4] <= targetPos) stopIdx++; // advance to enclosing stop
+      uint8_t pos0 = gp[stopIdx * 4];
+      uint32_t col0 = ((uint32_t)gp[stopIdx * 4 + 1] << 16) | ((uint32_t)gp[stopIdx * 4 + 2] << 8) | gp[stopIdx * 4 + 3];
+      uint32_t rgb = col0;
+      if (pos0 < 255 && stopIdx + 1 < count && targetPos > pos0) {
+        uint8_t pos1 = gp[(stopIdx + 1) * 4];
+        if (pos1 > pos0) {
+          uint32_t col1 = ((uint32_t)gp[(stopIdx + 1) * 4 + 1] << 16) | ((uint32_t)gp[(stopIdx + 1) * 4 + 2] << 8) | gp[(stopIdx + 1) * 4 + 3];
+          uint8_t frac = (uint8_t)(((uint32_t)(targetPos - pos0) * 255U) / (pos1 - pos0)); // 0..255 blend factor inside [pos0, pos1]
+          rgb = color_blend(col0, col1, frac) & 0x00FFFFFFU;
         }
       }
       points[i] = ((uint32_t)targetPos << 24) | rgb;
@@ -1031,7 +1031,7 @@ void WLEDpalette16::loadFromDynamicGradient(const uint8_t* gp, uint8_t maxStops)
     uint8_t r   = *gp++;
     uint8_t g   = *gp++;
     uint8_t b   = *gp++;
-    if (pos < prevPos) pos = prevPos;
+    if (pos < prevPos) pos = prevPos; // clamp positions to non-decreasing order
     prevPos = pos;
     points[i] = ((uint32_t)pos << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
   }
@@ -1067,12 +1067,12 @@ void WLEDpalette::buildTables() {
 
   // Build 64-entry nibble bucket table (each bucket covers 4 indices: [b*4 .. b*4+3])
   memset(buckets, 0, sizeof(buckets));
-  uint8_t s = 0;
-  for (uint8_t b = 0; b < 64; b++) {
-    uint8_t idx = b << 2;
-    while (s + 1 < numPoints && (points[s + 1] >> 24) <= idx) s++;
-    if (b & 1) buckets[b >> 1] |= (s << 4);
-    else       buckets[b >> 1] |= (s & 0x0F);
+  uint8_t stopIdx = 0;
+  for (uint8_t bucket = 0; bucket < 64; bucket++) {
+    uint8_t idx = bucket << 2;                                 // bucket start index (multiple of 4)
+    while (stopIdx + 1 < numPoints && (points[stopIdx + 1] >> 24) <= idx) stopIdx++;
+    if (bucket & 1) buckets[bucket >> 1] |= (stopIdx << 4);    // odd bucket in high nibble
+    else            buckets[bucket >> 1] |= (stopIdx & 0x0F);  // even bucket in low nibble
   }
 }
 
@@ -1100,34 +1100,34 @@ uint32_t ColorFromPalette(const WLEDpalette& pal, unsigned index, uint8_t bright
   uint8_t idx = (uint8_t)index;
   uint8_t last = pal.numPoints - 1;
   uint32_t c0, c1 = 0;
-  uint32_t t = 0;
+  uint32_t blend = 0;
 
   if (blendType == LINEARBLEND && idx >= 240) {
     // Wrap zone (240..255): smoothly blend from last point back to first point
     c0 = pal.points[last];
     c1 = pal.points[0];
-    t  = (uint32_t)(idx - 240) << 4; // 0, 16, 32, ..., 240
+    blend = (uint32_t)(idx - 240) << 4; // 0, 16, 32, ..., 240
   } else {
     if (blendType == LINEARBLEND) {
       // Stretch 0..239 across 0..254 so 240 lands cleanly on points[last] (and k*16 -> k*17 for 16-point palettes)
       idx = (uint8_t)(((uint32_t)idx * 273U) >> 8);
     }
-    uint8_t s = (pal.buckets[idx >> 3] >> (idx & 4)) & 0x0F;
-    while (s < last && (pal.points[s + 1] >> 24) <= idx) {
-      s++;
+    uint8_t stopIdx = (pal.buckets[idx >> 3] >> (idx & 4)) & 0x0F; // O(1) nibble lookup (idx&4 selects 0 or 4 bit shift)
+    while (stopIdx < last && (pal.points[stopIdx + 1] >> 24) <= idx) {
+      stopIdx++;
     }
-    c0 = pal.points[s];
-    if (blendType != NOBLEND && s < last) {
+    c0 = pal.points[stopIdx];
+    if (blendType != NOBLEND && stopIdx < last) {
       uint8_t delta = idx - (uint8_t)(c0 >> 24);
       if (delta != 0) {
-        c1 = pal.points[s + 1];
-        t  = ((uint32_t)delta * pal.invWidth[s]) >> 8;
+        c1 = pal.points[stopIdx + 1];
+        blend = ((uint32_t)delta * pal.invWidth[stopIdx]) >> 8; // Q8.8 reciprocal replaces integer division
       }
     }
   }
 
   uint32_t col;
-  if (t == 0) {
+  if (blend == 0) {
     col = c0 & 0x00FFFFFFU;
   } else {
     constexpr uint32_t RB_MASK = 0x00FF00FFU;
@@ -1136,9 +1136,9 @@ uint32_t ColorFromPalette(const WLEDpalette& pal, unsigned index, uint8_t bright
     uint32_t rb1 = c1 & RB_MASK;
     uint32_t g0  = c0 & G_MASK;
     uint32_t g1  = c1 & G_MASK;
-    uint32_t invT = 256U - t;
-    uint32_t rb = (rb0 * invT + rb1 * t) >> 8;
-    uint32_t g  = (g0  * invT + g1  * t) >> 8;
+    uint32_t invBlend = 256U - blend;
+    uint32_t rb = (rb0 * invBlend + rb1 * blend) >> 8; // blend R and B channels in parallel
+    uint32_t g  = (g0  * invBlend + g1  * blend) >> 8;
     col = (rb & RB_MASK) | (g & G_MASK);
   }
 
@@ -1157,26 +1157,26 @@ uint32_t ColorFromPalette(const WLEDpalette& pal, unsigned index, uint8_t bright
 // Equalize point counts of `a` and `b` to max(len(a), len(b)) <= 16 by bisecting
 // the widest intervals in the shorter palette with visually lossless points.
 void equalizePalettePoints(WLEDpalette16 &a, WLEDpalette16 &b) {
-  uint8_t na = a.countPoints();
-  uint8_t nb = b.countPoints();
-  if (na == nb) return;
+  uint8_t countA = a.countPoints();
+  uint8_t countB = b.countPoints();
+  if (countA == countB) return;
 
-  WLEDpalette16 &shorter = (na < nb) ? a : b;
-  uint8_t ns = (na < nb) ? na : nb;
-  uint8_t nl = (na < nb) ? nb : na;
+  WLEDpalette16 &shorter = (countA < countB) ? a : b;
+  uint8_t shortCount = (countA < countB) ? countA : countB;
+  uint8_t longCount  = (countA < countB) ? countB : countA;
   WLEDpalette src(shorter);
 
-  while (ns < nl) {
+  while (shortCount < longCount) {
     uint8_t bestIdx = 0, maxGap = 0;
-    for (uint8_t i = 0; i + 1 < ns; i++) {
+    for (uint8_t i = 0; i + 1 < shortCount; i++) {
       uint8_t gap = (shorter.points[i + 1] >> 24) - (shorter.points[i] >> 24);
       if (gap > maxGap) { maxGap = gap; bestIdx = i; }
     }
-    uint8_t pos = (shorter.points[bestIdx] >> 24) + (maxGap >> 1);
+    uint8_t pos = (shorter.points[bestIdx] >> 24) + (maxGap >> 1); // midpoint of widest interval
     uint32_t rgb = ColorFromPalette(src, pos, 255, LINEARBLEND_NOWRAP) & 0x00FFFFFFU;
-    memmove(&shorter.points[bestIdx + 2], &shorter.points[bestIdx + 1], (ns - bestIdx - 1) * sizeof(uint32_t));
+    memmove(&shorter.points[bestIdx + 2], &shorter.points[bestIdx + 1], (shortCount - bestIdx - 1) * sizeof(uint32_t)); // make room for new stop
     shorter.points[bestIdx + 1] = ((uint32_t)pos << 24) | rgb;
-    ns++;
+    shortCount++;
   }
 }
 
@@ -1187,10 +1187,10 @@ void morphPalette(WLEDpalette16 &out, const WLEDpalette16 &from, const WLEDpalet
   uint32_t inv  = 65536U - prog;
   uint8_t count = from.countPoints();
   for (uint8_t i = 0; i < count; i++) {
-    uint32_t s0 = from.points[i], s1 = to.points[i], res = 0;
-    for (uint8_t sh = 0; sh < 32; sh += 8) {
-      uint32_t c = (((s0 >> sh) & 0xFFU) * inv + ((s1 >> sh) & 0xFFU) * prog + 32768U) >> 16;
-      res |= (c << sh);
+    uint32_t pt0 = from.points[i], pt1 = to.points[i], res = 0;
+    for (uint8_t shift = 0; shift < 32; shift += 8) {
+      uint32_t val = (((pt0 >> shift) & 0xFFU) * inv + ((pt1 >> shift) & 0xFFU) * prog + 32768U) >> 16; // interpolate B, G, R, pos with rounding
+      res |= (val << shift);
     }
     out.points[i] = res;
   }
@@ -1202,30 +1202,30 @@ void morphPalette(WLEDpalette16 &out, const WLEDpalette16 &from, const WLEDpalet
 static void nblendPointsToward(uint32_t *cur, const uint32_t *tgt, uint8_t count, uint8_t maxChanges) {
   uint32_t changes = 0;
   for (uint8_t i = 0; i < count && changes < maxChanges; i++) {
-    uint32_t s1 = cur[i], s2 = tgt[i];
-    if (s1 == s2) continue;
+    uint32_t curPt = cur[i], tgtPt = tgt[i];
+    if (curPt == tgtPt) continue;
     uint32_t res = 0;
-    for (uint8_t sh = 0; sh < 32; sh += 8) {
-      uint8_t c1 = (uint8_t)(s1 >> sh), c2 = (uint8_t)(s2 >> sh);
-      if (changes < maxChanges && c1 != c2) {
+    for (uint8_t shift = 0; shift < 32; shift += 8) {
+      uint8_t curByte = (uint8_t)(curPt >> shift), tgtByte = (uint8_t)(tgtPt >> shift);
+      if (changes < maxChanges && curByte != tgtByte) {
         // Clamp target stop position to neighbor bounds before counting a change
         // so positions stay monotonic without starving later stops when maxChanges is small
-        if (sh == 24) {
+        if (shift == 24) {
           if (i > 0) {
             uint8_t minPos = (uint8_t)(cur[i - 1] >> 24);
-            if (c2 < minPos) c2 = minPos;
+            if (tgtByte < minPos) tgtByte = minPos;
           }
           if (i + 1 < count) {
             uint8_t maxPos = (uint8_t)(cur[i + 1] >> 24);
-            if (c2 > maxPos) c2 = maxPos;
+            if (tgtByte > maxPos) tgtByte = maxPos;
           }
         }
-        if (c1 != c2) {
-          if (c1 < c2) { c1++; changes++; }
-          else { c1--; changes++; if (c1 > c2) c1--; }
+        if (curByte != tgtByte) {
+          if (curByte < tgtByte) { curByte++; changes++; }
+          else { curByte--; changes++; if (curByte > tgtByte) curByte--; }
         }
       }
-      res |= ((uint32_t)c1 << sh);
+      res |= ((uint32_t)curByte << shift);
     }
     cur[i] = res;
   }
@@ -1405,15 +1405,15 @@ void loadCustomPalettes() {
           // AI: below section was generated by an AI
           // Pack exact points (4 bytes/stop); if >16 points, resample once at load time
           WLEDpalette16 norm;
-          norm.loadFromDynamicGradient(tcp, sizeof(tcp) / 4);
-          offsets.push_back((uint16_t)packedData.size());
+          norm.loadFromDynamicGradient(tcp, sizeof(tcp) / 4); // bound scan to 18 entries in tcp[72]
+          offsets.push_back((uint16_t)packedData.size());     // byte offset into stop data region
           for (uint8_t s = 0; s < WLEDpalette16::MAX_POINTS; s++) {
-            uint32_t st = norm.points[s];
-            uint8_t pos = (uint8_t)(st >> 24);
+            uint32_t stop = norm.points[s];
+            uint8_t pos = (uint8_t)(stop >> 24);
             packedData.push_back(pos);
-            packedData.push_back((uint8_t)(st >> 16));
-            packedData.push_back((uint8_t)(st >> 8));
-            packedData.push_back((uint8_t)st);
+            packedData.push_back((uint8_t)(stop >> 16));
+            packedData.push_back((uint8_t)(stop >> 8));
+            packedData.push_back((uint8_t)stop);
             if (pos == 255) break;
           }
           // AI: end

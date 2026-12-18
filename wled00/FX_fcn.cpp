@@ -278,8 +278,8 @@ void Segment::loadPalette(WLEDpalette16 &targetPalette, uint8_t pal) {
       if (pal > WLED_CUSTOM_PALETTE_ID_BASE) { // usermod palette
         targetPalette = usermodPalettes[WLED_USERMOD_PALETTE_ID_BASE - pal].palette;
       } else if (pal >= FIXED_PALETTE_COUNT) { // user custom palette
-        const uint8_t *cp = customPalettes[WLED_CUSTOM_PALETTE_ID_BASE - pal];
-        if (cp) targetPalette.loadFromDynamicGradient(cp);
+        const uint8_t *customPal = customPalettes[WLED_CUSTOM_PALETTE_ID_BASE - pal];
+        if (customPal) targetPalette.loadFromDynamicGradient(customPal);
       } else { // palette 6 - 72, built-in gradient palettes
         targetPalette.loadFromProgmemGradient((const uint8_t*)pgm_read_dword(&(gGradientPalettes[pal - DYNAMIC_PALETTE_COUNT])));
       }
