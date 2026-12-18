@@ -1,0 +1,149 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/wled-dev/WLED/main/tools/cdata.schema.json",
+  "title": "WLED usermod cdata.json manifest",
+  "description": "Describes how a usermod's web UI source files are compiled into generated C headers at build time. Consumed by tools/cdata.js. Keep in sync with the validation in tools/cdata.js.",
+  "type": "object",
+  "additionalProperties": false,
+  "anyOf": [
+    { "required": ["header"] },
+    { "required": ["ui"] }
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editor validation. Ignored by the build."
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [1],
+      "description": "Manifest schema version. Omit to use the baseline schema (implicit v1); only 1 is currently supported. A future breaking change would introduce version 2."
+    },
+    "header": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Header-generation operations. Each produces one generated .h file in the usermod's own directory.",
+      "items": { "$ref": "#/definitions/headerOp" }
+    },
+    "ui": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Contributions folded into one of WLED's own web UI bundles at build time, minified and compressed together with it. At most one entry per target.",
+      "items": { "$ref": "#/definitions/uiOp" }
+    }
+  },
+  "definitions": {
+    "headerOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["output", "specs"],
+      "properties": {
+        "srcDir": {
+          "type": "string",
+          "default": "data",
+          "description": "Folder, relative to the manifest, holding the source files. Defaults to \"data\"."
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Filename of the generated header, written into the usermod's own directory (e.g. \"example_ui.h\")."
+        },
+        "specs": {
+          "type": "array",
+          "minItems": 1,
+          "description": "One entry per source file / C symbol to embed in this header.",
+          "items": { "$ref": "#/definitions/spec" }
+        }
+      }
+    },
+    "uiOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "sources"],
+      "properties": {
+        "target": {
+          "enum": ["index"],
+          "description": "Which core UI bundle to extend. Only the main UI page (\"index\") accepts contributions today."
+        },
+        "api": {
+          "type": "integer",
+          "enum": [1],
+          "default": 1,
+          "description": "Version of the UI extension API (the WLED object handed to the module factory) this code is written against. Only 1 is currently supported."
+        },
+        "srcDir": {
+          "type": "string",
+          "default": "data",
+          "description": "Folder, relative to the manifest, holding the source files. Defaults to \"data\"."
+        },
+        "module": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Module name, used to namespace this usermod's templates and UI slots. Defaults to the name of the folder the manifest lives in; set it explicitly if that name is not usable here."
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Files to contribute, in load order. CSS is inlined into the page head; templates and scripts into the body, templates first. Each script is wrapped as WLED.module(\"<module>\", function(WLED) { ... }).",
+          "items": { "$ref": "#/definitions/uiSource" }
+        }
+      }
+    },
+    "uiSource": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "Source filename under srcDir; its type is inferred from the extension (.css, .htm/.html, .js)."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file"],
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Source filename under srcDir."
+            },
+            "type": {
+              "enum": ["css", "template", "script"],
+              "description": "How the file is spliced in, overriding what the extension implies. Required when the extension is not one of .css, .htm, .html or .js."
+            }
+          }
+        }
+      ]
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "name"],
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "Source filename under srcDir."
+        },
+        "name": {
+          "type": "string",
+          "description": "C symbol to generate; e.g. \"PAGE_example\" yields a PAGE_example[] PROGMEM array plus PAGE_example_length."
+        },
+        "method": {
+          "enum": ["gzip", "plaintext", "binary"],
+          "default": "gzip",
+          "description": "How the embedded data is encoded: gzip-compressed, verbatim text, or a raw byte array. Defaults to gzip."
+        },
+        "filter": {
+          "enum": ["html-minify", "css-minify", "js-minify", "plain"],
+          "description": "Pre-processing applied to the source before embedding. Defaults to what the file extension implies (.htm/.html -> html-minify, .css -> css-minify, .js -> js-minify, otherwise plain); set explicitly to override (e.g. \"plain\" for already-minified JS)."
+        },
+        "prepend": {
+          "type": "string",
+          "description": "Raw-string delimiter prefix; only meaningful with the plaintext method."
+        },
+        "append": {
+          "type": "string",
+          "description": "Raw-string delimiter suffix; only meaningful with the plaintext method."
+        }
+      }
+    }
+  }
+}
