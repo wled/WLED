@@ -1614,6 +1614,183 @@ static const char _data_FX_MODE_2D_JACKOLANTERN[] PROGMEM = "Jack-o-Lantern@Mout
 // AI: end
 
 
+/*
+ * VU Meter — smooth volume bar with optional falling peak marker.
+ * Similar to Gravimeter, with extra smoothing and styling options.
+ * Uses AudioReactive when present; otherwise falls back to sound simulation.
+ * Sliders: Smoothing, Sensitivity, Gravity, Dynamic Brightness, Contrast Top/Bar
+ * Checks: Show Top Pixel, Noise, Scale Palette
+ */
+static constexpr int TOP_FALL_OFF_SMOOTHING = 10; // divides peak fall velocity (pixel units per frame)
+
+struct VuMeterState {
+  uint16_t topLED;           // peak position in 8.8 fixed point (pixels)
+  int16_t  fallVelocity;     // peak fall velocity in 8.8 (can be negative for upward hop)
+  uint16_t smoothBrightness; // bar brightness in 8.8 (0..255<<8)
+  uint16_t smoothBar;        // bar length in 8.8 fixed point (pixels)
+};
+
+static void mode_vu_meter(void) {
+  if (SEGLEN == 1) FX_FALLBACK_STATIC;
+
+  const uint8_t sliderSmoothing = SEGMENT.speed;           // higher = slower; fall is slower than rise
+  const uint8_t sliderSensitivity = SEGMENT.intensity;     // scale the audio level
+  const uint8_t sliderGravity = SEGMENT.custom1;           // how fast the top pixel accelerates while falling
+  const uint8_t sliderAudioSensitivity = SEGMENT.custom2;  // how audio level changes blending against background
+  const uint8_t sliderContrast = SEGMENT.custom3;          // custom3 is 0..31; contrast between bar and top pixel
+  const bool checkFallOff = SEGMENT.check1;                // show falling top pixel
+  const bool checkNoise = SEGMENT.check2;                  // apply color noise to the bar (when a palette is used)
+  const bool checkScalePalette = SEGMENT.check3;           // scale palette to bar height / segment
+
+  const uint8_t darkenBar = constrain(constrain(sliderContrast, 0, 16) * 16, 0, 255);  // slider 0..16 maps to 0..255, then stays at 255
+
+  constexpr unsigned dataSize = sizeof(VuMeterState);
+  if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; // allocation failed
+  VuMeterState *vuState = reinterpret_cast<VuMeterState *>(SEGENV.data);
+
+  // Audio level (AudioReactive, or sound simulation fallback like core Grav* effects)
+  um_data_t *um_data;
+  if (!UsermodManager::getUMData(&um_data, USERMOD_ID_AUDIOREACTIVE)) {
+    um_data = simulateSound(SEGMENT.soundSim);
+  }
+  // volumeSmth is float from AR; convert once per frame to integer 0..255
+  const uint16_t volumeLevel = constrain((int)(*(float *)um_data->u_data[0]), 0, 255);
+  const uint16_t volumeLevelScaled = (volumeLevel * sliderSensitivity) / 128; // 0..510
+  // Peak marker needs one pixel of headroom; without it the bar may fill the segment.
+  const uint16_t maxBar = checkFallOff ? (SEGLEN - 1) : SEGLEN;
+  const uint16_t maxBar88 = maxBar << 8;
+  // Map 0..255 input onto 0..maxBar in 8.8 (use min(scaled,255) so overshoot from sensitivity still saturates)
+  const uint16_t volumeClamped = volumeLevelScaled > 255 ? 255 : volumeLevelScaled;
+  const uint16_t target88 = maxBar ? (uint16_t)(((uint32_t)volumeClamped * maxBar88) / 255) : 0;
+
+  // Asymmetric 8.8 EMA: rise uses a stronger blend than fall. Slider still slows both;
+  // smoothing=255 keeps a 1/256 step so the bar can still reach the target.
+  const uint16_t oldAmplitude = vuState->smoothBar >> 8;
+  const int32_t delta = (int32_t)target88 - (int32_t)vuState->smoothBar;
+  const uint16_t alpha = (delta > 0)
+    ? (uint16_t)(256 - (sliderSmoothing >> 1))                 // grow: (256 - s/2) / 256
+    : (uint16_t)max(1, (256 - sliderSmoothing) >> 1);           // fall: half the former rate
+  vuState->smoothBar = (uint16_t)((int32_t)vuState->smoothBar + (delta * alpha) / 256);
+  if (vuState->smoothBar > maxBar88) vuState->smoothBar = maxBar88;
+  const uint16_t amplitude = vuState->smoothBar >> 8;
+
+
+  SEGMENT.fade_out(249);
+
+  uint8_t blend;
+  if (sliderAudioSensitivity > 0) {
+    // Integer approx of previous float brightness path (once per frame)
+    const uint16_t v = volumeLevel > 180 ? 255 : (volumeLevel * 255) / 180; // 0..255
+    const uint16_t audioBri = 32 + ((uint32_t)v * (255 - 32)) / 255;
+    // quadratic sensitivity scale in Q8: (s/255)^2 -> (s*s)/255
+    const uint16_t scaleQ8 = ((uint16_t)sliderAudioSensitivity * sliderAudioSensitivity) / 255; // 0..255
+    const uint16_t barBrightness = 255 - ((uint32_t)(255 - audioBri) * scaleQ8) / 255; // lerp 255 -> audioBri
+    // alpha ~ map(s, 0..255, ~26..128) in Q8 (was 0.1..0.5)
+    const uint16_t alphaQ8 = 26 + ((uint16_t)sliderAudioSensitivity * (128 - 26)) / 255;
+    const int32_t bDelta = ((int32_t)barBrightness << 8) - (int32_t)vuState->smoothBrightness;
+    vuState->smoothBrightness = (uint16_t)((int32_t)vuState->smoothBrightness + (bDelta * alphaQ8) / 256);
+    blend = vuState->smoothBrightness >> 8;
+  } else {
+    // no need spend cycles on the calculation, if slider is 0, then its always 255
+    blend = 255;
+  }
+
+  // Noise params precomputed outside the LED loop (Q8 height scale)
+  uint32_t noiseHeightQ8 = 0;
+  uint16_t noiseTimebase = 0;
+  if (checkNoise) {
+    // noiseTimeFactor ~= 4 + smoothing*32/255
+    // the factors and offsets here come from trial and error
+    const uint16_t noiseTimeFactor = 4 + ((uint16_t)sliderSmoothing * 32) / 255;
+    noiseTimebase = (uint16_t)(strip.now / noiseTimeFactor);
+
+    noiseHeightQ8 = (256UL * (143055UL - sliderSmoothing)) / (255UL * (uint32_t)SEGLEN);
+  }
+
+  // **** draw bar loop (integer only) ****
+  for (int i = 0; i < (int)amplitude; i++) {
+    uint8_t colorindex;
+    if (checkNoise) {
+      colorindex = perlin8((uint16_t)(((uint32_t)i * noiseHeightQ8) >> 8) + noiseTimebase, 5000);
+      if (checkScalePalette) {
+        // Map noise onto the palette slice for the current bar height
+        const uint8_t maxIdx = amplitude ? (uint8_t)(((uint32_t)i * 255) / amplitude) : 0;
+        colorindex = map(colorindex, 0, 255, 0, maxIdx);
+      }
+    } else if (checkScalePalette) {
+      colorindex = (amplitude > 1) ? (uint8_t)(((uint32_t)i * 255) / (amplitude - 1)) : 0;
+    } else {
+      colorindex = (SEGLEN > 1) ? (uint8_t)(((uint32_t)i * 255) / (SEGLEN - 1)) : 0;
+    }
+    uint8_t blendPixel = blend;
+    // Tip antialias from 8.8 fraction; skip when bar fills the segment
+    if (i == (int)amplitude - 1 && amplitude < SEGLEN) {
+      const uint8_t frac8 = vuState->smoothBar & 0xFF;
+      blendPixel = (uint8_t)(((uint16_t)blend * frac8) >> 8);
+    }
+    uint32_t targetColor = SEGMENT.color_from_palette(colorindex, false, PALETTE_SOLID_WRAP, 0);
+    targetColor = color_blend(0, targetColor, darkenBar);
+    SEGMENT.setPixelColor(i, color_blend(SEGCOLOR(1), targetColor, blendPixel));
+  }
+  for (int i = amplitude; i <= oldAmplitude && i < (int)SEGLEN; i++) {
+    // draw a background pixel up to the previous amplitude, to ensure older pixels are cleanly deleted
+    SEGMENT.setPixelColor(i, SEGCOLOR(1));
+  }
+
+  // Draw falling top pixel (8.8 fixed-point physics + draw)
+  if (checkFallOff) {
+    // slider 16..32 maps to 255..0; 0-15 stays at 255 (slight overlap where both are 255)
+    const uint8_t darkenTopDot = constrain(constrain(32 - sliderContrast, 0, 16) * 16, 0, 255);
+    const uint32_t peakTarget88 = (uint32_t)amplitude << 8;
+    const uint32_t peakOffset88 = 1u << 8;
+    const uint32_t maxTop88 = (SEGLEN > 0) ? ((uint32_t)(SEGLEN - 1) << 8) : 0;
+
+    if (peakTarget88 > vuState->topLED) {
+      // Hop: negative velocity proportional to rise / SEGLEN to make the TopPixel jump a bit
+      const int32_t diff88 = (int32_t)peakTarget88 - (int32_t)vuState->topLED;
+      const int32_t hop = -(((int32_t)sliderGravity * diff88) / (2 * (int32_t)SEGLEN));
+
+      vuState->fallVelocity = (int16_t)constrain(hop, -32767, 32767);
+      vuState->topLED = min(peakTarget88 + peakOffset88, maxTop88);
+    } else if (peakTarget88 + peakOffset88 < vuState->topLED) {
+      const int16_t fallAccel88 = 4 + ((uint32_t)sliderGravity * sliderGravity * 252) / (255u * 255u);
+      vuState->fallVelocity = (int16_t)constrain((int32_t)vuState->fallVelocity + fallAccel88, -32767, 32767);
+
+      // Move by velocity / TOP_FALL_OFF_SMOOTHING
+      int32_t newTop = (int32_t)vuState->topLED - ((int32_t)vuState->fallVelocity / TOP_FALL_OFF_SMOOTHING);
+      if (newTop < 0) { newTop = 0; vuState->fallVelocity = 0; }
+      if (newTop > (int32_t)maxTop88) newTop = maxTop88;
+      vuState->topLED = (uint32_t)newTop;
+    }
+
+
+    uint32_t color;
+    if (SEGCOLOR(2) != 0) {
+      color = SEGCOLOR(2);
+    } else {
+      const uint8_t topColorIdx = (SEGLEN > 1)
+        ? (uint8_t)(((uint32_t)(vuState->topLED >> 8) * 255u) / (SEGLEN - 1))
+        : 0;
+      color = SEGMENT.color_from_palette(topColorIdx, false, PALETTE_SOLID_WRAP, 0);
+    }
+    color = color_blend(0, color, darkenTopDot);
+
+    // Hide at/below peakOffset when no bar; do not draw outside SEGLEN
+    if (vuState->topLED >= peakOffset88 && (vuState->topLED >> 8) < SEGLEN) {
+      const uint16_t pos = vuState->topLED >> 8;
+      const uint8_t frac8 = vuState->topLED & 0xFF;
+      const uint8_t wUp = gamma8inv(frac8);
+      const uint8_t wDn = gamma8inv(255 - frac8);
+      if (wDn)
+        SEGMENT.setPixelColor(pos, color_blend(SEGCOLOR(1), color, wDn));
+      if (wUp && pos + 1 < SEGLEN)
+        SEGMENT.setPixelColor(pos + 1, color_blend(SEGCOLOR(1), color, wUp));
+    }
+  }
+}
+static const char _data_FX_MODE_VU_METER[] PROGMEM = "VU Meter@Smoothing,Sensitivity,Gravity,Dynamic Brightness,Contrast Top/Bar,Show Top Pixel,Noise,Scale Palette;!,!,To;!;1v;ix=70,sx=8,c1=128,c2=200,c3=16,o1=1,o2=0,o3=0,m12=2,si=0";
+
+
 
 /////////////////////
 //  UserMod Class  //
@@ -1631,6 +1808,7 @@ class UserFxUsermod : public Usermod {
     strip.addEffect(255, &mode_2D_perlinscape, _data_FX_MODE_2D_PERLINSCAPE);
     strip.addEffect(255, &mode_dissolveplus, _data_FX_MODE_DISSOLVEPLUS);
     strip.addEffect(255, &mode_2D_jackolantern, _data_FX_MODE_2D_JACKOLANTERN);
+    strip.addEffect(255, &mode_vu_meter, _data_FX_MODE_VU_METER);
 
     ////////////////////////////////////////
     //  add your effect function(s) here  //
