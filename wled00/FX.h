@@ -370,8 +370,9 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define FX_MODE_2DANALOGCLOCK          220  // new in 16.1
 #define FX_MODE_MORSECODE              221
 #define FX_MODE_XMASTWINKLE            222
+#define FX_MODE_FIRE_2012_MUSIC        223  // audio variant of Fire 2012; only available when Fire 2012 is (not replaced by Particle System)
 
-#define MODE_COUNT                     223
+#define MODE_COUNT                     224
 
 
 #define TRANSITION_FADE            0x00  // universal
