@@ -888,18 +888,13 @@ class WS2812FX {
       _lastShow(0),
       _lastServiceShow(0)
     {
-      _mode.reserve(_modeCount);     // allocate memory to prevent initial fragmentation (does not increase size())
-      _modeData.reserve(_modeCount); // allocate memory to prevent initial fragmentation (does not increase size())
-      if (_mode.capacity() <= 1 || _modeData.capacity() <= 1) _modeCount = 1; // memory allocation failed only show Solid
-      else setupEffectData();
     }
 
     ~WS2812FX() {
       p_free(_pixels);
       p_free(_pixelCCT); // just in case
       d_free(customMappingTable);
-      _mode.clear();
-      _modeData.clear();
+      _customModes.clear();
       _segments.clear();
 #ifndef WLED_DISABLE_2D
       panel.clear();
@@ -1022,8 +1017,8 @@ class WS2812FX {
     } // ignores mapping table
     inline uint32_t getLastShow() const             { return _lastShow; }                 // returns millis() timestamp of last strip.show() call
 
-    const char *getModeData(unsigned id = 0) const  { return (id && id < _modeCount) ? _modeData[id] : PSTR("Solid"); }
-    inline const char **getModeDataSrc()            { return &(_modeData[0]); }           // vectors use arrays for underlying data
+    const char *getModeData(unsigned id = 0) const;
+    const char **getModeDataSrc();
 
     Segment&        getSegment(unsigned id);
     inline Segment& getFirstSelectedSeg() { return _segments[getFirstSelectedSegId()]; }  // returns reference to first segment that is "selected"
@@ -1095,9 +1090,15 @@ class WS2812FX {
     bool _hasWhiteChannel ;
     bool _triggered;
 
-    uint8_t                  _modeCount;
-    std::vector<mode_ptr>    _mode;     // SRAM footprint: 4 bytes per element
-    std::vector<const char*> _modeData; // mode (effect) name and its slider control data array
+    struct CustomMode {
+      uint8_t     id;
+      mode_ptr    fcn;
+      const char *data;
+    };
+    mode_ptr getModeFn(unsigned id) const;
+
+    uint8_t                 _modeCount;
+    std::vector<CustomMode> _customModes; // only populated when usermods call addEffect(); built-in modes live in PROGMEM
 
     uint8_t _segment_index;
     uint8_t _mainSegment;
