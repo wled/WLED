@@ -727,6 +727,20 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     CJSON(hueIP[i], if_hue_ip[i]);
 #endif
 
+#ifdef WLED_ENABLE_SYSLOG
+  JsonObject if_syslog = interfaces["syslog"];
+  CJSON(syslogEnabled, if_syslog["en"]);
+  char newSyslogHost[sizeof(syslogHost)];
+  strlcpy(newSyslogHost, syslogHost, sizeof(newSyslogHost));
+  getStringFromJson(newSyslogHost, if_syslog[F("host")], sizeof(newSyslogHost));
+  int newSyslogPort = if_syslog["port"] | syslogPort;
+  if (newSyslogPort < 1 || newSyslogPort > 65535) newSyslogPort = syslogPort;
+  // begin() also drops the cached IP address of the previous host
+  if (newSyslogPort != syslogPort || strcmp(newSyslogHost, syslogHost) != 0) {
+    Syslog.begin(newSyslogHost, newSyslogPort, syslogFacility, syslogSeverity, syslogProtocol);
+  }
+#endif
+
   JsonObject if_ntp = interfaces[F("ntp")];
   CJSON(ntpEnabled, if_ntp["en"]);
   getStringFromJson(ntpServerName, if_ntp[F("host")], 33); // "1.wled.pool.ntp.org"
@@ -1305,6 +1319,13 @@ void serializeConfig(JsonObject root) {
   for (unsigned i = 0; i < 4; i++) {
     if_hue_ip.add(hueIP[i]);
   }
+#endif
+
+#ifdef WLED_ENABLE_SYSLOG
+  JsonObject if_syslog = interfaces.createNestedObject("syslog");
+  if_syslog["en"]    = syslogEnabled;
+  if_syslog["host"]  = syslogHost;
+  if_syslog["port"]  = syslogPort;
 #endif
 
   JsonObject if_ntp = interfaces.createNestedObject("ntp");

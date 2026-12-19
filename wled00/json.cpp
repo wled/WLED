@@ -372,7 +372,18 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
   bool stateResponse = root[F("v")] | false;
 
   #if defined(WLED_DEBUG) && defined(WLED_DEBUG_HOST)
-  netDebugEnabled = root[F("debug")] | netDebugEnabled;
+    netDebugEnabled = root[F("debug")] | netDebugEnabled;
+  #elif defined(WLED_DEBUG) && defined(WLED_ENABLE_SYSLOG)
+    // Only a real change of "debug" is saved: this runs for every state request,
+    // and writing cfg.json each time wears the flash.
+    if (!root[F("debug")].isNull()) {
+      bool newSyslogEnabled = root[F("debug")] | syslogEnabled;
+      if (newSyslogEnabled != syslogEnabled) {
+        syslogEnabled = newSyslogEnabled;
+        configNeedsWrite = true;
+        DEBUG_PRINTF_P(PSTR("Syslog: %s\n"), syslogEnabled ? PSTR("ENABLED") : PSTR("DISABLED") );
+      }
+    }
   #endif
 
   bool onBefore = bri;
@@ -901,6 +912,9 @@ void serializeInfo(JsonObject root)
     #ifdef WLED_DEBUG_HOST
     os |= 0x0100;
     if (!netDebugEnabled) os &= ~0x0080;
+    #elif defined(WLED_ENABLE_SYSLOG)
+    os |= 0x0100;
+    if (!syslogEnabled) os &= ~0x0080;
     #endif
   #endif
   #ifndef WLED_DISABLE_ALEXA
