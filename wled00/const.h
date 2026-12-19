@@ -63,9 +63,6 @@ constexpr size_t  WLED_MAX_USERMOD_PALETTES     = WLED_USERMOD_PALETTE_ID_BASE -
 #endif
 
 #ifdef ESP8266
-  #ifndef WLED_DISABLE_PHYSMAP
-    #define WLED_DISABLE_PHYSMAP            // skip 3 B/px physical->segment lookup cache on ESP8266 to save DRAM
-  #endif
   #define WLED_MAX_DIGITAL_CHANNELS 8
   #define WLED_MAX_RMT_CHANNELS     0       // ESP8266 does not have RMT nor I2S
   #define WLED_MAX_PARHW_CHANNELS   0
@@ -420,7 +417,6 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define TYPE_NET_DDP_RGB         80            //network DDP RGB bus (master broadcast bus)
 #define TYPE_NET_E131_RGB        81            //network E131 RGB bus (master broadcast bus, unused)
 #define TYPE_NET_ARTNET_RGB      82            //network ArtNet RGB bus (master broadcast bus, unused)
-#define TYPE_VIRTUAL_NULL        83            //virtual RGB bus that keeps a pixel buffer but sends nothing (testing, usermod mirrors)
 #define TYPE_NET_DDP_RGBW        88            //network DDP RGBW bus (master broadcast bus)
 #define TYPE_NET_ARTNET_RGBW     89            //network ArtNet RGB bus (master broadcast bus, unused)
 #define TYPE_VIRTUAL_MAX         95
@@ -568,7 +564,6 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define JSON_LOCK_LEDMAP_ENUM     21
 #define JSON_LOCK_REMOTE          22
 #define JSON_LOCK_OTA             23
-#define JSON_LOCK_MSG_HANDLER     24
 
 // Timer mode types
 #define NL_MODE_SET               0            //After nightlight time elapsed, set to target brightness

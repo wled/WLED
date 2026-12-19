@@ -1,13 +1,9 @@
-# Looking for the example usermod?
+# Usermods API v2 example usermod
 
-The annotated example has moved to its own repository:
+In this usermod file you can find the documentation on how to take advantage of the new version 2 usermods!
 
-**[github.com/wled/wled-usermod-example](https://github.com/wled/wled-usermod-example)**
+## Installation 
 
-Click **Use this template** on GitHub to create your own copy and start your own usermod. It contains a fully annotated implementation and a `library.json` template covering everything you need.
+Add `EXAMPLE` to `custom_usermods` in your PlatformIO environment and compile!
+_(You shouldn't need to actually install this, it does nothing useful)_
 
-For the full guide — enabling usermods, the `custom_usermods` build system, persistent settings, effects, and more — see:
-
-**[kno.wled.ge/advanced/custom-features](https://kno.wled.ge/advanced/custom-features/)**
-
-Please use the example repo above as the starting point for your own work.

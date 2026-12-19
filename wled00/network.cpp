@@ -334,16 +334,6 @@ void fillStr2MAC(uint8_t *mac, const char *str) {
   for (int i = 0; i < 6; i++) { *--mac = MAC & 0xFF; MAC >>= 8; }
 }
 
-#ifdef ARDUINO_ARCH_ESP32
-// Shim class to allow access to protected members of WiFiScanClass so we can extend the timeout
-namespace {
-  struct WifiScanAccessor : public WiFiScanClass {
-      static uint32_t& scanStarted() { return WiFiScanClass::_scanStarted; }
-      static uint32_t& scanTimeout() { return WiFiScanClass::_scanTimeout; }
-      static uint16_t& scanCount()  { return WiFiScanClass::_scanCount; };
-  };
-}
-#endif
 
 // performs asynchronous scan for available networks (which may take couple of seconds to finish)
 // returns configured WiFi ID with the strongest signal (or default if no configured networks available)
@@ -357,39 +347,28 @@ int findWiFi(bool doScan) {
 
   if (doScan || status == WIFI_SCAN_FAILED) {
     DEBUG_PRINTF_P(PSTR("WiFi: Scan started. @ %lus\n"), millis()/1000);
-    WiFi.disconnect(); // make sure we're not trying to reconnect to a network while scanning
-    status = WiFi.scanNetworks(true);  // start scanning in asynchronous mode (will delete old scan)
-#ifdef ARDUINO_ARCH_ESP32    
-    // the Arduino core can be overly aggressive with its scan timeout if we're busy with the CPU.  Be more generous.
-    if (status == WIFI_SCAN_RUNNING) {
-      WifiScanAccessor::scanTimeout() += 5000;
-    }
-#endif
-  }
-  
-  if (status >= 0) {   // status contains number of found networks (including duplicate SSIDs with different BSSID)
+    WiFi.scanNetworks(true);  // start scanning in asynchronous mode (will delete old scan)
+  } else if (status >= 0) {   // status contains number of found networks (including duplicate SSIDs with different BSSID)
     DEBUG_PRINTF_P(PSTR("WiFi: Found %d SSIDs. @ %lus\n"), status, millis()/1000);
     int rssi = -9999;
     size_t selected = (static_cast<size_t>(selectedWiFi) < multiWiFi.size()) ? static_cast<size_t>(selectedWiFi) : 0; // ensure valid starting index
     for (int o = 0; o < status; o++) {
       DEBUG_PRINTF_P(PSTR(" SSID: %s (BSSID: %s) RSSI: %ddB\n"), WiFi.SSID(o).c_str(), WiFi.BSSIDstr(o).c_str(), WiFi.RSSI(o));
-      for (unsigned n = 0; n < multiWiFi.size(); n++) {
+      for (unsigned n = 0; n < multiWiFi.size(); n++)
         if (!strcmp(WiFi.SSID(o).c_str(), multiWiFi[n].clientSSID)) {
           bool foundBSSID = memcmp(multiWiFi[n].bssid, WiFi.BSSID(o), 6) == 0;
           // find the WiFi with the strongest signal (but keep priority of entry if signal difference is not big)
-          // essentially give a bonus to higher priority wifis
-          if (foundBSSID || ((WiFi.RSSI(o) + ((int)n < selected ? 10 : 0)) > rssi)) {
+          if (foundBSSID || (n < selected && WiFi.RSSI(o) > rssi-10) || WiFi.RSSI(o) > rssi) {
             rssi = foundBSSID ? 0 : WiFi.RSSI(o); // RSSI is only ever negative
             selected = n;
           }
           break;
         }
-      }
     }
     DEBUG_PRINTF_P(PSTR("WiFi: Selected SSID: %s RSSI: %ddB\n"), multiWiFi[selected].clientSSID, rssi);
     return selected;
   }
-  //DEBUG_PRINTF_P(PSTR("WiFi scan running: %d. @ %lus\n"), status, millis()/1000);
+  //DEBUG_PRINT(F("WiFi scan running."));
   return status; // scan is still running or there was an error
 }
 
@@ -431,9 +410,17 @@ void WiFiEvent(WiFiEvent_t event)
     case ARDUINO_EVENT_WIFI_STA_CONNECTED:
       // followed by IDLE and SCAN_DONE
       DEBUG_PRINTF_P(PSTR("WiFi-E: Connected! @ %lus\n"), millis()/1000);
+      wasConnected = true;
       break;
     case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
-      DEBUG_PRINTF_P(PSTR("WiFi-E: Disconnected! @ %lus - %d, %d\n"), millis()/1000, wasConnected, interfacesInited);    
+      if (wasConnected && interfacesInited) {
+        DEBUG_PRINTF_P(PSTR("WiFi-E: Disconnected! @ %lus\n"), millis()/1000);
+        if (interfacesInited && multiWiFi.size() > 1 && WiFi.scanComplete() >= 0) {
+          findWiFi(true); // reinit WiFi scan
+          forceReconnect = true;
+        }
+        interfacesInited = false;
+      }
       break;
   #ifdef ARDUINO_ARCH_ESP32
     case ARDUINO_EVENT_WIFI_READY:
@@ -488,6 +475,7 @@ void WiFiEvent(WiFiEvent_t event)
       // may be necessary to reconnect the WiFi when
       // ethernet disconnects, as a way to provide
       // alternative access to the device.
+      if (interfacesInited && WiFi.scanComplete() >= 0) findWiFi(true); // reinit WiFi scan
       forceReconnect = true;
       break;
     #endif

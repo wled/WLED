@@ -188,8 +188,8 @@
 				if(isHub75(t)) {
 					return;
 				}
-				// ignore IP address and other non-GPIO values of virtual types
-			  if (isVir(t)) return;
+				// ignore IP address
+			  if (isNet(t)) return;
 				// LED pin(s) must be assigned for non-virtual types
 				let pIdx = parseInt(LC.name.charAt(1)); // determine pin index (0 for L0, 1 for L1, etc.)
 				if (pIdx < numPins(t) && !isVir(t) && (LC.value === "" || LC.value === "-1")) {

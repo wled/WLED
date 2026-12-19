@@ -99,44 +99,6 @@ uint32_t IRAM_ATTR color_fade(uint32_t c1, uint8_t amount, bool video) {
   return (rb_scaled | wg_scaled);
 }
 
-static inline uint8_t _subtract  (uint8_t a, uint8_t b) { return b > a ? (b - a) : 0; }
-static inline uint8_t _difference(uint8_t a, uint8_t b) { return b > a ? (b - a) : (a - b); }
-static inline uint8_t _average   (uint8_t a, uint8_t b) { return (a + b) >> 1; }
-#if !defined(WLED_HAVE_FAST_int_DIVIDE)
-static inline uint8_t _multiply  (uint8_t a, uint8_t b) { return ((a * b) + 255) >> 8; } // faster than division on C3/C5 but slightly less accurate
-#else
-static inline uint8_t _multiply  (uint8_t a, uint8_t b) { return (a * b) / 255; }
-#endif
-static inline uint8_t _divide    (uint8_t a, uint8_t b) { return a > b ? (b * 255) / a : 255; }
-static inline uint8_t _lighten   (uint8_t a, uint8_t b) { return a > b ? a : b; }
-static inline uint8_t _darken    (uint8_t a, uint8_t b) { return a < b ? a : b; }
-static inline uint8_t _screen    (uint8_t a, uint8_t b) { return 255 - _multiply(~a,~b); }
-static inline uint8_t _overlay   (uint8_t a, uint8_t b) { return b < 128 ? 2 * _multiply(a,b) : (255 - 2 * _multiply(~a,~b)); }
-static inline uint8_t _hardlight (uint8_t a, uint8_t b) { return a < 128 ? 2 * _multiply(a,b) : (255 - 2 * _multiply(~a,~b)); }
-#if !defined(WLED_HAVE_FAST_int_DIVIDE)
-static inline uint8_t _softlight (uint8_t a, uint8_t b) { return (((b * b * (255 - 2 * a))) + ((2 * a * b + 256) << 8)) >> 16; }
-#else
-static inline uint8_t _softlight (uint8_t a, uint8_t b) { return (b * b * (255 - 2 * a) + 255 * 2 * a * b) / (255 * 255); }
-#endif
-static inline uint8_t _dodge     (uint8_t a, uint8_t b) { return _divide(~a,b); }
-static inline uint8_t _burn      (uint8_t a, uint8_t b) { return ~_divide(a,~b); }
-static inline uint8_t _dummy     (uint8_t a, uint8_t b) { return a; }
-
-uint32_t segblend_slow(uint8_t blendMode, uint32_t t, uint32_t b) {
-  typedef uint8_t(*FuncType)(uint8_t, uint8_t);
-  static const FuncType funcs[BLENDMODES] = {
-    _dummy,      _dummy,     _dummy,    _subtract,
-    _difference, _average,   _dummy,    _divide,
-    _lighten,    _darken,    _screen,   _overlay,
-    _hardlight,  _softlight, _dodge,    _burn,
-    _dummy
-  };
-  if (blendMode >= BLENDMODES) return t;
-  if (blendMode == 6) return RGBW32(_multiply(R(t),R(b)), _multiply(G(t),G(b)), _multiply(B(t),B(b)), _multiply(W(t),W(b)));
-  const FuncType func = funcs[blendMode];
-  return RGBW32(func(R(t),R(b)), func(G(t),G(b)), func(B(t),B(b)), func(W(t),W(b)));
-}
-
 /*
  * color adjustment in HSV color space (converts RGB to HSV and back), color conversions are not 100% accurate!
  * shifts hue, increase brightness, decreases saturation (if not black)
@@ -735,14 +697,12 @@ struct GammaCurve {
 // gamma lookup tables used for color correction (filled on 1st use (cfg.cpp & set.cpp), updated in BusManager::updateGammaUse())
 uint8_t WLEDGamma::gammaT[256];
 uint8_t WLEDGamma::gammaT_inv[256];
-uint8_t WLEDGamma::gammaGen = 0;
 
 // re-calculates & fills gamma tables
 void WLEDGamma::calcGammaTable(float gamma)
 {
   const GammaCurve curve(gamma);
   curve.fillTables(gammaT, gammaT_inv);
-  gammaGen++;
 }
 
 uint32_t WLEDGamma::inverseGamma32(uint32_t color)
