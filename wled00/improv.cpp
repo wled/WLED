@@ -198,7 +198,7 @@ void sendImprovIPRPCResult(ImprovRPCType type) {
   {
     char urlStr[64];
     IPAddress localIP = WLEDNetwork.localIP();
-    unsigned len = sprintf(urlStr, "http://%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
+    unsigned len = sprintf_P(urlStr, PSTR("http://%d.%d.%d.%d"), localIP[0], localIP[1], localIP[2], localIP[3]);
     if (len > 24) return; //sprintf fail?
     const char *str[1] = {urlStr};
     sendImprovRPCResult(type, 1, str);

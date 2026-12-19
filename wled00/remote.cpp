@@ -53,10 +53,10 @@ static int brightnessBeforeNightMode = NIGHT_MODE_DEACTIVATED;
 static int16_t ESPNowButton = -1; // set in callback if new button value is received
 
 // Pulled from the IR Remote logic but reduced to 10 steps with a constant of 3
-static const byte brightnessSteps[] = {
+static const byte brightnessSteps[] PROGMEM = {
   6, 9, 14, 22, 33, 50, 75, 113, 170, 255
 };
-static const size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(byte);
+constexpr size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(byte);
 
 inline bool nightModeActive() {
   return brightnessBeforeNightMode != NIGHT_MODE_DEACTIVATED;
@@ -82,8 +82,9 @@ static void brightnessUp() {
   if (nightModeActive()) return;
   // dumb incremental search is efficient enough for so few items
   for (unsigned index = 0; index < numBrightnessSteps; ++index) {
-    if (brightnessSteps[index] > bri) {
-      bri = brightnessSteps[index];
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step > bri) {
+      bri = step;
       break;
     }
   }
@@ -95,8 +96,9 @@ static void brightnessDown() {
   if (nightModeActive()) return;
   // dumb incremental search is efficient enough for so few items
   for (int index = numBrightnessSteps - 1; index >= 0; --index) {
-    if (brightnessSteps[index] < bri) {
-      bri = brightnessSteps[index];
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step < bri) {
+      bri = step;
       break;
     }
   }
@@ -132,7 +134,7 @@ static bool remoteJson(int button)
 
   if (!requestJSONBufferLock(JSON_LOCK_REMOTE)) return false;
 
-  sprintf_P(objKey, PSTR("\"%d\":"), button);
+  sprintf(objKey, "\"%d\":", button);
 
   unsigned long start = millis();
   while (strip.isUpdating() && millis()-start < ESPNOW_BUSWAIT_TIMEOUT) yield(); // wait for strip to finish updating, accessing FS during sendout causes glitches
@@ -152,7 +154,7 @@ static bool remoteJson(int button)
 
   if (jsonCmdObj.isNull())  // we could also use: fdo["cmd"].is<String>()
   {
-    if (cmdStr.startsWith("!")) {
+    if (cmdStr[0] == '!') {
       // call limited set of C functions
       if (cmdStr.startsWith(F("!incBri"))) {
         brightnessUp();

@@ -34,10 +34,10 @@ static uint8_t lastIR6ColourIdx = 0;
 // print("%d values: %s" % (len(result), result))
 //
 // It would be hard to maintain repeatable steps if calculating this on the fly.
-const uint8_t brightnessSteps[] = {
+static const uint8_t brightnessSteps[] PROGMEM = {
   5, 7, 9, 12, 16, 20, 26, 34, 43, 56, 72, 93, 119, 154, 198, 255
 };
-const size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(uint8_t);
+constexpr size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(uint8_t);
 
 // increment `bri` to the next `brightnessSteps` value
 static void incBrightness()
@@ -45,9 +45,10 @@ static void incBrightness()
   // dumb incremental search is efficient enough for so few items
   for (unsigned index = 0; index < numBrightnessSteps; ++index)
   {
-    if (brightnessSteps[index] > bri)
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step > bri)
     {
-      bri = brightnessSteps[index];
+      bri = step;
       lastRepeatableAction = ACTION_BRIGHT_UP;
       break;
     }
@@ -60,9 +61,10 @@ static void decBrightness()
   // dumb incremental search is efficient enough for so few items
   for (int index = numBrightnessSteps - 1; index >= 0; --index)
   {
-    if (brightnessSteps[index] < bri)
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step < bri)
     {
-      bri = brightnessSteps[index];
+      bri = step;
       lastRepeatableAction = ACTION_BRIGHT_DOWN;
       break;
     }
@@ -585,7 +587,7 @@ static void decodeIRJson(uint32_t code)
 
   if (jsonCmdObj.isNull())  // we could also use: fdo["cmd"].is<String>()
   {
-    if (cmdStr.startsWith("!")) {
+    if (cmdStr[0] == '!') {
       // call limited set of C functions
       if (cmdStr.startsWith(F("!incBri"))) {
         lastValidCode = code;
@@ -602,7 +604,7 @@ static void decodeIRJson(uint32_t code)
     } else {
       // HTTP API command
       String apireq = "win"; apireq += '&';                        // reduce flash string usage
-      if (cmdStr.indexOf("~") > 0 || fdo["rpt"]) lastValidCode = code; // repeatable action
+      if (cmdStr.indexOf('~') > 0 || fdo["rpt"]) lastValidCode = code; // repeatable action
       if (!cmdStr.startsWith(apireq)) cmdStr = apireq + cmdStr;    // if no "win&" prefix
       if (!irApplyToAllSelected && cmdStr.indexOf(F("SS="))<0) {
         char tmp[10];

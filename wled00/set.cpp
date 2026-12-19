@@ -150,7 +150,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     linked_remotes.clear();  // clear old remotes
     for (size_t n = 0; n < 10; n++) {
       char rm[4];
-      snprintf(rm, sizeof(rm), "RM%d", n); // "RM0" to "RM9"
+      snprintf_P(rm, sizeof(rm), PSTR("RM%d"), n); // "RM0" to "RM9"
       if (request->hasArg(rm)) {
         const String& arg = request->arg(rm);
         if (arg.isEmpty()) continue;
@@ -725,7 +725,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     }
 
     // Check if any OTA-related settings are being changed
-    bool otaSettingsChanged = (request->hasArg(F("NO")) != otaLock) ||
+    bool otaSettingsChanged = (request->hasArg("NO") != otaLock) ||
                                (request->hasArg(F("OW")) != wifiLock) ||
                                #ifndef WLED_DISABLE_OTA
                                (request->hasArg(F("AO")) != aOtaEnabled) ||
@@ -755,7 +755,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     if (pwdCorrect) //allow changes if correct pwd or no ota active
     {
-      otaLock = request->hasArg(F("NO"));
+      otaLock = request->hasArg("NO");
       wifiLock = request->hasArg(F("OW"));
       #ifndef WLED_DISABLE_OTA
       aOtaEnabled = request->hasArg(F("AO"));
@@ -782,7 +782,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     if (t>0 && t<513) {
       DMXGap = t;
     }
-    t = request->arg(F("SL")).toInt();
+    t = request->arg("SL").toInt();
     if (t>=0 && t < MAX_LEDS) {
       DMXStartLED = t;
     }
@@ -913,7 +913,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         } else {
           String type = subObj[name].as<String>();  // get previously stored value as a type
           if (subObj[name].is<bool>())   subObj[name] = true;   // checkbox/boolean
-          else if (type == "number") {
+          else if (type == F("number")) {
             value.replace(",",".");      // just in case conversion
             if (value.indexOf(".") >= 0) subObj[name] = value.toFloat();  // we do have a float
             else                         subObj[name] = value.toInt();    // we may have an int

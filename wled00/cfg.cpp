@@ -118,8 +118,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       char anonIdent[65] = "";
       char ident[65] = "";
       CJSON(encType, wifi[F("enc_type")]);
-      getStringFromJson(anonIdent, wifi["e_anon_ident"], 65);
-      getStringFromJson(ident, wifi["e_ident"], 65);
+      getStringFromJson(anonIdent, wifi[F("e_anon_ident")], 65);
+      getStringFromJson(ident, wifi[F("e_ident")], 65);
       multiWiFi[n].encryptionType = encType;
       strlcpy(multiWiFi[n].enterpriseAnonIdentity, anonIdent, 65);
       strlcpy(multiWiFi[n].enterpriseIdentity, ident, 65);
@@ -545,7 +545,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   if (serialBaud < 96 || serialBaud > 15000) serialBaud = 1152;
   updateBaudRate(serialBaud *100);
 
-  JsonArray hw_if_i2c = hw[F("if")][F("i2c-pin")];
+  JsonArray hw_if_i2c = hw["if"]["i2c-pin"];
   CJSON(i2c_sda, hw_if_i2c[0]);
   CJSON(i2c_scl, hw_if_i2c[1]);
   PinManagerPinType i2c[2] = { { i2c_sda, true }, { i2c_scl, true } };
@@ -560,7 +560,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     i2c_sda = -1;
     i2c_scl = -1;
   }
-  JsonArray hw_if_spi = hw[F("if")][F("spi-pin")];
+  JsonArray hw_if_spi = hw["if"]["spi-pin"];
   CJSON(spi_mosi, hw_if_spi[0]);
   CJSON(spi_sclk, hw_if_spi[1]);
   CJSON(spi_miso, hw_if_spi[2]);
@@ -629,7 +629,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(useESPNowSync, if_sync[F("espnow")]);
 #endif
 
-  JsonObject if_sync_recv = if_sync[F("recv")];
+  JsonObject if_sync_recv = if_sync["recv"];
   CJSON(receiveNotificationBrightness, if_sync_recv["bri"]);
   CJSON(receiveNotificationColor, if_sync_recv["col"]);
   CJSON(receiveNotificationEffects, if_sync_recv["fx"]);
@@ -727,7 +727,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     CJSON(hueIP[i], if_hue_ip[i]);
 #endif
 
-  JsonObject if_ntp = interfaces[F("ntp")];
+  JsonObject if_ntp = interfaces["ntp"];
   CJSON(ntpEnabled, if_ntp["en"]);
   getStringFromJson(ntpServerName, if_ntp[F("host")], 33); // "1.wled.pool.ntp.org"
   CJSON(currentTimezone, if_ntp[F("tz")]);
@@ -736,12 +736,12 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   CJSON(longitude, if_ntp[F("ln")]);
   CJSON(latitude, if_ntp[F("lt")]);
 
-  JsonObject ol = doc[F("ol")];
+  JsonObject ol = doc["ol"];
   CJSON(overlayCurrent ,ol[F("clock")]); // 0
   CJSON(countdownMode, ol[F("cntdwn")]);
 
   CJSON(overlayMin, ol["min"]);
-  CJSON(overlayMax, ol[F("max")]);
+  CJSON(overlayMax, ol["max"]);
   CJSON(analogClock12pixel, ol[F("o12pix")]);
   CJSON(analogClock5MinuteMarks, ol[F("o5m")]);
   CJSON(analogClockSecondsTrail, ol[F("osec")]);
@@ -775,17 +775,17 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
         }
       }
 
-      int8_t m = timer[F("min")] | 0;
-      uint8_t p = timer[F("macro")] | 0;
+      int8_t m = timer["min"] | 0;
+      uint8_t p = timer["macro"] | 0;
       uint8_t dow = timer[F("dow")] | 127;
-      uint8_t wd = (dow << 1) | ((timer[F("en")] | 0) ? 1 : 0);
+      uint8_t wd = (dow << 1) | ((timer["en"] | 0) ? 1 : 0);
       uint8_t ms = 1, me = 12, ds = 1, de = 31;
-      JsonObject start = timer[F("start")];
+      JsonObject start = timer["start"];
       if (!start.isNull()) {
         ms = start[F("mon")] | 1;
         ds = start[F("day")] | 1;
       }
-      JsonObject end = timer[F("end")];
+      JsonObject end = timer["end"];
       if (!end.isNull()) {
         me = end[F("mon")] | 12;
         de = end[F("day")] | 31;
@@ -1094,8 +1094,9 @@ void serializeConfig(JsonObject root) {
     setConfigValue(ins, F("drv"), bus->getDriverType());
     setConfigValue(ins, F("text"), bus->getCustomText());
     setConfigValue(ins, F("bsf"), bus->getBusSpeedFactor());
-    if (bus->isDigital() && !bus->is2Pin()) { // always store full wire layout & timings for single-wire digital buses
-      const WLEDpixelBus::BusProperties& cb = bus->getBusProperties();
+    const WLEDpixelBus::BusProperties *cbp = bus->getBusProperties();
+    if (bus->isDigital() && !bus->is2Pin() && cbp) { // always store full wire layout & timings for single-wire digital buses
+      const WLEDpixelBus::BusProperties &cb = *cbp;
       if (cb.custom) setConfigValue(ins, "cst", true);
       setConfigValue(ins, "cch", cb.numChannels);
       JsonArray cmap = ins.createNestedArray("cmap");
@@ -1168,7 +1169,7 @@ void serializeConfig(JsonObject root) {
 
   setConfigValue(hw, F("baud"), serialBaud);
 
-  JsonObject hw_if = hw.createNestedObject(F("if"));
+  JsonObject hw_if = hw.createNestedObject("if");
   JsonArray hw_if_i2c = hw_if.createNestedArray("i2c-pin");
   hw_if_i2c.add(i2c_sda);
   hw_if_i2c.add(i2c_scl);
@@ -1216,7 +1217,7 @@ void serializeConfig(JsonObject root) {
   setConfigValue(if_sync, F("espnow"), useESPNowSync);
 #endif
 
-  JsonObject if_sync_recv = if_sync.createNestedObject(F("recv"));
+  JsonObject if_sync_recv = if_sync.createNestedObject("recv");
   setConfigValue(if_sync_recv, "bri", receiveNotificationBrightness);
   setConfigValue(if_sync_recv, "col", receiveNotificationColor);
   setConfigValue(if_sync_recv, "fx", receiveNotificationEffects);
@@ -1296,7 +1297,7 @@ void serializeConfig(JsonObject root) {
   setConfigValue(if_hue, "id", huePollLightId);
   setConfigValue(if_hue, F("iv"), huePollIntervalMs / 100);
 
-  JsonObject if_hue_recv = if_hue.createNestedObject(F("recv"));
+  JsonObject if_hue_recv = if_hue.createNestedObject("recv");
   setConfigValue(if_hue_recv, "on", hueApplyOnOff);
   setConfigValue(if_hue_recv, "bri", hueApplyBri);
   setConfigValue(if_hue_recv, "col", hueApplyColor);
@@ -1321,7 +1322,7 @@ void serializeConfig(JsonObject root) {
   setConfigValue(ol, F("cntdwn"), countdownMode);
 
   setConfigValue(ol, "min", overlayMin);
-  setConfigValue(ol, F("max"), overlayMax);
+  setConfigValue(ol, "max", overlayMax);
   setConfigValue(ol, F("o12pix"), analogClock12pixel);
   setConfigValue(ol, F("o5m"), analogClock5MinuteMarks);
   setConfigValue(ol, F("osec"), analogClockSecondsTrail);
@@ -1340,15 +1341,15 @@ void serializeConfig(JsonObject root) {
     const Timer& t = ::timers[i];
     if (t.preset == 0 && t.hour == 0 && t.minute == 0) continue;
     JsonObject ti = timers_ins.createNestedObject();
-    setConfigValue(ti, F("en"), t.isEnabled() ? 1 : 0);
+    setConfigValue(ti, "en", t.isEnabled() ? 1 : 0);
     setConfigValue(ti, F("hour"), t.hour);
-    setConfigValue(ti, F("min"), t.minute);
-    setConfigValue(ti, F("macro"), t.preset);
+    setConfigValue(ti, "min", t.minute);
+    setConfigValue(ti, "macro", t.preset);
     setConfigValue(ti, F("dow"), t.weekdays >> 1);
-    JsonObject start = ti.createNestedObject(F("start"));
+    JsonObject start = ti.createNestedObject("start");
     setConfigValue(start, F("mon"), t.monthStart);
     setConfigValue(start, F("day"), t.dayStart);
-    JsonObject end = ti.createNestedObject(F("end"));
+    JsonObject end = ti.createNestedObject("end");
     setConfigValue(end, F("mon"), t.monthEnd);
     setConfigValue(end, F("day"), t.dayEnd);
   }
@@ -1452,7 +1453,7 @@ void serializeConfigSec() {
   JsonArray nw_ins = nw.createNestedArray("ins");
   for (size_t i = 0; i < multiWiFi.size(); i++) {
     JsonObject wifi = nw_ins.createNestedObject();
-    wifi[F("psk")] = multiWiFi[i].clientPass;
+    wifi["psk"] = multiWiFi[i].clientPass;
   }
 
   JsonObject ap = root.createNestedObject("ap");

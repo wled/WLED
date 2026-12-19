@@ -230,7 +230,7 @@ void getWLEDhostname(char* hostname, size_t maxLen, bool preferMDNS) {
 void prepareHostname(char* hostname, size_t maxLen)
 {
   if (maxLen <= 6) { strlcpy(hostname, "wled", maxLen); return; } // buffer too small (should not happen)
-  if (strncasecmp_P(serverDescription, PSTR("wled"), 4) == 0)     // avoid wled-WLED-... as a hostname
+  if (strncasecmp(serverDescription, "wled", 4) == 0)     // avoid wled-WLED-... as a hostname
     strlcpy(hostname, serverDescription, maxLen);
   else
     snprintf_P(hostname, maxLen, PSTR("wled-%s"), serverDescription);
@@ -394,10 +394,10 @@ uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLe
         char palName[33];
         strncpy_P(palName, ump.palName, sizeof(palName) - 1);
         palName[sizeof(palName) - 1] = '\0';
-        snprintf(dest, maxLen + 1, "%s: %s", base, palName);
+        snprintf_P(dest, maxLen + 1, PSTR("%s: %s"), base, palName);
       } else {
         // fallback: "UMName index" (e.g. "AudioReactive 1")
-        snprintf(dest, maxLen + 1, "%s %u", base, (unsigned)ump.palIndex);
+        snprintf_P(dest, maxLen + 1, PSTR("%s %u"), base, (unsigned)ump.palIndex);
       }
       return strlen(dest);
     }

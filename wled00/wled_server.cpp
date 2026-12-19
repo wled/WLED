@@ -332,7 +332,7 @@ static void handleUpload(AsyncWebServerRequest *request, const String& filename,
       doReboot = true;
       request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("Config restore ok.\nRebooting..."));
     } else {
-      if (filename.indexOf(F("palette")) >= 0 && filename.indexOf(F(".json")) >= 0) loadCustomPalettes();
+      if (filename.indexOf(F("palette")) >= 0 && filename.indexOf(".json") >= 0) loadCustomPalettes();
       request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("File Uploaded!"));
     }
     cacheInvalidate++;
@@ -367,7 +367,7 @@ static void createEditHandler() {
       bool first = true;
       AsyncResponseStream* response = request->beginResponseStream(FPSTR(CONTENT_TYPE_JSON));
       response->addHeader(FPSTR(s_cache_control), FPSTR(s_no_store));
-      response->addHeader(FPSTR(s_expires), F("0"));
+      response->addHeader(FPSTR(s_expires), "0");
       response->write('[');
 
       File rootdir = WLED_FS.open("/", "r");
@@ -413,17 +413,17 @@ static void createEditHandler() {
       return;
     }
 
-    if (func == "edit") {
+    if (func == F("edit")) {
       request->send(WLED_FS, path);
       return;
     }
 
-    if (func == "download") {
+    if (func == F("download")) {
       request->send(WLED_FS, path, String(), true);
       return;
     }
 
-    if (func == "delete") {
+    if (func == F("delete")) {
       if (!isTrustedSource(request, true)) {
         request->send(403, FPSTR(CONTENT_TYPE_PLAIN), FPSTR(s_csrf_blocked));
         return;
@@ -563,7 +563,7 @@ void initServer()
       #endif
       */
       #ifdef WLED_ENABLE_PRESET_CSRF_BLOCK
-      const char *win = root[F("win")] | "";
+      const char *win = root["win"] | "";
       if ((!root[F("psave")].isNull() || !root[F("pdel")].isNull() || strstr_P(win, PSTR("PS="))) && !isTrustedSource(request)) {
         releaseJSONBufferLock();
         serveJsonError(request, 403, ERR_DENIED); // cross-site preset save/delete blocked
@@ -842,7 +842,7 @@ void serveMessage(AsyncWebServerRequest* request, uint16_t code, const String& h
 void serveJsonError(AsyncWebServerRequest* request, uint16_t code, uint16_t error)
 {
     AsyncJsonResponse *response = new AsyncJsonResponse(64);
-    if (error < ERR_NOT_IMPL) response->addHeader(F("Retry-After"), F("1"));
+    if (error < ERR_NOT_IMPL) response->addHeader(F("Retry-After"), "1");
     response->setContentType(CONTENT_TYPE_JSON);
     response->setCode(code);
     JsonObject obj = response->getRoot();
@@ -858,7 +858,7 @@ void serveSettingsJS(AsyncWebServerRequest* request)
     handleStaticContent(request, FPSTR(_common_js), 200, FPSTR(CONTENT_TYPE_JAVASCRIPT), JS_common, JS_common_length);
     return;
   }
-  byte subPage = request->arg(F("p")).toInt();
+  byte subPage = request->arg("p").toInt();
   if (subPage > SUBPAGE_LAST) {
     request->send_P(501, FPSTR(CONTENT_TYPE_JAVASCRIPT), PSTR("alert('Settings for this request are not implemented.');"));
     return;
@@ -870,11 +870,11 @@ void serveSettingsJS(AsyncWebServerRequest* request)
   
   AsyncResponseStream *response = request->beginResponseStream(FPSTR(CONTENT_TYPE_JAVASCRIPT));
   response->addHeader(FPSTR(s_cache_control), FPSTR(s_no_store));
-  response->addHeader(FPSTR(s_expires), F("0"));
+  response->addHeader(FPSTR(s_expires), "0");
 
   response->print(F("function GetV(){var d=document;"));
   getSettingsJS(subPage, *response);
-  response->print(F("}"));
+  response->print("}");
   request->send(response);
 }
 
@@ -883,7 +883,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
   byte subPage = 0, originalSubPage = 0;
   const String& url = request->url();
 
-  if (url.indexOf("sett") >= 0) {
+  if (url.indexOf(F("sett")) >= 0) {
     if      (url.indexOf(F(".js"))  > 0) subPage = SUBPAGE_JS;
     else if (url.indexOf(F(".css")) > 0) subPage = SUBPAGE_CSS;
     else if (url.indexOf(F("wifi")) > 0) subPage = SUBPAGE_WIFI;
@@ -902,7 +902,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
     else if (url.indexOf(F("pins")) > 0) subPage = SUBPAGE_PINS;
     else if (url.indexOf(F("lock")) > 0) subPage = SUBPAGE_LOCK;
   }
-  else if (url.indexOf("/update") >= 0) subPage = SUBPAGE_UPDATE; // update page, for PIN check
+  else if (url.indexOf(F("/update")) >= 0) subPage = SUBPAGE_UPDATE; // update page, for PIN check
   //else if (url.indexOf("/edit")   >= 0) subPage = 10;
   else subPage = SUBPAGE_WELCOME;
 
@@ -944,7 +944,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #endif
       case SUBPAGE_UM     : strcpy_P(s, PSTR("Usermods")); break;
 #ifndef WLED_DISABLE_2D
-      case SUBPAGE_2D     : strcpy_P(s, PSTR("2D")); break;
+      case SUBPAGE_2D     : strcpy(s, "2D"); break;
 #endif
       case SUBPAGE_PINREQ : strcpy_P(s, correctPIN ? PSTR("PIN accepted") : PSTR("PIN rejected")); break;
     }
