@@ -613,11 +613,11 @@ class Segment {
     , _capabilities(0)
     , _t(nullptr)
     {
-      DEBUGFX_PRINTF_P(PSTR("-- Creating segment: %p [%d,%d:%d,%d]\n"), this, (int)start, (int)stop, (int)startY, (int)stopY);
+      DEBUGFX_PRINTF_P("-- Creating segment: %p [%d,%d:%d,%d]\n", this, (int)start, (int)stop, (int)startY, (int)stopY);
       // allocate render buffer (always entire segment), prefer PSRAM if DRAM is running low. Note: impact on FPS with PSRAM buffer is low (<2% with QSPI PSRAM)
       pixels = static_cast<uint32_t*>(allocate_buffer(length() * sizeof(uint32_t), BFRALLOC_PREFER_PSRAM | BFRALLOC_NOBYTEACCESS | BFRALLOC_CLEAR));
       if (!pixels) {
-        DEBUGFX_PRINTLN(F("!!! Not enough RAM for pixel buffer !!!"));
+        DEBUGFX_PRINTLN("!!! Not enough RAM for pixel buffer !!!");
         extern byte errorFlag;
         errorFlag = ERR_NORAM_PX;
         stop = 0; // mark segment as inactive/invalid
@@ -629,10 +629,10 @@ class Segment {
 
     ~Segment() {
       #ifdef WLED_DEBUG
-      DEBUGFX_PRINTF_P(PSTR("-- Destroying segment: %p [%d,%d:%d,%d]"), this, (int)start, (int)stop, (int)startY, (int)stopY);
-      if (name) DEBUGFX_PRINTF_P(PSTR(" %s (%p)"), name, name);
-      if (data) DEBUGFX_PRINTF_P(PSTR(" %u->(%p)"), _dataLen, data);
-      DEBUGFX_PRINTF_P(PSTR(" T[%p]"), _t);
+      DEBUGFX_PRINTF_P("-- Destroying segment: %p [%d,%d:%d,%d]", this, (int)start, (int)stop, (int)startY, (int)stopY);
+      if (name) DEBUGFX_PRINTF_P(" %s (%p)", name, name);
+      if (data) DEBUGFX_PRINTF_P(" %u->(%p)", _dataLen, data);
+      DEBUGFX_PRINTF_P(" T[%p]", _t);
       DEBUGFX_PRINTLN();
       #endif
       clearName();
