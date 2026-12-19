@@ -702,6 +702,7 @@ struct BootloaderUpdateContext {
   // State flags
   bool replySent = false;
   bool uploadComplete = false;
+  bool started = false;
   String errorMessage;
 
   // Buffer to hold bootloader data
@@ -724,7 +725,7 @@ static void endBootloaderOTA(AsyncWebServerRequest *request) {
     }
 
     // If update failed, restore system state
-    if (!context->uploadComplete || !context->errorMessage.isEmpty()) {
+    if (context->started && (!context->uploadComplete || !context->errorMessage.isEmpty())) {
       strip.resume();
       #if WLED_WATCHDOG_TIMEOUT > 0
       WLED::instance().enableWatchdog();
@@ -741,14 +742,18 @@ bool initBootloaderOTA(AsyncWebServerRequest *request) {
     return true; // Already initialized
   }
 
-  BootloaderUpdateContext* context = new BootloaderUpdateContext();
+  BootloaderUpdateContext* context = new (std::nothrow) BootloaderUpdateContext();
   if (!context) {
     DEBUG_PRINTLN(F("Failed to allocate bootloader OTA context"));
     return false;
   }
   request->_tempObject = context;
   request->onDisconnect([=]() { endBootloaderOTA(request); });  // ensures cleanup on disconnect
+  return true;
+}
 
+// Start bootloader update, allocate buffer
+static bool beginBootloaderOTA(BootloaderUpdateContext *context) {
 #ifdef BOOTLOADER_OTA_UNSUPPORTED
   context->errorMessage = F("Bootloader update not supported on this chip");
   return false;
@@ -760,6 +765,7 @@ bool initBootloaderOTA(AsyncWebServerRequest *request) {
   lastEditTime = millis(); // make sure PIN does not lock during update
   strip.suspend();
   strip.resetSegments();
+  context->started = true;
 
   // Check available heap before attempting allocation
   DEBUG_PRINTF_P(PSTR("Free heap before bootloader buffer allocation: %d bytes (need %d bytes)\n"), getContiguousFreeHeap(), context->maxBootloaderSize);
@@ -769,10 +775,6 @@ bool initBootloaderOTA(AsyncWebServerRequest *request) {
     size_t freeHeapNow = getContiguousFreeHeap();
     DEBUG_PRINTF_P(PSTR("Failed to allocate %d byte bootloader buffer! Contiguous heap: %d bytes\n"), context->maxBootloaderSize, freeHeapNow);
     context->errorMessage = "Out of memory! Contiguous heap: " + String(freeHeapNow) + " bytes, need: " + String(context->maxBootloaderSize) + " bytes";
-    strip.resume();
-    #if WLED_WATCHDOG_TIMEOUT > 0
-    WLED::instance().enableWatchdog();
-    #endif
     return false;
   }
 
@@ -797,7 +799,12 @@ std::pair<bool, String> getBootloaderOTAResult(AsyncWebServerRequest *request) {
     return std::make_pair(true, String(F("Internal error: No bootloader OTA context")));
   }
 
-  bool needsReply = !context->replySent;
+  if (context->replySent) {
+    endBootloaderOTA(request);
+    return std::make_pair(false, String());
+  }
+
+  bool needsReply = true;
   String errorMsg = context->errorMessage;
 
   // If upload was successful, return empty string and trigger reboot
@@ -826,9 +833,11 @@ void handleBootloaderOTAData(AsyncWebServerRequest *request, size_t index, uint8
     return;
   }
 
-  if (!context->errorMessage.isEmpty()) {
+  if (context->replySent || !context->errorMessage.isEmpty()) {
     return;
   }
+
+  if (index == 0 && !beginBootloaderOTA(context)) return;
 
   // Buffer the incoming data
   if (context->buffer && context->bytesBuffered + len <= context->maxBootloaderSize) {
