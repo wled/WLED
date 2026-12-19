@@ -302,8 +302,7 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #endif
 #ifndef WLED_AP_STA_RETRY
   #define WLED_AP_STA_RETRY           25000
-#endif
-// AI: end
+#endif // AI: end
 
 //Notifier callMode
 #define CALL_MODE_INIT           0     //no updates on init, can be used to disable updates

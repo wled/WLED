@@ -747,8 +747,7 @@ void WLED::initConnection(bool keepAP)
 {
   keepAP = keepAP && apActive && WiFi.channel() == apChannel;
   staSearchStopped = false;
-  DEBUG_PRINTF_P(PSTR("initConnection(%s) called @ %lus.\n"), keepAP ? "keep AP" : "full", millis()/1000);
-  // AI: end
+  DEBUG_PRINTF_P(PSTR("initConnection(%s) called @ %lus.\n"), keepAP ? "keep AP" : "full", millis()/1000); // AI: end
   #ifdef WLED_ENABLE_WEBSOCKETS
   ws.onEvent(wsEvent);
   #endif
@@ -791,8 +790,7 @@ void WLED::initConnection(bool keepAP)
     apActive = false;           // the AP is physically torn down by WIFI_MODE_NULL
     delay(5);                   // give the WiFi stack time to complete the mode transition
     WiFi.setHostname(hostname);
-  }
-  // AI: end
+  } // AI: end
 #endif
 
   if (multiWiFi.empty()) {                       // guard: handle empty WiFi list safely
@@ -1011,8 +1009,7 @@ void WLED::handleConnection()
         else {
           initConnection(true);     // restart search
           return;
-        }
-        // AI: end
+        } // AI: end
       }
     }
   }
@@ -1051,8 +1048,7 @@ void WLED::handleConnection()
       }
       DEBUG_PRINTF_P(PSTR("Saved WiFi not found, AP on channel %d (@ %lus).\n"), (int)WiFi.channel(), nowS);
     }
-    // AI: end
-    if (now - lastReconnectAttempt > retryInterval && wifiConfigured) { // AI edit
+    if (now - lastReconnectAttempt > retryInterval && wifiConfigured) { // AI: end
       if (improvActive == IMPROV_PROVISIONING) improvActive = IMPROV_PROVISIONING_RETRY;
       DEBUG_PRINTF_P(PSTR("Last reconnect (%lus) too old (@ %lus).\n"), lastReconnectAttempt/1000, nowS);
       if (++selectedWiFi >= multiWiFi.size()) selectedWiFi = 0; // we couldn't connect, try with another network from the list
@@ -1081,8 +1077,7 @@ void WLED::handleConnection()
         initConnection();
         return;
       }
-    }
-    // AI: end
+    } // AI: end
     if (!apActive && now - lastReconnectAttempt > 12000 && (!wasConnected || apBehavior == AP_BEHAVIOR_NO_CONN)) {
       if (!(apBehavior == AP_BEHAVIOR_TEMPORARY && now > WLED_AP_TIMEOUT)) {
         DEBUG_PRINTF_P(PSTR("Not connected AP (@ %lus).\n"), nowS);
