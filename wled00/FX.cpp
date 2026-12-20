@@ -2224,11 +2224,9 @@ void mode_fire_2012_music() {
   const unsigned strips = SEGMENT.nrOfVStrips();
 
   struct Fire2012MusicState {
-    float smoothVol;        // fast-attack, slow-release flame height envelope (0..1)
     uint8_t candleS;        // current 1-LED idle candle level (0..255)
     uint8_t candleTarget;   // target candle level (0..255)
     uint8_t candleStep;     // per-step fade increment
-    uint8_t beatLatched;    // latched samplePeak until consumed by a simulation step
   };
 
   if (!SEGENV.allocateData(sizeof(Fire2012MusicState) + strips * SEGLEN)) FX_FALLBACK_STATIC;
@@ -2248,34 +2246,36 @@ void mode_fire_2012_music() {
   const float sens = (SEGMENT.intensity * 2.0f) / 255.0f; // ix=128 -> 1.0x
   const float vol = MIN(1.0f, (*(float*)um_data->u_data[0] / 255.0f) * sens);
   const uint8_t *fftResult = (const uint8_t*)um_data->u_data[2];
-  if (*(uint8_t*)um_data->u_data[3] && SEGMENT.check1) st->beatLatched = 1;
-  const bool beatActive = (st->beatLatched != 0) && SEGMENT.check1;
+  // audioreactive holds samplePeak high for max(50 ms, frameTime), longer than our 32 ms step
+  const bool beatActive = (*(uint8_t*)um_data->u_data[3] != 0) && SEGMENT.check1;
 
   const float bass = MIN(1.0f, ((fftResult[0] + fftResult[1] + fftResult[2]) / (3.0f * 255.0f)) * sens);
   const float mid = MIN(1.0f, ((fftResult[3] + fftResult[4] + fftResult[5] + fftResult[6]) / (4.0f * 255.0f)) * sens);
   const bool isMusic = (vol > 0.02f || bass > 0.04f);
 
   if (doStep) {
-    // Fast attack and brisk release so flames visibly breathe and pull back between beats
-    st->smoothVol = (vol > st->smoothVol)
-      ? (st->smoothVol * 0.30f + vol * 0.70f)
-      : (st->smoothVol * 0.72f + vol * 0.28f);
-
     // Update 1-LED WLED-style candle state (triangular target distribution + smooth linear fade)
     bool newTarget = false;
     if (st->candleTarget > st->candleS) {
-      st->candleS = qadd8(st->candleS, st->candleStep);
-      if (st->candleS >= st->candleTarget) newTarget = true;
+      const int next = st->candleS + st->candleStep;
+      if (next >= st->candleTarget) {
+        st->candleS = st->candleTarget;
+        newTarget = true;
+      } else {
+        st->candleS = (uint8_t)next;
+      }
     } else {
-      st->candleS = qsub8(st->candleS, st->candleStep);
-      if (st->candleS <= st->candleTarget) newTarget = true;
+      const int next = st->candleS - st->candleStep;
+      if (next <= st->candleTarget) {
+        st->candleS = st->candleTarget;
+        newTarget = true;
+      } else {
+        st->candleS = (uint8_t)next;
+      }
     }
     if (newTarget) {
       constexpr uint8_t valRange = 180;
-      constexpr uint8_t rndVal = valRange >> 1;
-      uint16_t t = hw_random8(rndVal) + hw_random8(rndVal);
-      if (t < (rndVal >> 1)) t = (rndVal >> 1) + hw_random8(rndVal);
-      st->candleTarget = (uint8_t)MIN(255u, t + (255u - valRange));
+      st->candleTarget = (uint8_t)(255u - valRange + hw_random8(valRange));
       uint8_t dif = (st->candleTarget > st->candleS) ? (st->candleTarget - st->candleS) : (st->candleS - st->candleTarget);
       st->candleStep = MAX((uint8_t)1, (uint8_t)(dif >> 3));
     }
@@ -2284,9 +2284,9 @@ void mode_fire_2012_music() {
   // Cooling scales with SEGLEN so peaks reach the full length; a floor of 24 in silence keeps
   // fade-out equally brisk (~250 ms) on long 1D strips without making short segments cut off abruptly.
   const float coolMax = (float)(((20 + SEGMENT.speed / 3) * 16) / SEGLEN + 2);
-  const float shapedVol = st->smoothVol * st->smoothVol; // emphasize peaks over steady loudness
+  const float shapedVol = vol * vol; // emphasize peaks over steady loudness
   const float inv = 1.0f - shapedVol;
-  const float silenceFade = (st->smoothVol < 0.25f) ? (1.0f - st->smoothVol * 4.0f) : 0.0f;
+  const float silenceFade = (vol < 0.25f) ? (1.0f - vol * 4.0f) : 0.0f;
   const float baseCool = MAX(coolMax * ((beatActive ? 0.07f : 0.14f) + 0.72f * inv * inv), 24.0f * silenceFade);
   const float boostFactor = 1.0f + (SEGMENT.custom3 / 31.0f) * 0.35f; // custom3 range is 0..31
   const unsigned ignition = MAX(3u, (unsigned)(SEGLEN / 10));
@@ -2368,10 +2368,7 @@ void mode_fire_2012_music() {
     else SEGMENT.blur(blurAmount);
   }
 
-  if (doStep) {
-    st->beatLatched = 0;
-    SEGENV.step = it;
-  }
+  if (doStep) SEGENV.step = it;
 }
 static const char _data_FX_MODE_FIRE_2012_MUSIC[] PROGMEM = "Fire 2012 (Music)@Cooling,Sensitivity,Candle,2D Blur,Boost,Beat flash,Idle candle;;!;1f;pal=35,sx=64,ix=128,c1=128,c2=128,m12=1,si=0,o1=1,o2=1"; // bars, audio
 // AI: end
