@@ -2181,8 +2181,9 @@ void mode_fire_2012() {
     const int rawVol = max(0, (int)*(float*)um_data->u_data[0]);
     vol = (uint8_t)min(uint32_t(255), ((uint32_t)rawVol * sens) >> 7);
     fftResult = (const uint8_t*)um_data->u_data[2];
-    // audioreactive holds samplePeak high for max(50 ms, frameTime); read directly without extra latch state
-    beatActive = (*(uint8_t*)um_data->u_data[3] != 0) && SEGMENT.check1; // o1: Beat flash
+    // Latch samplePeak in SEGENV.aux0 until the next 32 ms simulation step consumes it
+    if ((*(uint8_t*)um_data->u_data[3] != 0) && SEGMENT.check1) SEGENV.aux0 = 1; // o1: Beat flash
+    beatActive = (SEGENV.aux0 != 0) && SEGMENT.check1;
     const uint32_t bassRaw = ((uint32_t)fftResult[0] + fftResult[1] + fftResult[2]) / 3u;
     const uint32_t midRaw = ((uint32_t)fftResult[3] + fftResult[4] + fftResult[5] + fftResult[6]) >> 2;
     bass = (uint8_t)min(uint32_t(255), (bassRaw * sens) >> 7);
@@ -2286,7 +2287,10 @@ void mode_fire_2012() {
     else SEGMENT.blur(blurAmount);
   }
 
-  if (doStep) SEGENV.step = it;
+  if (doStep) {
+    SEGENV.aux0 = 0;
+    SEGENV.step = it;
+  }
 }
 static const char _data_FX_MODE_FIRE_2012[] PROGMEM = "Fire 2012@Cooling,Spark/Sens,,2D Blur,Boost,Beat flash,,AR;;!;1f;pal=35,sx=64,ix=160,m12=1,c2=128,o1=1,o3=0"; // bars, optional audio
 // AI: end
