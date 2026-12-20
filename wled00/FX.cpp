@@ -2188,12 +2188,14 @@ void mode_fire_2012() {
     uint16_t pending = SEGENV.aux0 & 1u;
     if (peakNow && !prevPeak && SEGMENT.check1) pending = 1u; // o1: Beat flash
     beatActive = (pending != 0) && SEGMENT.check1;
-    SEGENV.aux0 = (peakNow ? 2u : 0u) | (doStep ? 0u : pending);
     const uint32_t bassRaw = ((uint32_t)fftResult[0] + fftResult[1] + fftResult[2]) / 3u;
     const uint32_t midRaw = ((uint32_t)fftResult[3] + fftResult[4] + fftResult[5] + fftResult[6]) >> 2;
     bass = (uint8_t)min(uint32_t(255), (bassRaw * sens) >> 7);
     mid = (uint8_t)min(uint32_t(255), (midRaw * sens) >> 7);
     isMusic = (vol > 5 || bass > 10);
+    // Clear pending when beat flash is off, or on a simulation step that either applied it or saw the peak end
+    const bool clearPending = !SEGMENT.check1 || (doStep && (isMusic || !peakNow));
+    SEGENV.aux0 = (peakNow ? 2u : 0u) | (clearPending ? 0u : pending);
 
     // Volume lowers cooling so peaks reach full height; silence floor keeps fade-out brisk on long strips
     const uint32_t coolMax = (((20u + SEGMENT.speed / 3u) * 16u) / SEGLEN) + 2u;
