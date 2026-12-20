@@ -141,6 +141,8 @@ main                # Main development trunk (daily/nightly) 17.0.0-devV5. Targe
 - No enforced line-length limit
 
 ### Comments
+- **Preserve existing comments:** Do not remove existing comments (including inline comments, section headers, or commented-out code) when editing files, unless a comment is factually wrong or directly superseded by your change — in which case update it to reflect the new behavior.
+- **Add concise comments on new/changed code:** Add a short one-line comment above every new function, constructor, operator, or method, and short end-of-line comments on non-obvious lines (do not over-comment self-explanatory code).
 - `//` for inline (always space after), `/* */` for block comments
 
 ### Naming Conventions
@@ -151,6 +153,8 @@ main                # Main development trunk (daily/nightly) 17.0.0-devV5. Targe
 | Macros, constants | UPPER_CASE | `WLED_MAX_USERMODS`, `FX_MODE_STATIC` |
 | Private members | _camelCase | `_type`, `_bri`, `_len` |
 | Enum values | PascalCase | `PinOwner::BusDigital` |
+
+- **Descriptive, short variable and function names:** Avoid cryptic single- or two-letter names (`p`, `k`, `sk`, `s`, `b`, `t`, `st`, `cp`, `off`, `na`, `nb`, etc.) unless the meaning is obvious from context (e.g., loop index `i`, coordinates `x`/`y`, color channels `r`/`g`/`b`/`w`). Prefer short, readable names like `stopIdx`, `bucket`, `blend`, `step`, `threshold`, `customPal`, `offset`.
 
 ### Includes
 - Include `"wled.h"` as the primary project header
