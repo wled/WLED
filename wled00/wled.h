@@ -795,6 +795,7 @@ WLED_GLOBAL WiFiUDP ntpUdp;
 WLED_GLOBAL ESPAsyncE131 e131 _INIT_N(((handleE131Packet)));
 WLED_GLOBAL ESPAsyncE131 ddp  _INIT_N(((handleE131Packet)));
 WLED_GLOBAL bool e131NewData _INIT(false);
+WLED_GLOBAL bool e131NewDataPushed _INIT(false); // the pending realtime data is a DDP frame that ended with PUSH
 
 // led fx library object
 WLED_GLOBAL WS2812FX   strip         _INIT(WS2812FX());
@@ -906,14 +907,14 @@ WLED_GLOBAL JsonDocument *pDoc _INIT(&gDoc);
 
 #ifndef WLED_AP_SSID_UNIQUE
   #define WLED_SET_AP_SSID() do { \
-    strcpy_P(apSSID, PSTR(WLED_AP_SSID)); \
+    strcpy_P(apSSID, WLED_AP_SSID); \
   } while(0)
 #else
   #define WLED_SET_AP_SSID() do { \
     snprintf_P(\
       apSSID, \
       sizeof(apSSID)-1, \
-      PSTR("%s-%s"), \
+      "%s-%s", \
       WLED_BRAND, \
       escapedMac.c_str()+6 \
     ); \
@@ -921,7 +922,7 @@ WLED_GLOBAL JsonDocument *pDoc _INIT(&gDoc);
 #endif
 
 //macro to convert F to const
-#define SET_F(x)  (const char*)F(x)
+#define SET_F(x)  (x)
 
 class WLED {
 public:
