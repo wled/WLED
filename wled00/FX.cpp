@@ -2350,7 +2350,8 @@ void mode_fire_2012_music() {
 
     // Step 4. Map heat cells to LED colors (cap at 210 to keep the core rich orange-gold instead of harsh yellow)
     for (unsigned j = 0; j < SEGLEN; j++) {
-      CRGBW col = ColorFromPalette(SEGPALETTE, min(stripHeat[j], byte(210)), 255, NOBLEND);
+      CRGBW col(0, 0, 0, 0);
+      if (stripHeat[j] > 0) col = ColorFromPalette(SEGPALETTE, min(stripHeat[j], byte(210)), 255, NOBLEND);
       if (j == 0 && SEGMENT.check2 && SEGMENT.custom1 > 0) {
         col.r = max(col.r, candleCol.r);
         col.g = max(col.g, candleCol.g);
