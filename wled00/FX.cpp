@@ -2178,7 +2178,7 @@ void mode_fire_2012() {
   if (useAudio) {
     um_data_t* um_data = getAudioData();
     sens = SEGMENT.intensity; // ix=128 -> 1.0x (shift >> 7)
-    const int rawVol = max(0, (int)*(float*)um_data->u_data[0]);
+    const uint16_t rawVol = *(uint16_t*)um_data->u_data[1]; // volumeRaw (integer, no float access)
     vol = (uint8_t)min(uint32_t(255), ((uint32_t)rawVol * sens) >> 7);
     fftResult = (const uint8_t*)um_data->u_data[2];
     // Rising-edge latch in SEGENV.aux0 (bit 0: pending flash, bit 1: prev samplePeak)
