@@ -2181,9 +2181,14 @@ void mode_fire_2012() {
     const int rawVol = max(0, (int)*(float*)um_data->u_data[0]);
     vol = (uint8_t)min(uint32_t(255), ((uint32_t)rawVol * sens) >> 7);
     fftResult = (const uint8_t*)um_data->u_data[2];
-    // Latch samplePeak in SEGENV.aux0 until the next 32 ms simulation step consumes it
-    if ((*(uint8_t*)um_data->u_data[3] != 0) && SEGMENT.check1) SEGENV.aux0 = 1; // o1: Beat flash
-    beatActive = (SEGENV.aux0 != 0) && SEGMENT.check1;
+    // Rising-edge latch in SEGENV.aux0 (bit 0: pending flash, bit 1: prev samplePeak)
+    // so each held peak fires exactly once on the next 32 ms simulation step.
+    const bool peakNow = (*(uint8_t*)um_data->u_data[3] != 0);
+    const bool prevPeak = (SEGENV.aux0 & 2u) != 0;
+    uint16_t pending = SEGENV.aux0 & 1u;
+    if (peakNow && !prevPeak && SEGMENT.check1) pending = 1u; // o1: Beat flash
+    beatActive = (pending != 0) && SEGMENT.check1;
+    SEGENV.aux0 = (peakNow ? 2u : 0u) | (doStep ? 0u : pending);
     const uint32_t bassRaw = ((uint32_t)fftResult[0] + fftResult[1] + fftResult[2]) / 3u;
     const uint32_t midRaw = ((uint32_t)fftResult[3] + fftResult[4] + fftResult[5] + fftResult[6]) >> 2;
     bass = (uint8_t)min(uint32_t(255), (bassRaw * sens) >> 7);
@@ -2288,7 +2293,7 @@ void mode_fire_2012() {
   }
 
   if (doStep) {
-    SEGENV.aux0 = 0;
+    if (!useAudio) SEGENV.aux0 = 0;
     SEGENV.step = it;
   }
 }
