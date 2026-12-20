@@ -342,7 +342,7 @@ No automated linting is configured. Match existing code style in files you edit.
 - Best practice: Consider adding screenshots to showcase new features.
 - **Do not prefix the PR title** with `fix:`, `feat:`, `doc:` or other keywords meant to define the type of PR. Use combinations of labels (`bug`, `enhancement`, `effect`, `usermod`, `slop`, etc.) instead.
 - **Do not fix trailing whitespace** or perform pretty-formatting in unrelated code. Such fixes can lead to merge conflicts when other forks want to cherry-pick changes. A separate PR should be used for whitespace optimisation and pretty-formatting.
-- Important: **Fully or partially AI coded PRs MUST be declared clearly** in the description - in addition to comments markers in the source code (see Comments section).
+- Important: **Fully or partially AI coded PRs MUST be declared clearly** in the description.
 
 ### Security Hardening
 
@@ -357,8 +357,7 @@ Using AI-generated code can obscure the original source or logic of a solution. 
 
 - If your agent activity has referenced specific external sources (e.g., science papers, Wikipedia, or documentation) to derive the solution, include these references to allow for independent verification.
 - While standard coding patterns require no further explanation, please describe the logic or architectural reasoning behind any unconventional or complex solutions.
-- Use the required source code comment markers for non-trivial AI generated code blocks (see Comments section).
-- Every non-trivial AI-generated function should have a *brief* comment summarizing what it does. Explain parameters when their names alone are not self-explanatory. Do not rephrase source code; explain non-standard concepts and reasoning.
+- Every non-trivial AI-generated function should have a *very brief* comment summarizing what it does. Explain parameters when their names alone are not self-explanatory. Do not rephrase source code; explain non-standard concepts and reasoning.
 
 ### Guardrails for Coding Agents
 

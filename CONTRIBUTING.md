@@ -214,7 +214,7 @@ Why we ask for this: our maintainers are volunteers with limited time. A PR wher
 * If you don't feel confident using English, you can use AI for translating code comments and descriptions into English. AI bots are very good at understanding language. However, always check if the results are correct. The translation might still have wrong technical terms, or errors in some details.
 
 > [!IMPORTANT]
-> Fully or partially AI coded PRs MUST be declared clearly in the PR description, in addition to comment markers in the source code. This helps reviewers to set expectations and focus on typical AI mistakes. It also helps contributors to avoid frustration. 
+> Fully or partially AI coded PRs MUST be declared clearly in the PR description. This helps reviewers to set expectations and focus on typical AI mistakes. It also helps contributors to avoid frustration. 
 
 #### Can you explain it?
 
