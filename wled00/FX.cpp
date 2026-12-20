@@ -11351,10 +11351,10 @@ typedef struct DiffractionState {
   float fout;
 } diffractionState;
 
-// shared renderer for Diffraction (numSlits == 1) and Double Slit (numSlits == 2)
-static void diffraction_calc(int numSlits) {
+void mode_diffraction(void) {
+  const bool singleSlit  = SEGMENT.check2;
   // single slit needs 3 pixels: with 2, both fall on the first dark band
-  if (SEGLEN < 2 || (numSlits == 1 && SEGLEN < 3)) FX_FALLBACK_STATIC;
+  if (SEGLEN < 2 || (singleSlit && SEGLEN < 3)) FX_FALLBACK_STATIC;
   if (!SEGENV.allocateData(sizeof(diffractionState))) FX_FALLBACK_STATIC; // allocation failed
   diffractionState* st = reinterpret_cast<diffractionState*>(SEGENV.data);
   if (SEGENV.call == 0) { st->lastTime = strip.now; st->fin = 0.0f; st->fout = 0.0f; }
@@ -11392,7 +11392,6 @@ static void diffraction_calc(int numSlits) {
   const float invCenter  = 1.0f / center;
   const float maxFringes = max(DS_FRINGES_MIN, min(DS_FRINGES_MAX, center / DS_MIN_FRINGE_PX));
   const float fringes    = DS_FRINGES_MIN + (maxFringes - DS_FRINGES_MIN) * SEGMENT.custom1 / 255.0f;  // K, see header comment
-  const bool singleSlit  = (numSlits == 1);
   const float sideLevel  = DS_SIDE_MIN + (1.0f - DS_SIDE_MIN) * SEGMENT.custom2 / 255.0f;
   const float invEdge    = 1.0f / DS_EDGE;
 
@@ -11419,10 +11418,6 @@ static void diffraction_calc(int numSlits) {
     }
     SEGMENT.setPixelColor(i, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0), lum));
   }
-}
-
-void mode_diffraction(void) {
-  diffraction_calc(SEGMENT.check2 ? 1 : 2);  // check2 = Single Slit
 }
 static const char _data_FX_MODE_DIFFRACTION[] PROGMEM = "Slit Diffraction@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio,Single slit;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15";
 
