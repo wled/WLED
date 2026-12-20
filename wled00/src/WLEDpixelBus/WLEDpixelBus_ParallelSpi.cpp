@@ -342,6 +342,7 @@ bool ParallelSpiBusContext::hwInit() {
   // Configure GDMA
   gdma_channel_alloc_config_t allocCfg = {};
   allocCfg.direction = GDMA_CHANNEL_DIRECTION_TX;
+  allocCfg.flags.isr_cache_safe = 1; // gdmaISR is IRAM_ATTR; avoids ESP_INTR_FLAG_IRAM conflict with shared RX (e.g. I2S) on C3
   esp_err_t err = gdma_new_ahb_channel(&allocCfg, &_gdmaChan); // get a DMA channel
   if (err != ESP_OK) {
     return false; // no free TX channel -> clean failure instead of silent corruption
