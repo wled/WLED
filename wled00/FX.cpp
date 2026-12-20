@@ -11315,7 +11315,7 @@ static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,
  * Peak positions follow the diffraction formulas at position x along the screen. The effect demonstrates where the
  * spots and dark bands are, and real outer spots would be too dim to see on an LED strip.
  *
- * Single slit ("Diffraction" in the UI): central spot sinc^2(phi), outer spots sin^2(phi) scaled by Intensity
+ * Single slit: central spot sinc^2(phi), outer spots sin^2(phi) scaled by Intensity
  * Double slit: cos^2(phi), outer spots (beyond the first dark band) scaled by Intensity
  * with phi = pi * K * x, where x = distance from the segment center / half segment length (0..1)
  * and K is set by the Spots slider. K stands in for a/(lambda*L) (single slit) or d/(lambda*L) (double slit).
@@ -11331,6 +11331,7 @@ static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,
  * 4. Intensity - brightness of the outer spots, 60% (0) to 100% (255) of the center spot
  * 5. Audio - reach of the pattern follows loudness; otherwise a timed pulse (fade in, 1.5 s hold, fade out, 0.5 s pause)
  * 6. Sensitivity - loudness gain 1..32; only used when Audio is checked
+ * 7. Single-Slit Checkbox - when checked, the single slit pattern is used instead of the double slit pattern
  */
 constexpr float DS_FRINGES_MIN  = 1.0f;    // fewest fringe periods per half segment (Spots slider at 0)
 constexpr float DS_FRINGES_MAX  = 5.0f;    // most fringe periods per half segment (Spots slider at 255)
@@ -11421,14 +11422,10 @@ static void diffraction_calc(int numSlits) {
 }
 
 void mode_diffraction(void) {
-  diffraction_calc(1);
+  diffraction_calc(SEGMENT.check2 ? 1 : 2);  // check2 = Single Slit
 }
-static const char _data_FX_MODE_DIFFRACTION[] PROGMEM = "Diffraction@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15";
+static const char _data_FX_MODE_DIFFRACTION[] PROGMEM = "Slit Diffraction@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio,Single slit;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15";
 
-void mode_doubleslit(void) {
-  diffraction_calc(2);
-}
-static const char _data_FX_MODE_DOUBLESLIT[] PROGMEM = "Double Slit@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15";
 // AI: end
 
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -11615,7 +11612,6 @@ static constexpr BuiltinFXTable createBuiltinFXTable() {
   fxList.add(FX_MODE_SHIMMER, &mode_shimmer, _data_FX_MODE_SHIMMER);
   fxList.add(FX_MODE_MORSECODE, &mode_morsecode, _data_FX_MODE_MORSECODE);
   fxList.add(FX_MODE_DIFFRACTION, &mode_diffraction, _data_FX_MODE_DIFFRACTION);
-  fxList.add(FX_MODE_DOUBLESLIT, &mode_doubleslit, _data_FX_MODE_DOUBLESLIT);
 
   // --- 2D  effects ---
 #ifndef WLED_DISABLE_2D
