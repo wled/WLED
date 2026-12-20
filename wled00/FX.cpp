@@ -2168,9 +2168,10 @@ static void mode_fire_2012_base(bool useAudio) {
   const bool doStep = (it != SEGENV.step);
 
   // Audio-mode inputs (only populated when useAudio is true)
-  float sens = 0.0f, vol = 0.0f, bass = 0.0f, mid = 0.0f, baseCool = 0.0f, boostFactor = 1.0f;
+  float sens = 0.0f, vol = 0.0f, bass = 0.0f, mid = 0.0f, boostFactor = 1.0f;
   const uint8_t* fftResult = nullptr;
   bool beatActive = false, isMusic = false;
+  uint8_t coolLo = 1, coolSpan = 1;
 
   if (useAudio) {
     um_data_t* um_data = getAudioData();
@@ -2187,7 +2188,11 @@ static void mode_fire_2012_base(bool useAudio) {
     const float coolMax = (float)(((20 + SEGMENT.speed / 3) * 16) / SEGLEN + 2);
     const float inv = 1.0f - vol * vol;
     const float silenceFade = (vol < 0.25f) ? (1.0f - vol * 4.0f) : 0.0f;
-    baseCool = max(coolMax * ((beatActive ? 0.07f : 0.14f) + 0.72f * inv * inv), 24.0f * silenceFade);
+    const float baseCool = max(coolMax * ((beatActive ? 0.07f : 0.14f) + 0.72f * inv * inv), 24.0f * silenceFade);
+    // Precompute 0.65..1.35 jitter range as integers to avoid per-pixel float math in Step 1
+    coolLo = (uint8_t)constrain(baseCool * 0.65f, 1.0f, 255.0f);
+    const uint8_t coolHi = (uint8_t)constrain(baseCool * 1.35f, 1.0f, 255.0f);
+    coolSpan = (coolHi > coolLo) ? (coolHi - coolLo + 1) : 1;
     boostFactor = 1.0f + (SEGMENT.custom3 / 31.0f) * 0.35f; // custom3 range is 0..31
   }
 
@@ -2207,8 +2212,7 @@ static void mode_fire_2012_base(bool useAudio) {
       }
     } else if (doStep) {
       for (unsigned i = 0; i < SEGLEN; i++) {
-        const float jitter = 0.65f + hw_random8(71) * 0.01f; // 0.65..1.35 for organic flicker
-        stripHeat[i] = qsub8(stripHeat[i], (uint8_t)constrain(baseCool * jitter, 1.0f, 255.0f));
+        stripHeat[i] = qsub8(stripHeat[i], coolLo + hw_random8(coolSpan));
       }
     }
 
