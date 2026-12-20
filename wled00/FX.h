@@ -508,8 +508,9 @@ class Segment {
     static unsigned      _vWidth, _vHeight;   // 2D dimensions used for current effect
     static uint32_t      _currentColors[NUM_COLORS]; // colors used for current effect (faster access from effect functions)
     static WLEDpalette       _currentPalette;     // palette used for current effect (includes transition, used in color_from_palette())
-    static WLEDpalette16     _randomPalette;      // actual random palette
-    static WLEDpalette16     _newRandomPalette;   // target random palette
+    static WLEDpalette4      _randomPalette;      // actual random palette (4 keys, 16 B)
+    static WLEDpalette4      _newRandomPalette;   // target random palette (4 keys, 16 B)
+    static WLEDpalette4      _randomFromPalette;  // start snapshot for smooth transition morph (4 keys, 16 B)
     static uint16_t      _lastPaletteChange;  // last random palette change time (in seconds)
     static uint16_t      _lastPaletteBlend;   // last random palette morph step (in millis(), 16 bit)
     // clipping rectangle used for blending

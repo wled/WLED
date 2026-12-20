@@ -944,8 +944,8 @@ void serializeInfo(JsonObject root)
 // Append [pos, r, g, b] stops from a WLEDpalette16 into a JSON array
 static void setPaletteColors(JsonArray json, const WLEDpalette16 &pal)
 {
-    for (uint8_t i = 0; i < WLEDpalette16::MAX_POINTS; i++) {
-      uint32_t stop = pal.points[i];
+    for (uint8_t i = 0; i < WLEDpalette16::MAX_CLR_KEYS; i++) {
+      uint32_t stop = pal.clrKeys[i];
       uint8_t pos = (uint8_t)(stop >> 24);
       JsonArray colors = json.createNestedArray();
       colors.add(pos);
@@ -960,7 +960,7 @@ static void setPaletteColors(JsonArray json, const WLEDpalette16 &pal)
 // Append [pos, r, g, b] stops from a raw gradient byte buffer into a JSON array
 static void setPaletteColors(JsonArray json, const uint8_t* tcp)
 {
-    for (uint8_t i = 0; i < WLEDpalette16::MAX_POINTS; i++) {
+    for (uint8_t i = 0; i < WLEDpalette16::MAX_CLR_KEYS; i++) {
       uint8_t pos = tcp[i * 4];
       JsonArray colors = json.createNestedArray();
       colors.add(pos);

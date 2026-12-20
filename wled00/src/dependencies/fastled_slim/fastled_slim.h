@@ -615,7 +615,7 @@ public:
 
   // Copy assignment operator from WLEDpalette16
   CRGBPalette16& operator=(const WLEDpalette16& rhs) {
-    loadFromPoints(rhs);
+    loadFromClrKeys(rhs);
     return *this;
   }
 
@@ -639,6 +639,6 @@ public:
   }
 
   // Array subscript operator (const)
-  inline CRGB operator[](uint8_t x) const { return CRGB(points[x & 0x0F] & 0x00FFFFFFU); }
+  inline CRGB operator[](uint8_t x) const { return CRGB(clrKeys[x & 0x0F] & 0x00FFFFFFU); }
 };
 // AI: end

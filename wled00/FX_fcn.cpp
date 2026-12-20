@@ -43,8 +43,9 @@ unsigned      Segment::_vWidth            = 0;
 unsigned      Segment::_vHeight           = 0;
 uint32_t      Segment::_currentColors[NUM_COLORS] = {0,0,0};
 WLEDpalette       Segment::_currentPalette    = WLEDpalette();
-WLEDpalette16     Segment::_randomPalette     = generateRandomPalette();
-WLEDpalette16     Segment::_newRandomPalette  = generateRandomPalette();
+WLEDpalette4      Segment::_randomPalette     = generateRandomPalette();
+WLEDpalette4      Segment::_newRandomPalette  = Segment::_randomPalette;
+WLEDpalette4      Segment::_randomFromPalette = Segment::_randomPalette;
 uint16_t      Segment::_lastPaletteChange = 0; // in seconds; perhaps it should be per segment
 uint16_t      Segment::_lastPaletteBlend  = 0; // in millis
 
@@ -242,7 +243,7 @@ void Segment::loadPalette(WLEDpalette16 &targetPalette, uint8_t pal) {
       targetPalette.loadFromProgmemGradient(PartyColors_gc22_gp);
       break;
     case 1: //randomly generated palette
-      targetPalette = _randomPalette; //random palette is generated at intervals in handleRandomPalette()
+      targetPalette = WLEDpalette16(_randomPalette); //random palette is generated at intervals in handleRandomPalette()
       break;
     case 2: //primary color only
       targetPalette = WLEDpalette16(colors[0]);
@@ -256,21 +257,21 @@ void Segment::loadPalette(WLEDpalette16 &targetPalette, uint8_t pal) {
     case 5: { //primary + secondary (+tertiary if not off), more distinct
       uint32_t prim = colors[0] & 0x00FFFFFFU;
       uint32_t sec  = colors[1] & 0x00FFFFFFU;
-      memset(targetPalette.points, 0, sizeof(targetPalette.points));
+      memset(targetPalette.clrKeys, 0, sizeof(targetPalette.clrKeys));
       if (colors[2]) {
         uint32_t ter = colors[2] & 0x00FFFFFFU;
-        targetPalette.points[0] = prim;
-        targetPalette.points[1] = (68U  << 24) | prim;
-        targetPalette.points[2] = (85U  << 24) | sec;
-        targetPalette.points[3] = (153U << 24) | sec;
-        targetPalette.points[4] = (170U << 24) | ter;
-        targetPalette.points[5] = (238U << 24) | ter;
-        targetPalette.points[6] = 0xFF000000U  | prim;
+        targetPalette.clrKeys[0] = prim;
+        targetPalette.clrKeys[1] = (68U  << 24) | prim;
+        targetPalette.clrKeys[2] = (85U  << 24) | sec;
+        targetPalette.clrKeys[3] = (153U << 24) | sec;
+        targetPalette.clrKeys[4] = (170U << 24) | ter;
+        targetPalette.clrKeys[5] = (238U << 24) | ter;
+        targetPalette.clrKeys[6] = 0xFF000000U  | prim;
       } else {
-        targetPalette.points[0] = prim;
-        targetPalette.points[1] = (119U << 24) | prim;
-        targetPalette.points[2] = (136U << 24) | sec;
-        targetPalette.points[3] = 0xFF000000U  | sec;
+        targetPalette.clrKeys[0] = prim;
+        targetPalette.clrKeys[1] = (119U << 24) | prim;
+        targetPalette.clrKeys[2] = (136U << 24) | sec;
+        targetPalette.clrKeys[3] = 0xFF000000U  | sec;
       }
       break;
     }
@@ -523,7 +524,7 @@ void Segment::beginDraw(uint16_t prog) {
     // equalize stop counts once with the new target palette, then morph both position and color using 16-bit prog
     if (!_t->_palEqualized) {
       _t->_palTo = Segment::_currentPalette;
-      equalizePalettePoints(_t->_palFrom, _t->_palTo);
+      equalizePaletteKeys(_t->_palFrom, _t->_palTo);
       _t->_palEqualized = true;
     }
     morphPalette(Segment::_currentPalette, _t->_palFrom, _t->_palTo, prog);
@@ -533,35 +534,31 @@ void Segment::beginDraw(uint16_t prog) {
 
 // relies on WS2812FX::service() to call it for each frame
 void Segment::handleRandomPalette() {
-  constexpr uint32_t PALETTE_BLEND_DONE_MS = 5000; // gap since last blend that marks "blending finished" (must be larger than potential stalls)
   uint32_t now    = millis();
   uint16_t now_s  = now / 1000U;    // 16 bit seconds (wraps after ~18h 12min)
   uint16_t now_ms = (uint16_t)now;  // 16 bit millis (wraps every ~65s)
 
   // is it time to generate a new palette? (16 bit unsigned subtraction is wrap-safe)
   if ((uint16_t)(now_s - Segment::_lastPaletteChange) > randomPaletteChangeTime) {
+    Segment::_randomFromPalette = Segment::_randomPalette;
     Segment::_newRandomPalette  = useHarmonicRandomPalette ? generateHarmonicRandomPalette(Segment::_randomPalette) : generateRandomPalette();
     Segment::_lastPaletteChange = now_s;
-    Segment::_lastPaletteBlend  = now_ms; // blend clock starts now, blending starts if "passes" > 0 (not on this call)
+    Segment::_lastPaletteBlend  = now_ms;
   }
 
-  uint16_t elapsed = now_ms - Segment::_lastPaletteBlend;  // wrap-safe
-  if (elapsed >= PALETTE_BLEND_DONE_MS) return; // a large gap means blending is finished (we set the gap below)
+  if (Segment::_randomPalette == Segment::_newRandomPalette) return;
 
-  // Worst case two palettes need 255 passes of nblendPaletteTowardPalette(.., 48), on average its much less
-  // we try to respect the transition time by spreading 255 passes over it (very inaccurate on average)
-  uint32_t transitionTime = strip.getTransition() + 1;  // +1ms to avoid division by zero
-  unsigned passes = ((uint32_t)elapsed * 255U) / transitionTime; // note: at max transition time, passes = 1 if elapsed > ~256ms
-  if (passes == 0) return; // not yet time to blend
-  else if (passes > 255) passes = 255; // more passes can't change anything
+  uint32_t transitionTime = strip.getTransition();
+  uint16_t elapsed = now_ms - Segment::_lastPaletteBlend; // wrap-safe
+  if (transitionTime == 0 || elapsed >= transitionTime) {
+    Segment::_randomPalette = Segment::_newRandomPalette;
+    return;
+  }
 
-  Segment::_lastPaletteBlend = now_ms; // this drops any fractional remainder: we ignore that to compensate for the "255 passes" blunder
-
-  // blend the palette: use 48 steps so all palette entries converge evenly
-  for (unsigned i = 0; i < passes; i++) nblendPaletteTowardPalette(Segment::_randomPalette, Segment::_newRandomPalette, 48);
-  // check if done, mark blending as finished by moving the blend clock "far" into the past
-  if (Segment::_randomPalette == Segment::_newRandomPalette)
-    Segment::_lastPaletteBlend = now_ms - PALETTE_BLEND_DONE_MS;
+  uint16_t prog16 = (uint16_t)(((uint32_t)elapsed * 65535UL) / transitionTime);
+  WLEDpalette16 from(Segment::_randomFromPalette), to(Segment::_newRandomPalette);
+  morphPalette(from, from, to, prog16);
+  memcpy(Segment::_randomPalette.clrKeys, from.clrKeys, sizeof(Segment::_randomPalette.clrKeys));
 }
 
 // sets Segment geometry (length or width/height and grouping, spacing and offset as well as 2D mapping)

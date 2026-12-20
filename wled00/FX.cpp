@@ -4380,33 +4380,40 @@ void mode_noisepal(void) {                                    // Slow noise pale
   unsigned scale = 15 + (SEGMENT.intensity >> 2); //default was 30
   //#define scale 30
 
-  unsigned dataSize = sizeof(WLEDpalette16) * 2; //allocate space for 2 Palettes (2 * 64 = 128 bytes)
+  constexpr unsigned BLEND_TIME_MS = 1500; // ~64 frames at 42 FPS (matches legacy nblend step of 4/frame)
+  unsigned dataSize = sizeof(WLEDpalette4) * 3; //allocate space for 3 4-key palettes: current, target, from (3 * 16 = 48 bytes)
   if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
 
-  WLEDpalette16* palettes = reinterpret_cast<WLEDpalette16*>(SEGENV.data);
+  WLEDpalette4* palettes = reinterpret_cast<WLEDpalette4*>(SEGENV.data);
   if (SEGENV.call == 0) {
-    palettes[0] = WLEDpalette16();
-    palettes[1] = WLEDpalette16();
+    palettes[0] = WLEDpalette4();
+    palettes[1] = WLEDpalette4();
+    palettes[2] = WLEDpalette4();
   }
 
   unsigned changePaletteMs = 4000 + SEGMENT.speed *10; //between 4 - 6.5sec
-  if (strip.now - SEGENV.step > changePaletteMs)
+  uint32_t elapsed = strip.now - SEGENV.step;
+  if (elapsed > changePaletteMs)
   {
     SEGENV.step = strip.now;
+    elapsed = 0;
+    palettes[2] = palettes[0];
 
     unsigned baseI = hw_random8();
     uint32_t minBri = gamma8inv(128); // use gamma inversion on min brightness value to restore pre 16.0 looks (more brilliant palettes)
-    palettes[1] = WLEDpalette16((uint32_t)CRGB(CHSV(baseI+hw_random8(64), 255, hw_random8(minBri,255))),
-                                (uint32_t)CRGB(CHSV(baseI+128, 255, hw_random8(minBri,255))),
-                                (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 192, hw_random8(minBri,255))),
-                                (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 255, hw_random8(minBri,255))));
+    palettes[1] = WLEDpalette4((uint32_t)CRGB(CHSV(baseI+hw_random8(64), 255, hw_random8(minBri,255))),
+                               (uint32_t)CRGB(CHSV(baseI+128, 255, hw_random8(minBri,255))),
+                               (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 192, hw_random8(minBri,255))),
+                               (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 255, hw_random8(minBri,255))));
   }
 
-  //EVERY_N_MILLIS(10) { //(don't have to time this, effect function is only called every 24ms)
-  nblendPaletteTowardPalette(palettes[0], palettes[1], 48);               // Blend towards the target palette over 48 iterations.
+  uint16_t prog16 = (elapsed >= BLEND_TIME_MS) ? 0xFFFFU : (uint16_t)(((uint32_t)elapsed * 65535UL) / BLEND_TIME_MS);
+  WLEDpalette16 from(palettes[2]), to(palettes[1]);
+  morphPalette(from, from, to, prog16);
+  memcpy(palettes[0].clrKeys, from.clrKeys, sizeof(palettes[0].clrKeys));
 
   WLEDpalette localPal;
-  if (SEGMENT.palette == 0) localPal.loadFromPoints(palettes[0]);
+  if (SEGMENT.palette == 0) localPal.loadFromClrKeys(WLEDpalette16(palettes[0]));
   const WLEDpalette& activePal = (SEGMENT.palette > 0) ? SEGPALETTE : localPal;
 
   for (unsigned i = 0; i < SEGLEN; i++) {
@@ -11171,7 +11178,7 @@ void mode_slow_transition(void) {
         data->startPalette = data->endPalette;
       } else {
         WLEDpalette16 startEq = data->startPalette, endEq = data->endPalette;
-        equalizePalettePoints(startEq, endEq);
+        equalizePaletteKeys(startEq, endEq);
         morphPalette(data->startPalette, startEq, endEq, *lastProg);
       }
       data->endPalette = SEGPALETTE;
@@ -11198,10 +11205,10 @@ void mode_slow_transition(void) {
   WLEDpalette palStart(stepMode ? data->startPalette : data->endPalette);
   WLEDpalette palEnd;
   if (stepMode) {
-    palEnd.loadFromPoints(data->endPalette);
+    palEnd.loadFromClrKeys(data->endPalette);
   } else if (prog16 < 0xFFFFU) {
     WLEDpalette16 startEq = data->startPalette, endEq = data->endPalette;
-    equalizePalettePoints(startEq, endEq);
+    equalizePaletteKeys(startEq, endEq);
     morphPalette(palStart, startEq, endEq, prog16);
     palStart.buildTables();
   }
