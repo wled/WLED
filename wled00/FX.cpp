@@ -2244,17 +2244,17 @@ void mode_fire_2012_music() {
 
   um_data_t *um_data = getAudioData();
   const float sens = (SEGMENT.intensity * 2.0f) / 255.0f; // ix=128 -> 1.0x
-  const float vol = MIN(1.0f, (*(float*)um_data->u_data[0] / 255.0f) * sens);
+  const float vol = min(1.0f, (*(float*)um_data->u_data[0] / 255.0f) * sens);
   const uint8_t *fftResult = (const uint8_t*)um_data->u_data[2];
   // audioreactive holds samplePeak high for max(50 ms, frameTime), longer than our 32 ms step
   const bool beatActive = (*(uint8_t*)um_data->u_data[3] != 0) && SEGMENT.check1;
 
-  const float bass = MIN(1.0f, ((fftResult[0] + fftResult[1] + fftResult[2]) / (3.0f * 255.0f)) * sens);
-  const float mid = MIN(1.0f, ((fftResult[3] + fftResult[4] + fftResult[5] + fftResult[6]) / (4.0f * 255.0f)) * sens);
+  const float bass = min(1.0f, ((fftResult[0] + fftResult[1] + fftResult[2]) / (3.0f * 255.0f)) * sens);
+  const float mid = min(1.0f, ((fftResult[3] + fftResult[4] + fftResult[5] + fftResult[6]) / (4.0f * 255.0f)) * sens);
   const bool isMusic = (vol > 0.02f || bass > 0.04f);
 
   if (doStep) {
-    // Update 1-LED WLED-style candle state (triangular target distribution + smooth linear fade)
+    // Update 1-LED WLED-style candle state (uniform target + smooth linear fade)
     bool newTarget = false;
     if (st->candleTarget > st->candleS) {
       const int next = st->candleS + st->candleStep;
@@ -2277,7 +2277,7 @@ void mode_fire_2012_music() {
       constexpr uint8_t valRange = 180;
       st->candleTarget = (uint8_t)(255u - valRange + hw_random8(valRange));
       uint8_t dif = (st->candleTarget > st->candleS) ? (st->candleTarget - st->candleS) : (st->candleS - st->candleTarget);
-      st->candleStep = MAX((uint8_t)1, (uint8_t)(dif >> 3));
+      st->candleStep = max((uint8_t)1, (uint8_t)(dif >> 3));
     }
   }
 
@@ -2287,16 +2287,16 @@ void mode_fire_2012_music() {
   const float shapedVol = vol * vol; // emphasize peaks over steady loudness
   const float inv = 1.0f - shapedVol;
   const float silenceFade = (vol < 0.25f) ? (1.0f - vol * 4.0f) : 0.0f;
-  const float baseCool = MAX(coolMax * ((beatActive ? 0.07f : 0.14f) + 0.72f * inv * inv), 24.0f * silenceFade);
+  const float baseCool = max(coolMax * ((beatActive ? 0.07f : 0.14f) + 0.72f * inv * inv), 24.0f * silenceFade);
   const float boostFactor = 1.0f + (SEGMENT.custom3 / 31.0f) * 0.35f; // custom3 range is 0..31
-  const unsigned ignition = MAX(3u, (unsigned)(SEGLEN / 10));
+  const unsigned ignition = max(3u, (unsigned)(SEGLEN / 10));
 
   // Precompute 1-LED idle candle color from active palette (only used when "Idle candle" check2 is enabled)
   CRGBW candleCol(0, 0, 0, 0);
   if (SEGMENT.check2 && SEGMENT.custom1 > 0) {
     const float bn = st->candleS * (1.0f / 255.0f);
     const uint8_t cIdx = (uint8_t)(110.0f + bn * 55.0f);
-    const float cBriF = (0.30f + bn * 0.45f) * (SEGMENT.custom1 * (2.0f / 255.0f)) * 255.0f;
+    const float cBriF = (0.30f + bn * 0.45f) * (SEGMENT.custom1 * 2.0f);
     const uint8_t cBri = (uint8_t)constrain((int)cBriF, 0, 255);
     candleCol = ColorFromPalette(SEGPALETTE, cIdx, cBri, LINEARBLEND);
   }
@@ -2318,22 +2318,22 @@ void mode_fire_2012_music() {
       }
       stripHeat[1] = (stripHeat[1] + (stripHeat[0] << 1)) / 3;
 
-      // Step 3. Direct music-driven ignition with nonlinear contrast (2D strips map FFT bands across columns)
+      // Step 3. Direct music-driven ignition (2D strips map FFT bands across columns)
       float fuel = bass * 0.70f + vol * 0.35f;
       if (strips > 1) {
         const unsigned bandIdx = (stripNr * 16u) / strips;
-        const float colBand = MIN(1.0f, (fftResult[bandIdx] / 255.0f) * sens);
+        const float colBand = min(1.0f, (fftResult[bandIdx] / 255.0f) * sens);
         fuel = fuel * 0.35f + colBand * 0.80f;
       }
-      fuel = MIN(1.0f, fuel * boostFactor);
-      const float dynamicFuel = fuel * (0.45f + 0.55f * fuel); // preserves headroom between beats
+      fuel = min(1.0f, fuel * boostFactor);
+      const float dynamicFuel = fuel * (0.45f + 0.55f * fuel); // quadratic curve preserves headroom between beats
 
       if (isMusic && dynamicFuel > 0.03f) {
         for (unsigned y = 0; y < ignition && y < SEGLEN; y++) {
           const float frac = (ignition > 1) ? ((float)y / (float)(ignition - 1)) : 0.0f;
           const float jitter = 0.80f + hw_random8(41) * 0.01f; // 0.80..1.20
           const float lvl = (dynamicFuel * (1.0f - 0.40f * frac) + mid * 0.22f * frac) * 205.0f * jitter;
-          const uint8_t target = (uint8_t)MIN(205.0f, lvl);
+          const uint8_t target = (uint8_t)min(205.0f, lvl);
           if (target > stripHeat[y]) stripHeat[y] = target;
         }
       }
@@ -2343,7 +2343,7 @@ void mode_fire_2012_music() {
         for (unsigned y = 0; y < ignition && y < SEGLEN; y++) {
           const uint8_t add = (uint8_t)(55u - (y * 30u) / ignition);
           const uint8_t boosted = qadd8(stripHeat[y], add);
-          stripHeat[y] = MIN((uint8_t)210, boosted);
+          stripHeat[y] = min((uint8_t)210, boosted);
         }
       }
     }
@@ -2352,10 +2352,10 @@ void mode_fire_2012_music() {
     for (unsigned j = 0; j < SEGLEN; j++) {
       CRGBW col = ColorFromPalette(SEGPALETTE, min(stripHeat[j], byte(210)), 255, NOBLEND);
       if (j == 0 && SEGMENT.check2 && SEGMENT.custom1 > 0) {
-        col.r = MAX(col.r, candleCol.r);
-        col.g = MAX(col.g, candleCol.g);
-        col.b = MAX(col.b, candleCol.b);
-        col.w = MAX(col.w, candleCol.w);
+        col.r = max(col.r, candleCol.r);
+        col.g = max(col.g, candleCol.g);
+        col.b = max(col.b, candleCol.b);
+        col.w = max(col.w, candleCol.w);
       }
       SEGMENT.setPixelColor(indexToVStrip(j, stripNr), col);
     }
