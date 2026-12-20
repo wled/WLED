@@ -11378,8 +11378,12 @@ static void diffraction_calc(int numSlits) {
   }
 
   // move the fronts
-  if (target > st->fin) st->fin = min(target, st->fin + REACH_MAX * dt / fadeInMs);
-  else if (target < st->fin) st->fout += REACH_MAX * dt / fadeOutMs;
+  if (target < st->fin) st->fout += REACH_MAX * dt / fadeOutMs;
+  else {
+    // the target is back at or above the current reach: grow, and refill the center if a fade out was interrupted
+    st->fin = min(target, st->fin + REACH_MAX * dt / fadeInMs);
+    st->fout = max(0.0f, st->fout - REACH_MAX * dt / fadeInMs);
+  }
   if (st->fout >= st->fin + DS_EDGE) { st->fin = 0.0f; st->fout = 0.0f; }  // pattern gone, restart at the center
   
   // pattern geometry
