@@ -11414,7 +11414,7 @@ void mode_diffraction(void) {
       } else if (phi > DS_PI * 0.5f) {                                     // outer spots, the step is hidden in the first dark node
         envelope = sideLevel;
       }
-      lum = uint8_t(int(c * c * envelope * vis * 255.0f));
+      lum = (uint8_t)constrain(int(c * c * envelope * vis * 255.0f), 0, 255);
     }
     SEGMENT.setPixelColor(i, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0), lum));
   }
