@@ -1207,7 +1207,7 @@ class AudioReactive : public Usermod {
       audioSyncPacket transmitData;
       memset(reinterpret_cast<void *>(&transmitData), 0, sizeof(transmitData)); // make sure that the packet - including "invisible" padding bytes added by the compiler - is fully initialized
 
-      strncpy_P(transmitData.header, PSTR(UDP_SYNC_HEADER), 6);
+      strncpy_P(transmitData.header, UDP_SYNC_HEADER, 6);
       // transmit samples that were not modified by limitSampleDynamics()
       transmitData.sampleRaw   = (soundAgc) ? rawSampleAgc: sampleRaw;
       transmitData.sampleSmth  = (soundAgc) ? sampleAgc   : sampleAvg;
@@ -1400,25 +1400,25 @@ class AudioReactive : public Usermod {
         #endif
       #endif
         case 1:
-          DEBUGSR_PRINT(F("AR: Generic I2S Microphone - ")); DEBUGSR_PRINTLN(F(I2S_MIC_CHANNEL_TEXT));
+          DEBUGSR_PRINT("AR: Generic I2S Microphone - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE);
           delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin);
           break;
         case 2:
-          DEBUGSR_PRINTLN(F("AR: ES7243 Microphone (right channel only)."));
+          DEBUGSR_PRINTLN("AR: ES7243 Microphone (right channel only).");
           audioSource = new ES7243(SAMPLE_RATE, BLOCK_SIZE);
           delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin, mclkPin);
           break;
         case 3:
-          DEBUGSR_PRINT(F("AR: SPH0645 Microphone - ")); DEBUGSR_PRINTLN(F(I2S_MIC_CHANNEL_TEXT));
+          DEBUGSR_PRINT("AR: SPH0645 Microphone - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new SPH0654(SAMPLE_RATE, BLOCK_SIZE);
           delay(100);
           audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin);
           break;
         case 4:
-          DEBUGSR_PRINT(F("AR: Generic I2S Microphone with Master Clock - ")); DEBUGSR_PRINTLN(F(I2S_MIC_CHANNEL_TEXT));
+          DEBUGSR_PRINT("AR: Generic I2S Microphone with Master Clock - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE, 1.0f/24.0f);
           useMicFilter = false; // I2S with Master Clock is mostly used for line-in, skip sample filtering
           delay(100);
@@ -1426,7 +1426,7 @@ class AudioReactive : public Usermod {
           break;
         #if  !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32C3)
         case 5:
-          DEBUGSR_PRINT(F("AR: Generic PDM Microphone - ")); DEBUGSR_PRINTLN(F(I2S_PDM_MIC_CHANNEL_TEXT));
+          DEBUGSR_PRINT("AR: Generic PDM Microphone - "); DEBUGSR_PRINTLN(I2S_PDM_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE, 1.0f/4.0f);
           useBandPassFilter = true;  // this reduces the noise floor on SPM1423 from 5% Vpp (~380) down to 0.05% Vpp (~5)
           delay(100);
@@ -1434,7 +1434,7 @@ class AudioReactive : public Usermod {
           break;
         #endif
         case 6:
-          DEBUGSR_PRINTLN(F("AR: ES8388 Source"));
+          DEBUGSR_PRINTLN("AR: ES8388 Source");
           audioSource = new ES8388Source(SAMPLE_RATE, BLOCK_SIZE);
           useMicFilter = false;
           delay(100);
@@ -1444,7 +1444,7 @@ class AudioReactive : public Usermod {
         #if  !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32S3)
         // ADC over I2S is only possible on "classic" ESP32
         case 0:
-          DEBUGSR_PRINTLN(F("AR: Analog Microphone (left channel only)."));
+          DEBUGSR_PRINTLN("AR: Analog Microphone (left channel only).");
           audioSource = new I2SAdcSource(SAMPLE_RATE, BLOCK_SIZE);
           delay(100);
           useBandPassFilter = true;  // PDM bandpass filter seems to help for bad quality analog
@@ -1483,9 +1483,9 @@ class AudioReactive : public Usermod {
         #define AR_INIT_DEBUG_PRINT DEBUGSR_PRINTLN
 #endif
         if (dmType == SR_DMTYPE_NETWORK_ONLY) {
-          AR_INIT_DEBUG_PRINT(F("AR: No sound input driver configured - network receive only."));
+          AR_INIT_DEBUG_PRINT("AR: No sound input driver configured - network receive only.");
         } else {
-          AR_INIT_DEBUG_PRINT(F("AR: Failed to initialize sound input driver. Please check input PIN settings."));
+          AR_INIT_DEBUG_PRINT("AR: Failed to initialize sound input driver. Please check input PIN settings.");
         }
         #undef AR_INIT_DEBUG_PRINT
         disableSoundProcessing = true;
@@ -1546,16 +1546,16 @@ class AudioReactive : public Usermod {
       if (realtimeMode && !realtimeOverride && !useMainSegmentOnly) {
         #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_DEBUG)
         if ((disableSoundProcessing == false) && (audioSyncEnabled == 0)) {  // we just switched to "disabled"
-          DEBUG_PRINTLN(F("[AR userLoop]  realtime mode active - audio processing suspended."));
-          DEBUG_PRINTF_P(PSTR("               RealtimeMode = %d; RealtimeOverride = %d\n"), int(realtimeMode), int(realtimeOverride));
+          DEBUG_PRINTLN("[AR userLoop]  realtime mode active - audio processing suspended.");
+          DEBUG_PRINTF_P("               RealtimeMode = %d; RealtimeOverride = %d\n", int(realtimeMode), int(realtimeOverride));
         }
         #endif
         disableSoundProcessing = true;
       } else {
         #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_DEBUG)
         if ((disableSoundProcessing == true) && (audioSyncEnabled == 0) && audioSource && audioSource->isInitialized()) {    // we just switched to "enabled"
-          DEBUG_PRINTLN(F("[AR userLoop]  realtime mode ended - audio processing resumed."));
-          DEBUG_PRINTF_P(PSTR("               RealtimeMode = %d; RealtimeOverride = %d\n"), int(realtimeMode), int(realtimeOverride));
+          DEBUG_PRINTLN("[AR userLoop]  realtime mode ended - audio processing resumed.");
+          DEBUG_PRINTF_P("               RealtimeMode = %d; RealtimeOverride = %d\n", int(realtimeMode), int(realtimeOverride));
         }
         #endif
         if ((disableSoundProcessing == true) && (audioSyncEnabled == 0)) lastUMRun = millis();  // just left "realtime mode" - update timekeeping
@@ -1746,7 +1746,7 @@ class AudioReactive : public Usermod {
         if (udpSyncConnected) {   // close UDP sync connection (if open)
           udpSyncConnected = false;
           fftUdp.stop();
-          DEBUGSR_PRINTLN(F("AR onUpdateBegin(true): UDP connection closed."));
+          DEBUGSR_PRINTLN("AR onUpdateBegin(true): UDP connection closed.");
           receivedFormat = 0;
         }
       }
@@ -1793,15 +1793,15 @@ class AudioReactive : public Usermod {
 
       JsonArray infoArr = user.createNestedArray(FPSTR(_name));
 
-      String uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({");
+      String uiDomString = "<button class=\"btn btn-xs\" onclick=\"requestJson({";
       uiDomString += FPSTR(_name);
-      uiDomString += F(":{");
+      uiDomString += ":{";
       uiDomString += FPSTR(_enabled);
-      uiDomString += enabled ? F(":false}});\">") : F(":true}});\">");
-      uiDomString += F("<i class=\"icons");
-      uiDomString += enabled ? F(" on") : F(" off");
-      uiDomString += F("\">&#xe08f;</i>");
-      uiDomString += F("</button>");
+      uiDomString += enabled ? ":false}});\">" : ":true}});\">";
+      uiDomString += "<i class=\"icons";
+      uiDomString += enabled ? " on" : " off";
+      uiDomString += "\">&#xe08f;</i>";
+      uiDomString += "</button>";
       infoArr.add(uiDomString);
 
       if (enabled) {
@@ -1809,38 +1809,38 @@ class AudioReactive : public Usermod {
         // Input Level Slider
         if (disableSoundProcessing == false) {                                 // only show slider when audio processing is running
           if (soundAgc > 0) {
-            infoArr = user.createNestedArray(F("GEQ Input Level"));           // if AGC is on, this slider only affects fftResult[] frequencies
+            infoArr = user.createNestedArray("GEQ Input Level");           // if AGC is on, this slider only affects fftResult[] frequencies
           } else {
-            infoArr = user.createNestedArray(F("Audio Input Level"));
+            infoArr = user.createNestedArray("Audio Input Level");
           }
-          uiDomString = F("<div class=\"slider\"><div class=\"sliderwrap il\"><input class=\"noslide\" onchange=\"requestJson({");
+          uiDomString = "<div class=\"slider\"><div class=\"sliderwrap il\"><input class=\"noslide\" onchange=\"requestJson({";
           uiDomString += FPSTR(_name);
-          uiDomString += F(":{");
+          uiDomString += ":{";
           uiDomString += FPSTR(_inputLvl);
-          uiDomString += F(":parseInt(this.value)}});\" oninput=\"updateTrail(this);\" max=255 min=0 type=\"range\" value=");
+          uiDomString += ":parseInt(this.value)}});\" oninput=\"updateTrail(this);\" max=255 min=0 type=\"range\" value=";
           uiDomString += inputLevel;
-          uiDomString += F(" /><div class=\"sliderdisplay\"></div></div></div>"); //<output class=\"sliderbubble\"></output>
+          uiDomString += " /><div class=\"sliderdisplay\"></div></div></div>"; //<output class=\"sliderbubble\"></output>
           infoArr.add(uiDomString);
         } 
 #endif
         // The following can be used for troubleshooting user errors and is so not enclosed in #ifdef WLED_DEBUG
 
         // current Audio input
-        infoArr = user.createNestedArray(F("Audio Source"));
+        infoArr = user.createNestedArray("Audio Source");
         if (audioSyncEnabled & 0x02) {
           // UDP sound sync - receive mode
-          infoArr.add(F("UDP sound sync"));
+          infoArr.add("UDP sound sync");
           if (udpSyncConnected) {
             if (millis() - last_UDPTime < 2500)
-              infoArr.add(F(" - receiving"));
+              infoArr.add(" - receiving");
             else
-              infoArr.add(F(" - idle"));
+              infoArr.add(" - idle");
           } else {
-            infoArr.add(F(" - no connection"));
+            infoArr.add(" - no connection");
           }
 #ifndef ARDUINO_ARCH_ESP32  // substitute for 8266
         } else {
-          infoArr.add(F("sound sync Off"));
+          infoArr.add("sound sync Off");
         }
 #else  // ESP32 only
         } else {
@@ -1848,71 +1848,71 @@ class AudioReactive : public Usermod {
           if (audioSource && (audioSource->isInitialized())) {
             // audio source successfully configured
             if (audioSource->getType() == AudioSource::Type_I2SAdc) {
-              infoArr.add(F("ADC analog"));
+              infoArr.add("ADC analog");
             } else {
-              if (dmType == 5) infoArr.add(F("PDM digital")); // dmType 5 => generic PDM microphone
-              else infoArr.add(F("I2S digital"));
+              if (dmType == 5) infoArr.add("PDM digital"); // dmType 5 => generic PDM microphone
+              else infoArr.add("I2S digital");
             }
             // input level or "silence"
             if (maxSample5sec > 1.0f) {
               float my_usage = 100.0f * (maxSample5sec / 255.0f);
-              snprintf_P(myStringBuffer, 15, PSTR(" - peak %3d%%"), int(my_usage));
+              snprintf_P(myStringBuffer, 15, " - peak %3d%%", int(my_usage));
               infoArr.add(myStringBuffer);
             } else {
-              infoArr.add(F(" - quiet"));
+              infoArr.add(" - quiet");
             }
           } else {
             // error during audio source setup
-            infoArr.add(F("not initialized"));
-            infoArr.add(F(" - check pin settings"));
+            infoArr.add("not initialized");
+            infoArr.add(" - check pin settings");
           }
         }
 
         // Sound processing (FFT and input filters)
-        infoArr = user.createNestedArray(F("Sound Processing"));
+        infoArr = user.createNestedArray("Sound Processing");
         if (audioSource && (disableSoundProcessing == false)) {
-          infoArr.add(F("running"));
+          infoArr.add("running");
         } else {
-          infoArr.add(F("suspended"));
+          infoArr.add("suspended");
         }
 
         // AGC or manual Gain
         if ((soundAgc==0) && (disableSoundProcessing == false) && !(audioSyncEnabled & 0x02)) {
-          infoArr = user.createNestedArray(F("Manual Gain"));
+          infoArr = user.createNestedArray("Manual Gain");
           float myGain = ((float)sampleGain/40.0f * (float)inputLevel/128.0f) + 1.0f/16.0f;     // non-AGC gain from presets
           infoArr.add(roundf(myGain*100.0f) / 100.0f);
           infoArr.add("x");
         }
         if (soundAgc && (disableSoundProcessing == false) && !(audioSyncEnabled & 0x02)) {
-          infoArr = user.createNestedArray(F("AGC Gain"));
+          infoArr = user.createNestedArray("AGC Gain");
           infoArr.add(roundf(multAgc*100.0f) / 100.0f);
           infoArr.add("x");
         }
 #endif
         // UDP Sound Sync status
-        infoArr = user.createNestedArray(F("UDP Sound Sync"));
+        infoArr = user.createNestedArray("UDP Sound Sync");
         if (audioSyncEnabled) {
           if (audioSyncEnabled & 0x01) {
-            infoArr.add(F("send mode"));
-            if ((udpSyncConnected) && (millis() - lastTime < 2500)) infoArr.add(F(" v2"));
+            infoArr.add("send mode");
+            if ((udpSyncConnected) && (millis() - lastTime < 2500)) infoArr.add(" v2");
           } else if (audioSyncEnabled & 0x02) {
-              infoArr.add(F("receive mode"));
+              infoArr.add("receive mode");
           }
         } else
           infoArr.add("off");
         if (audioSyncEnabled && !udpSyncConnected) infoArr.add(" <i>(unconnected)</i>");
         if (audioSyncEnabled && udpSyncConnected && (millis() - last_UDPTime < 2500)) {
-            if (receivedFormat == 1) infoArr.add(F(" v1"));
-            if (receivedFormat == 2) infoArr.add(F(" v2"));
+            if (receivedFormat == 1) infoArr.add(" v1");
+            if (receivedFormat == 2) infoArr.add(" v2");
         }
 
         #if defined(WLED_DEBUG) || defined(SR_DEBUG)
         #ifdef ARDUINO_ARCH_ESP32
-        infoArr = user.createNestedArray(F("Sampling time"));
+        infoArr = user.createNestedArray("Sampling time");
         infoArr.add(float(sampleTime)/100.0f);
         infoArr.add(" ms");
 
-        infoArr = user.createNestedArray(F("FFT time"));
+        infoArr = user.createNestedArray("FFT time");
         infoArr.add(float(fftTime)/100.0f);
         if ((fftTime/100) >= FFT_MIN_CYCLE) // FFT time over budget -> I2S buffer will overflow 
           infoArr.add("<b style=\"color:red;\">! ms</b>");
@@ -2034,18 +2034,18 @@ class AudioReactive : public Usermod {
       pinArray.add(mclkPin);
 
       JsonObject cfg = top.createNestedObject(FPSTR(_config));
-      cfg[F("squelch")] = soundSquelch;
-      cfg[F("gain")] = sampleGain;
-      cfg[F("AGC")] = soundAgc;
+      cfg["squelch"] = soundSquelch;
+      cfg["gain"] = sampleGain;
+      cfg["AGC"] = soundAgc;
 
       JsonObject freqScale = top.createNestedObject(FPSTR(_frequency));
-      freqScale[F("scale")] = FFTScalingMode;
+      freqScale["scale"] = FFTScalingMode;
 #endif
 
       JsonObject dynLim = top.createNestedObject(FPSTR(_dynamics));
-      dynLim[F("limiter")] = limiterOn;
-      dynLim[F("rise")] = attackTime;
-      dynLim[F("fall")] = decayTime;
+      dynLim["limiter"] = limiterOn;
+      dynLim["rise"] = attackTime;
+      dynLim["fall"] = decayTime;
 
       JsonObject sync = top.createNestedObject("sync");
       sync["port"] = audioSyncPort;
@@ -2105,15 +2105,15 @@ class AudioReactive : public Usermod {
       configComplete &= getJsonValue(top[FPSTR(_digitalmic)]["pin"][2], i2sckPin);
       configComplete &= getJsonValue(top[FPSTR(_digitalmic)]["pin"][3], mclkPin);
 
-      configComplete &= getJsonValue(top[FPSTR(_config)][F("squelch")], soundSquelch);
-      configComplete &= getJsonValue(top[FPSTR(_config)][F("gain")],    sampleGain);
-      configComplete &= getJsonValue(top[FPSTR(_config)][F("AGC")],     soundAgc);
+      configComplete &= getJsonValue(top[FPSTR(_config)]["squelch"], soundSquelch);
+      configComplete &= getJsonValue(top[FPSTR(_config)]["gain"],    sampleGain);
+      configComplete &= getJsonValue(top[FPSTR(_config)]["AGC"],     soundAgc);
 
-      configComplete &= getJsonValue(top[FPSTR(_frequency)][F("scale")], FFTScalingMode);
+      configComplete &= getJsonValue(top[FPSTR(_frequency)]["scale"], FFTScalingMode);
 
-      configComplete &= getJsonValue(top[FPSTR(_dynamics)][F("limiter")], limiterOn);
-      configComplete &= getJsonValue(top[FPSTR(_dynamics)][F("rise")],  attackTime);
-      configComplete &= getJsonValue(top[FPSTR(_dynamics)][F("fall")],  decayTime);
+      configComplete &= getJsonValue(top[FPSTR(_dynamics)]["limiter"], limiterOn);
+      configComplete &= getJsonValue(top[FPSTR(_dynamics)]["rise"],  attackTime);
+      configComplete &= getJsonValue(top[FPSTR(_dynamics)]["fall"],  decayTime);
 #endif
       configComplete &= getJsonValue(top["sync"]["port"], audioSyncPort);
       configComplete &= getJsonValue(top["sync"]["mode"], audioSyncEnabled);
@@ -2138,60 +2138,60 @@ class AudioReactive : public Usermod {
 
     void appendConfigData(Print& uiScript) override
     {
-      uiScript.print(F("ux='AudioReactive';"));         // ux = shortcut for Audioreactive - fingers crossed that "ux" isn't already used as JS var, html post parameter or css style
+      uiScript.print("ux='AudioReactive';");         // ux = shortcut for Audioreactive - fingers crossed that "ux" isn't already used as JS var, html post parameter or css style
 #ifdef ARDUINO_ARCH_ESP32
-      uiScript.print(F("uxp=ux+':digitalmic:pin[]';")); // uxp = shortcut for AudioReactive:digitalmic:pin[]
-      uiScript.print(F("dd=addDropdown(ux,'digitalmic:type');"));
+      uiScript.print("uxp=ux+':digitalmic:pin[]';"); // uxp = shortcut for AudioReactive:digitalmic:pin[]
+      uiScript.print("dd=addDropdown(ux,'digitalmic:type');");
     #if  !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32S3)
-      uiScript.print(F("addOption(dd,'Generic Analog',0);"));
+      uiScript.print("addOption(dd,'Generic Analog',0);");
     #endif
-      uiScript.print(F("addOption(dd,'Generic I2S',1);"));
-      uiScript.print(F("addOption(dd,'ES7243',2);"));
-      uiScript.print(F("addOption(dd,'SPH0654',3);"));
-      uiScript.print(F("addOption(dd,'Generic I2S with Mclk',4);"));
+      uiScript.print("addOption(dd,'Generic I2S',1);");
+      uiScript.print("addOption(dd,'ES7243',2);");
+      uiScript.print("addOption(dd,'SPH0654',3);");
+      uiScript.print("addOption(dd,'Generic I2S with Mclk',4);");
     #if  !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32C3)
-      uiScript.print(F("addOption(dd,'Generic PDM',5);"));
+      uiScript.print("addOption(dd,'Generic PDM',5);");
     #endif
-    uiScript.print(F("addOption(dd,'ES8388',6);"));
-      uiScript.print(F("addOption(dd,'None - network receive only',"));
+    uiScript.print("addOption(dd,'ES8388',6);");
+      uiScript.print("addOption(dd,'None - network receive only',");
       uiScript.print(SR_DMTYPE_NETWORK_ONLY);
-      uiScript.print(F(");"));
+      uiScript.print(");");
     
-      uiScript.print(F("dd=addDropdown(ux,'config:AGC');"));
-      uiScript.print(F("addOption(dd,'Off',0);"));
-      uiScript.print(F("addOption(dd,'Normal',1);"));
-      uiScript.print(F("addOption(dd,'Vivid',2);"));
-      uiScript.print(F("addOption(dd,'Lazy',3);"));
+      uiScript.print("dd=addDropdown(ux,'config:AGC');");
+      uiScript.print("addOption(dd,'Off',0);");
+      uiScript.print("addOption(dd,'Normal',1);");
+      uiScript.print("addOption(dd,'Vivid',2);");
+      uiScript.print("addOption(dd,'Lazy',3);");
 
-      uiScript.print(F("dd=addDropdown(ux,'dynamics:limiter');"));
-      uiScript.print(F("addOption(dd,'Off',0);"));
-      uiScript.print(F("addOption(dd,'On',1);"));
-      uiScript.print(F("addInfo(ux+':dynamics:limiter',0,' On ');"));  // 0 is field type, 1 is actual field
-      uiScript.print(F("addInfo(ux+':dynamics:rise',1,'ms <i>(&#x266A; effects only)</i>');"));
-      uiScript.print(F("addInfo(ux+':dynamics:fall',1,'ms <i>(&#x266A; effects only)</i>');"));
+      uiScript.print("dd=addDropdown(ux,'dynamics:limiter');");
+      uiScript.print("addOption(dd,'Off',0);");
+      uiScript.print("addOption(dd,'On',1);");
+      uiScript.print("addInfo(ux+':dynamics:limiter',0,' On ');");  // 0 is field type, 1 is actual field
+      uiScript.print("addInfo(ux+':dynamics:rise',1,'ms <i>(&#x266A; effects only)</i>');");
+      uiScript.print("addInfo(ux+':dynamics:fall',1,'ms <i>(&#x266A; effects only)</i>');");
 
-      uiScript.print(F("dd=addDropdown(ux,'frequency:scale');"));
-      uiScript.print(F("addOption(dd,'None',0);"));
-      uiScript.print(F("addOption(dd,'Linear (Amplitude)',2);"));
-      uiScript.print(F("addOption(dd,'Square Root (Energy)',3);"));
-      uiScript.print(F("addOption(dd,'Logarithmic (Loudness)',1);"));
+      uiScript.print("dd=addDropdown(ux,'frequency:scale');");
+      uiScript.print("addOption(dd,'None',0);");
+      uiScript.print("addOption(dd,'Linear (Amplitude)',2);");
+      uiScript.print("addOption(dd,'Square Root (Energy)',3);");
+      uiScript.print("addOption(dd,'Logarithmic (Loudness)',1);");
 #endif
 
-      uiScript.print(F("dd=addDropdown(ux,'sync:mode');"));
-      uiScript.print(F("addOption(dd,'Off',0);"));
+      uiScript.print("dd=addDropdown(ux,'sync:mode');");
+      uiScript.print("addOption(dd,'Off',0);");
 #ifdef ARDUINO_ARCH_ESP32
-      uiScript.print(F("addOption(dd,'Send',1);"));
+      uiScript.print("addOption(dd,'Send',1);");
 #endif
-      uiScript.print(F("addOption(dd,'Receive',2);"));
+      uiScript.print("addOption(dd,'Receive',2);");
 #ifdef ARDUINO_ARCH_ESP32
-      uiScript.print(F("addInfo(ux+':digitalmic:type',1,'<i>requires reboot!</i>');"));  // 0 is field type, 1 is actual field
-      uiScript.print(F("addInfo(uxp,0,'<i>sd/data/dout</i>','I2S SD');"));
-      uiScript.print(F("addInfo(uxp,1,'<i>ws/clk/lrck</i>','I2S WS');"));
-      uiScript.print(F("addInfo(uxp,2,'<i>sck/bclk</i>','I2S SCK');"));
+      uiScript.print("addInfo(ux+':digitalmic:type',1,'<i>requires reboot!</i>');");  // 0 is field type, 1 is actual field
+      uiScript.print("addInfo(uxp,0,'<i>sd/data/dout</i>','I2S SD');");
+      uiScript.print("addInfo(uxp,1,'<i>ws/clk/lrck</i>','I2S WS');");
+      uiScript.print("addInfo(uxp,2,'<i>sck/bclk</i>','I2S SCK');");
       #if !defined(CONFIG_IDF_TARGET_ESP32S2) && !defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32S3)
-        uiScript.print(F("addInfo(uxp,3,'<i>only use -1, 0, 1 or 3</i>','I2S MCLK');"));
+        uiScript.print("addInfo(uxp,3,'<i>only use -1, 0, 1 or 3</i>','I2S MCLK');");
       #else
-        uiScript.print(F("addInfo(uxp,3,'<i>master clock</i>','I2S MCLK');"));
+        uiScript.print("addInfo(uxp,3,'<i>master clock</i>','I2S MCLK');");
       #endif
 #endif
     }
@@ -2219,14 +2219,14 @@ class AudioReactive : public Usermod {
 };
 
 void AudioReactive::removeAudioPalettes(void) {
-  DEBUG_PRINTLN(F("Removing audio palettes."));
+  DEBUG_PRINTLN("Removing audio palettes.");
   palettes -= (int8_t)removeUsermodPalettes(_name);
   if (palettes < 0) palettes = 0; // safeguard
 }
 
 void AudioReactive::createAudioPalettes(void) {
   if (palettes) return;
-  DEBUG_PRINTLN(F("Adding audio palettes."));
+  DEBUG_PRINTLN("Adding audio palettes.");
   static const char *const palNames[MAX_PALETTES] PROGMEM = {_palName0, _palName1, _palName2};
   for (int i=0; i<MAX_PALETTES; i++) {
     if (usermodPalettes.size() < WLED_MAX_USERMOD_PALETTES) {

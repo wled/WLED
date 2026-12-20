@@ -99,10 +99,10 @@ private:
   {
     switch (t)
     {
-      case EspalexaDeviceType::dimmable:      return PSTR("Dimmable light");
-      case EspalexaDeviceType::whitespectrum: return PSTR("Color temperature light");
-      case EspalexaDeviceType::color:         return PSTR("Color light");
-      case EspalexaDeviceType::extendedcolor: return PSTR("Extended color light");
+      case EspalexaDeviceType::dimmable:      return "Dimmable light";
+      case EspalexaDeviceType::whitespectrum: return "Color temperature light";
+      case EspalexaDeviceType::color:         return "Color light";
+      case EspalexaDeviceType::extendedcolor: return "Extended color light";
       default: return "";
     }
   }
@@ -122,7 +122,7 @@ private:
   void encodeLightId(uint8_t idx, char* out)
   {
     String mymac = WiFi.macAddress();
-	sprintf_P(out, PSTR("%02X:%s:AB-%02X"), idx, mymac.c_str(), idx);
+	sprintf_P(out, "%02X:%s:AB-%02X", idx, mymac.c_str(), idx);
   }
 
   // construct 'globally unique' Json dict key fitting into signed int
@@ -152,7 +152,7 @@ private:
       //TODO: %f is not working for some reason on ESP8266 in v0.11.0 (was fine in 0.10.2). Need to investigate
       //sprintf_P(buf_col,PSTR(",\"hue\":%u,\"sat\":%u,\"effect\":\"none\",\"xy\":[%f,%f]")
       //  ,dev->getHue(), dev->getSat(), dev->getX(), dev->getY());
-      snprintf_P(buf_col, sizeof(buf_col), PSTR(",\"hue\":%u,\"sat\":%u,\"effect\":\"none\",\"xy\":[%s,%s]"),dev->getHue(), dev->getSat(),
+      snprintf_P(buf_col, sizeof(buf_col), ",\"hue\":%u,\"sat\":%u,\"effect\":\"none\",\"xy\":[%s,%s]",dev->getHue(), dev->getSat(),
         ((String)dev->getX()).c_str(), ((String)dev->getY()).c_str());
       
     char buf_ct[16] = "";
@@ -162,11 +162,11 @@ private:
     
     char buf_cm[20] = "";
     if (static_cast<uint8_t>(dev->getType()) > 1)
-      snprintf(buf_cm, sizeof(buf_cm), PSTR("\",\"colormode\":\"%s"), modeString(dev->getColorMode()));
+      snprintf(buf_cm, sizeof(buf_cm), "\",\"colormode\":\"%s", modeString(dev->getColorMode()));
     
-    snprintf_P(buf, maxBuf, PSTR("{\"state\":{\"on\":%s,\"bri\":%u%s%s,\"alert\":\"none%s\",\"mode\":\"homeautomation\",\"reachable\":true},"
+    snprintf_P(buf, maxBuf, "{\"state\":{\"on\":%s,\"bri\":%u%s%s,\"alert\":\"none%s\",\"mode\":\"homeautomation\",\"reachable\":true},"
                    "\"type\":\"%s\",\"name\":\"%s\",\"modelid\":\"%s\",\"manufacturername\":\"Philips\",\"productname\":\"E%u"
-                   "\",\"uniqueid\":\"%s\",\"swversion\":\"espalexa-2.7.0\"}")
+                   "\",\"uniqueid\":\"%s\",\"swversion\":\"espalexa-2.7.0\"}"
                    
     , (dev->getValue())?"true":"false", dev->getLastValue()-1, buf_col, buf_ct, buf_cm, typeString(dev->getType()),
     dev->getName().c_str(), modelidString(dev->getType()), static_cast<uint8_t>(dev->getType()), buf_lightid);
@@ -209,7 +209,7 @@ private:
     EA_DEBUGLN("Body: " + body);
     if(!handleAlexaApiCall(server))
     #endif
-      server->send(404, F("text/plain"), F("Not Found (espalexa)"));
+      server->send(404, "text/plain", "Not Found (espalexa)");
   }
 
   //send description.xml device property page
@@ -221,7 +221,7 @@ private:
     snprintf(s, sizeof(s), "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
     char buf[1024];
     
-    snprintf_P(buf, sizeof(buf), PSTR("<?xml version=\"1.0\" ?>"
+    snprintf_P(buf, sizeof(buf), "<?xml version=\"1.0\" ?>"
         "<root xmlns=\"urn:schemas-upnp-org:device-1-0\">"
         "<specVersion><major>1</major><minor>0</minor></specVersion>"
         "<URLBase>http://%s:80/</URLBase>"
@@ -238,7 +238,7 @@ private:
           "<UDN>uuid:2f402f80-da50-11e1-9b23-%s</UDN>"
           "<presentationURL>index.html</presentationURL>"
         "</device>"
-        "</root>"),s,s,escapedMac.c_str(),escapedMac.c_str());
+        "</root>",s,s,escapedMac.c_str(),escapedMac.c_str());
           
     server->send(200, "text/xml", buf);
     
@@ -296,7 +296,7 @@ private:
 
     char buf[1024];
 
-    snprintf_P(buf, sizeof(buf), PSTR("HTTP/1.1 200 OK\r\n"
+    snprintf_P(buf, sizeof(buf), "HTTP/1.1 200 OK\r\n"
       "EXT:\r\n"
       "CACHE-CONTROL: max-age=86400\r\n" // SSDP_INTERVAL
       "LOCATION: http://%s:80/description.xml\r\n"
@@ -304,7 +304,7 @@ private:
       "hue-bridgeid: %s\r\n"
       "ST: urn:schemas-upnp-org:device:Basic:1\r\n"  // _deviceType
       "USN: uuid:2f402f80-da50-11e1-9b23-%s::urn:schemas-upnp-org:device:Basic:1\r\n" // _uuid::_deviceType
-      "\r\n"),s,bridgeId.c_str(),escapedMac.c_str());
+      "\r\n",s,bridgeId.c_str(),escapedMac.c_str());
 
     espalexaUdp.beginPacket(espalexaUdp.remoteIP(), espalexaUdp.remotePort());
     #ifdef ARDUINO_ARCH_ESP32
@@ -389,13 +389,13 @@ public:
     if (!discoverable) return; //do not reply to M-SEARCH if not discoverable
   
     const char* request = (const char *) packetBuffer;
-    if (strstr_P(request, PSTR("M-SEARCH")) == nullptr) return;
+    if (strstr_P(request, "M-SEARCH") == nullptr) return;
 
     EA_DEBUGLN(request);
-    if (strstr_P(request, PSTR("ssdp:disc"))  != nullptr &&  //short for "ssdp:discover"
-        (strstr_P(request, PSTR("upnp:rootd")) != nullptr || //short for "upnp:rootdevice"
-         strstr_P(request, PSTR("ssdp:all"))   != nullptr ||
-         strstr_P(request, PSTR("asic:1"))     != nullptr )) //short for "device:basic:1"
+    if (strstr_P(request, "ssdp:disc")  != nullptr &&  //short for "ssdp:discover"
+        (strstr_P(request, "upnp:rootd") != nullptr || //short for "upnp:rootdevice"
+         strstr_P(request, "ssdp:all")   != nullptr ||
+         strstr_P(request, "asic:1")     != nullptr )) //short for "device:basic:1"
     {
       EA_DEBUGLN("Responding search req...");
       respondToSearch();
@@ -482,23 +482,23 @@ public:
     if (req.indexOf("api") <0) return false; //return if not an API call
     EA_DEBUGLN("ok");
 
-    if (body.indexOf(F("devicetype")) > 0) //client wants a hue api username, we don't care and give static
+    if (body.indexOf("devicetype") > 0) //client wants a hue api username, we don't care and give static
     {
       EA_DEBUGLN("devType");
       body = "";
-      server->send(200, F("application/json"), F("[{\"success\":{\"username\":\"2BLEDHardQrI3WHYTHoMcXHgEspsM8ZZRpSKtBGr\"}}]"));
+      server->send(200, "application/json", "[{\"success\":{\"username\":\"2BLEDHardQrI3WHYTHoMcXHgEspsM8ZZRpSKtBGr\"}}]");
       return true;
     }
 
     if ((req.indexOf("state") > 0) && (body.length() > 0)) //client wants to control light
     {
-      uint32_t devId = req.substring(req.indexOf(F("lights"))+7).toInt();
+      uint32_t devId = req.substring(req.indexOf("lights")+7).toInt();
       EA_DEBUG("ls"); EA_DEBUGLN(devId);
       unsigned idx = decodeLightKey(devId);
       EA_DEBUGLN(idx);
       char buf[50];
-      snprintf_P(buf,sizeof(buf),PSTR("[{\"success\":{\"/lights/%u/state/\": true}}]"),devId);
-      server->send(200, F("application/json"), buf);
+      snprintf_P(buf,sizeof(buf),"[{\"success\":{\"/lights/%u/state/\": true}}]",devId);
+      server->send(200, "application/json", buf);
       if (idx >= currentDeviceCount) return true; //return if invalid ID
       EspalexaDevice* dev = devices[idx];
       
@@ -557,7 +557,7 @@ public:
       return true;
     }
     
-    int pos = req.indexOf(F("lights"));
+    int pos = req.indexOf("lights");
     if (pos > 0) //client wants light info
     {
       int devId = req.substring(pos+7).toInt();
@@ -580,7 +580,7 @@ public:
           if (i < currentDeviceCount-1) jsonTemp += ',';
         }
         jsonTemp += '}';
-        server->send(200, F("application/json"), jsonTemp);
+        server->send(200, "application/json", jsonTemp);
       } else //client wants one light (devId)
       {
         EA_DEBUGLN(devId);
@@ -588,19 +588,19 @@ public:
 
         if (idx >= currentDeviceCount) idx = 0; //send first device if invalid
         if (currentDeviceCount == 0) {
-          server->send(200, F("application/json"), "{}");
+          server->send(200, "application/json", "{}");
           return true;
         }
         char buf[512];
         deviceJsonString(devices[idx], buf, sizeof(buf)-1);
-        server->send(200, F("application/json"), buf);
+        server->send(200, "application/json", buf);
       }
       
       return true;
     }
 
     //we don't care about other api commands at this time and send empty JSON
-    server->send(200, F("application/json"), "{}");
+    server->send(200, "application/json", "{}");
     return true;
   }
   

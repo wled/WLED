@@ -137,7 +137,7 @@ uint32_t EspalexaDevice::getRGB()
     float r, g, b;
 
 #ifdef ESPALEXA_DEBUG
-  if (_ct == 0) {EA_DEBUGLN(F("EspalexaDevice::getRGB() Warning: ct = 0!"));}
+  if (_ct == 0) {EA_DEBUGLN("EspalexaDevice::getRGB() Warning: ct = 0!");}
 #endif
     if (temp <= 66) { 
       r = 255; 

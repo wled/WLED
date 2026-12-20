@@ -34,7 +34,7 @@ void WLED::reset()
     yield();        // enough time to send response to client
   }
   applyBri();
-  DEBUG_PRINTLN(F("WLED RESET"));
+  DEBUG_PRINTLN("WLED RESET");
   ESP.restart();
 }
 
@@ -47,7 +47,7 @@ void WLED::loop()
   unsigned long        loopMillis = millis();
   size_t               loopDelay = loopMillis - lastRun;
   if (lastRun == 0) loopDelay=0; // startup - don't have valid data from last run.
-  if (loopDelay > 2) DEBUG_PRINTF_P(PSTR("Loop delayed more than %ums.\n"), loopDelay);
+  if (loopDelay > 2) DEBUG_PRINTF_P("Loop delayed more than %ums.\n", loopDelay);
   static unsigned long maxLoopMillis = 0;
   static size_t        avgLoopMillis = 0;
   static unsigned long maxUsermodMillis = 0;
@@ -186,7 +186,7 @@ void WLED::loop()
     else heapDanger = 0;
     switch (heapDanger) {
       case 15: // 15 consecutive seconds
-        DEBUG_PRINTLN(F("Heap low, purging segments"));
+        DEBUG_PRINTLN("Heap low, purging segments");
         strip.purgeSegments();
         strip.setTransition(0); // disable transitions
         for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
@@ -195,12 +195,12 @@ void WLED::loop()
         errorFlag = ERR_NORAM; // alert UI  TODO: make this a distinct error: segment reset
         break;
       case 30: // 30 consecutive seconds
-        DEBUG_PRINTLN(F("Heap low, reset segments"));
+        DEBUG_PRINTLN("Heap low, reset segments");
         strip.resetSegments(); // remove all but one segments from memory
         errorFlag = ERR_NORAM; // alert UI  TODO: make this a distinct error: segment reset
         break;
       case 45: // 45 consecutive seconds
-        DEBUG_PRINTF_P(PSTR("Heap panic! Reset strip, reset connection\n"));
+        DEBUG_PRINTF_P("Heap panic! Reset strip, reset connection\n");
         strip.~WS2812FX();      // deallocate strip and all its memory
         new(&strip) WS2812FX(); // re-create strip object, respecting current memory limits
         if (!Update.isRunning()) forceReconnect = true; // in case wifi is broken, make sure UI comes back, set disableForceReconnect = true to avert
@@ -216,7 +216,7 @@ void WLED::loop()
   //This code block causes severe FPS drop on ESP32 with the original "if (busConfigs[0] != nullptr)" conditional. Investigate!
   if (doInitBusses) {
     doInitBusses = false;
-    DEBUG_PRINTLN(F("Re-init busses."));
+    DEBUG_PRINTLN("Re-init busses.");
     bool aligned = strip.checkSegmentAlignment(); //see if old segments match old bus(ses)
     strip.finalizeInit(); // will create buses and also load default ledmap if present
     if (aligned) strip.makeAutoSegments();
@@ -266,58 +266,58 @@ void WLED::loop()
   avgLoopMillis += loopMillis;
   if (loopMillis > maxLoopMillis) maxLoopMillis = loopMillis;
   if (millis() - debugTime > 29999) {
-    DEBUG_PRINTLN(F("---DEBUG INFO---"));
-    DEBUG_PRINTF_P(PSTR("Runtime: %lu\n"),  millis());
-    DEBUG_PRINTF_P(PSTR("Unix time: %u,%03u\n"), toki.getTime().sec, toki.getTime().ms);
+    DEBUG_PRINTLN("---DEBUG INFO---");
+    DEBUG_PRINTF_P("Runtime: %lu\n",  millis());
+    DEBUG_PRINTF_P("Unix time: %u,%03u\n", toki.getTime().sec, toki.getTime().ms);
     #if defined(ARDUINO_ARCH_ESP32)
-    DEBUG_PRINTLN(F("=== Memory Info ==="));
+    DEBUG_PRINTLN("=== Memory Info ===");
     // Internal DRAM (standard 8-bit accessible heap)
     size_t dram_free = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
     size_t dram_largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
-    DEBUG_PRINTF_P(PSTR("DRAM 8-bit:   Free: %7u bytes | Largest block: %7u bytes\n"), dram_free, dram_largest);
+    DEBUG_PRINTF_P("DRAM 8-bit:   Free: %7u bytes | Largest block: %7u bytes\n", dram_free, dram_largest);
     #ifdef BOARD_HAS_PSRAM
     size_t psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     size_t psram_largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-    DEBUG_PRINTF_P(PSTR("PSRAM:        Free: %7u bytes | Largest block: %6u bytes\n"), psram_free, psram_largest);
+    DEBUG_PRINTF_P("PSRAM:        Free: %7u bytes | Largest block: %6u bytes\n", psram_free, psram_largest);
     #endif
     #if defined(CONFIG_IDF_TARGET_ESP32)
     // 32-bit DRAM (not byte accessible, only available on ESP32)
     size_t dram32_free = heap_caps_get_free_size(MALLOC_CAP_32BIT | MALLOC_CAP_INTERNAL) - dram_free; // returns all 32bit DRAM, subtract 8bit DRAM
     //size_t dram32_largest = heap_caps_get_largest_free_block(MALLOC_CAP_32BIT | MALLOC_CAP_INTERNAL); // returns largest DRAM block -> not useful
-    DEBUG_PRINTF_P(PSTR("DRAM 32-bit:  Free: %7u bytes | Largest block: N/A\n"), dram32_free);
+    DEBUG_PRINTF_P("DRAM 32-bit:  Free: %7u bytes | Largest block: N/A\n", dram32_free);
     #else
     // Fast RTC Memory (not available on ESP32)
     size_t rtcram_free = heap_caps_get_free_size(MALLOC_CAP_RTCRAM);
     size_t rtcram_largest = heap_caps_get_largest_free_block(MALLOC_CAP_RTCRAM);
-    DEBUG_PRINTF_P(PSTR("RTC RAM:      Free: %7u bytes | Largest block: %7u bytes\n"), rtcram_free, rtcram_largest);
+    DEBUG_PRINTF_P("RTC RAM:      Free: %7u bytes | Largest block: %7u bytes\n", rtcram_free, rtcram_largest);
     #endif
     if (psramFound()) {
-      DEBUG_PRINTF_P(PSTR("PSRAM: %dkB/%dkB\n"), ESP.getFreePsram()/1024, ESP.getPsramSize()/1024);
+      DEBUG_PRINTF_P("PSRAM: %dkB/%dkB\n", ESP.getFreePsram()/1024, ESP.getPsramSize()/1024);
     #ifndef BOARD_HAS_PSRAM
-      DEBUG_PRINTLN(F("BOARD_HAS_PSRAM not defined, not using PSRAM."));
+      DEBUG_PRINTLN("BOARD_HAS_PSRAM not defined, not using PSRAM.");
     #endif
     }
-    DEBUG_PRINTF_P(PSTR("TX power: %d/%d\n"), WiFi.getTxPower(), txPower);
+    DEBUG_PRINTF_P("TX power: %d/%d\n", WiFi.getTxPower(), txPower);
     #else // ESP8266
-    DEBUG_PRINTF_P(PSTR("Free heap/contiguous: %u/%u\n"), getFreeHeapSize(), getContiguousFreeHeap());
+    DEBUG_PRINTF_P("Free heap/contiguous: %u/%u\n", getFreeHeapSize(), getContiguousFreeHeap());
     #endif
-    DEBUG_PRINTF_P(PSTR("Wifi state: %d\n"), WiFi.status());
+    DEBUG_PRINTF_P("Wifi state: %d\n", WiFi.status());
     #ifndef WLED_DISABLE_ESPNOW
-    DEBUG_PRINTF_P(PSTR("ESP-NOW state: %u\n"), statusESPNow);
+    DEBUG_PRINTF_P("ESP-NOW state: %u\n", statusESPNow);
     #endif
 
     if (WiFi.status() != lastWifiState) {
       wifiStateChangedTime = millis();
     }
     lastWifiState = WiFi.status();
-    DEBUG_PRINTF_P(PSTR("State time: %lu\n"),        wifiStateChangedTime);
-    DEBUG_PRINTF_P(PSTR("NTP last sync: %lu\n"),     ntpLastSyncTime);
-    DEBUG_PRINTF_P(PSTR("Client IP: %u.%u.%u.%u\n"), Network.localIP()[0], Network.localIP()[1], Network.localIP()[2], Network.localIP()[3]);
+    DEBUG_PRINTF_P("State time: %lu\n",        wifiStateChangedTime);
+    DEBUG_PRINTF_P("NTP last sync: %lu\n",     ntpLastSyncTime);
+    DEBUG_PRINTF_P("Client IP: %u.%u.%u.%u\n", Network.localIP()[0], Network.localIP()[1], Network.localIP()[2], Network.localIP()[3]);
     if (loops > 0) { // avoid division by zero
-      DEBUG_PRINTF_P(PSTR("Loops/sec: %u\n"),         loops / 30);
-      DEBUG_PRINTF_P(PSTR("Loop time[ms]: %u/%lu\n"), avgLoopMillis/loops,    maxLoopMillis);
-      DEBUG_PRINTF_P(PSTR("UM time[ms]: %u/%lu\n"),   avgUsermodMillis/loops, maxUsermodMillis);
-      DEBUG_PRINTF_P(PSTR("Strip time[ms]:%u/%lu\n"), avgStripMillis/loops,   maxStripMillis);
+      DEBUG_PRINTF_P("Loops/sec: %u\n",         loops / 30);
+      DEBUG_PRINTF_P("Loop time[ms]: %u/%lu\n", avgLoopMillis/loops,    maxLoopMillis);
+      DEBUG_PRINTF_P("UM time[ms]: %u/%lu\n",   avgUsermodMillis/loops, maxUsermodMillis);
+      DEBUG_PRINTF_P("Strip time[ms]:%u/%lu\n", avgStripMillis/loops,   maxStripMillis);
     }
     strip.printSize();
     server.printStatus(DEBUGOUT);
@@ -339,9 +339,9 @@ void WLED::loop()
 void WLED::enableWatchdog() {
   #ifdef ARDUINO_ARCH_ESP32
   esp_err_t watchdog = esp_task_wdt_init(WLED_WATCHDOG_TIMEOUT, true);
-  DEBUG_PRINT(F("Watchdog enabled: "));
+  DEBUG_PRINT("Watchdog enabled: ");
   if (watchdog == ESP_OK) {
-    DEBUG_PRINTLN(F("OK"));
+    DEBUG_PRINTLN("OK");
   } else {
     DEBUG_PRINTLN(watchdog);
     return;
@@ -353,7 +353,7 @@ void WLED::enableWatchdog() {
 }
 
 void WLED::disableWatchdog() {
-  DEBUG_PRINTLN(F("Watchdog: disabled"));
+  DEBUG_PRINTLN("Watchdog: disabled");
   #ifdef ARDUINO_ARCH_ESP32
   esp_task_wdt_delete(NULL);
   #else
@@ -388,54 +388,54 @@ void WLED::setup()
   Serial.setDebugOutput(false); // switch off kernel messages when using USBCDC
   #endif
   DEBUG_PRINTLN();
-  DEBUG_PRINTF_P(PSTR("---WLED %s %u INIT---\n"), versionString, VERSION);
+  DEBUG_PRINTF_P("---WLED %s %u INIT---\n", versionString, VERSION);
   DEBUG_PRINTLN();
 #ifdef ARDUINO_ARCH_ESP32
-  DEBUG_PRINTF_P(PSTR("esp32 %s\n"), ESP.getSdkVersion());
+  DEBUG_PRINTF_P("esp32 %s\n", ESP.getSdkVersion());
   #if defined(ESP_ARDUINO_VERSION)
-    DEBUG_PRINTF_P(PSTR("arduino-esp32 v%d.%d.%d\n"), int(ESP_ARDUINO_VERSION_MAJOR), int(ESP_ARDUINO_VERSION_MINOR), int(ESP_ARDUINO_VERSION_PATCH));  // available since v2.0.0
+    DEBUG_PRINTF_P("arduino-esp32 v%d.%d.%d\n", int(ESP_ARDUINO_VERSION_MAJOR), int(ESP_ARDUINO_VERSION_MINOR), int(ESP_ARDUINO_VERSION_PATCH));  // available since v2.0.0
   #else
-    DEBUG_PRINTLN(F("arduino-esp32 v1.0.x\n"));  // we can't say in more detail.
+    DEBUG_PRINTLN("arduino-esp32 v1.0.x\n");  // we can't say in more detail.
   #endif
-  DEBUG_PRINTF_P(PSTR("CPU:   %s rev.%d, %d core(s), %d MHz.\n"), ESP.getChipModel(), (int)ESP.getChipRevision(), ESP.getChipCores(), ESP.getCpuFreqMHz());
-  DEBUG_PRINTF_P(PSTR("FLASH: %d MB, Mode %d "), (ESP.getFlashChipSize()/1024)/1024, (int)ESP.getFlashChipMode());
+  DEBUG_PRINTF_P("CPU:   %s rev.%d, %d core(s), %d MHz.\n", ESP.getChipModel(), (int)ESP.getChipRevision(), ESP.getChipCores(), ESP.getCpuFreqMHz());
+  DEBUG_PRINTF_P("FLASH: %d MB, Mode %d ", (ESP.getFlashChipSize()/1024)/1024, (int)ESP.getFlashChipMode());
   #ifdef WLED_DEBUG
   switch (ESP.getFlashChipMode()) {
     // missing: Octal modes
-    case FM_QIO:  DEBUG_PRINT(F("(QIO)")); break;
-    case FM_QOUT: DEBUG_PRINT(F("(QOUT)"));break;
-    case FM_DIO:  DEBUG_PRINT(F("(DIO)")); break;
-    case FM_DOUT: DEBUG_PRINT(F("(DOUT)"));break;
+    case FM_QIO:  DEBUG_PRINT("(QIO)"); break;
+    case FM_QOUT: DEBUG_PRINT("(QOUT)");break;
+    case FM_DIO:  DEBUG_PRINT("(DIO)"); break;
+    case FM_DOUT: DEBUG_PRINT("(DOUT)");break;
     #if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_ESPTOOLPY_FLASHMODE_OPI
-    case FM_FAST_READ: DEBUG_PRINT(F("(OPI)")); break;
+    case FM_FAST_READ: DEBUG_PRINT("(OPI)"); break;
     #else
-    case FM_FAST_READ: DEBUG_PRINT(F("(fast_read)")); break;
+    case FM_FAST_READ: DEBUG_PRINT("(fast_read)"); break;
     #endif
-    case FM_SLOW_READ: DEBUG_PRINT(F("(slow_read)")); break;
+    case FM_SLOW_READ: DEBUG_PRINT("(slow_read)"); break;
     default: break;
   }
   #endif
-  DEBUG_PRINTF_P(PSTR(", speed %u MHz.\n"), ESP.getFlashChipSpeed()/1000000);
+  DEBUG_PRINTF_P(", speed %u MHz.\n", ESP.getFlashChipSpeed()/1000000);
 
 #else
-  DEBUG_PRINTF_P(PSTR("esp8266 @ %u MHz.\nCore: %s\n"), ESP.getCpuFreqMHz(), ESP.getCoreVersion());
-  DEBUG_PRINTF_P(PSTR("FLASH: %u MB\n"), (ESP.getFlashChipSize()/1024)/1024);
+  DEBUG_PRINTF_P("esp8266 @ %u MHz.\nCore: %s\n", ESP.getCpuFreqMHz(), ESP.getCoreVersion());
+  DEBUG_PRINTF_P("FLASH: %u MB\n", (ESP.getFlashChipSize()/1024)/1024);
 #endif
-  DEBUG_PRINTF_P(PSTR("heap %u\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 
 #if defined(BOARD_HAS_PSRAM)
   // if JSON buffer allocation fails requestJsonBufferLock() will always return false preventing crashes
   if (psramFound() && ESP.getPsramSize()) {
     pDoc = new PSRAMDynamicJsonDocument(2 * JSON_BUFFER_SIZE);
-    DEBUG_PRINTF_P(PSTR("JSON buffer size: %ubytes\n"), (2 * JSON_BUFFER_SIZE));
-    DEBUG_PRINTF_P(PSTR("PSRAM: %dkB/%dkB\n"), ESP.getFreePsram()/1024, ESP.getPsramSize()/1024);
+    DEBUG_PRINTF_P("JSON buffer size: %ubytes\n", (2 * JSON_BUFFER_SIZE));
+    DEBUG_PRINTF_P("PSRAM: %dkB/%dkB\n", ESP.getFreePsram()/1024, ESP.getPsramSize()/1024);
   } else {
     pDoc = new DynamicJsonDocument(JSON_BUFFER_SIZE);  // Use onboard RAM instead as a fallback
   }
 #endif
 
 #if defined(ARDUINO_ARCH_ESP32)
-  DEBUG_PRINTF_P(PSTR("TX power: %d/%d\n"), WiFi.getTxPower(), txPower);
+  DEBUG_PRINTF_P("TX power: %d/%d\n", WiFi.getTxPower(), txPower);
 #endif
 
 #ifdef ESP8266
@@ -449,17 +449,17 @@ void WLED::setup()
   PinManager::allocatePin(2, true, PinOwner::DMX);
 #endif
 
-  DEBUG_PRINTF_P(PSTR("heap %u\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 
   bool fsinit = false;
-  DEBUGFS_PRINTLN(F("Mount FS"));
+  DEBUGFS_PRINTLN("Mount FS");
 #ifdef ARDUINO_ARCH_ESP32
   fsinit = WLED_FS.begin(true);
 #else
   fsinit = WLED_FS.begin();
 #endif
   if (!fsinit) {
-    DEBUGFS_PRINTLN(F("FS failed!"));
+    DEBUGFS_PRINTLN("FS failed!");
     errorFlag = ERR_FS_BEGIN;
   }
 
@@ -480,9 +480,9 @@ void WLED::setup()
       resetConfig();
     }
   }
-  DEBUG_PRINTLN(F("Reading config"));
+  DEBUG_PRINTLN("Reading config");
   bool needsCfgSave = deserializeConfigFromFS();
-  DEBUG_PRINTF_P(PSTR("heap %u\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 
 #if defined(STATUSLED) && STATUSLED>=0
   if (!PinManager::isPinAllocated(STATUSLED)) {
@@ -492,14 +492,14 @@ void WLED::setup()
   }
 #endif
 
-  DEBUG_PRINTLN(F("Initializing strip"));
+  DEBUG_PRINTLN("Initializing strip");
   beginStrip();
-  DEBUG_PRINTF_P(PSTR("heap %u\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 
-  DEBUG_PRINTLN(F("Usermods setup"));
+  DEBUG_PRINTLN("Usermods setup");
   userSetup();
   UsermodManager::setup();
-  DEBUG_PRINTF_P(PSTR("heap %u\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 
   if (needsCfgSave) serializeConfigToFS(); // usermods required new parameters; need to wait for strip to be initialised #4752
 
@@ -528,15 +528,15 @@ void WLED::setup()
   //Serial RX (Adalight, Improv, Serial JSON) only possible if GPIO3 unused
   //Serial TX (Debug, Improv, Serial JSON) only possible if GPIO1 unused
   if (serialCanRX && serialCanTX) {
-    Serial.println(F("Ada"));
+    Serial.println("Ada");
   }
   #endif
 
   // fill in unique mdns default
-  if (strcmp(cmDNS, DEFAULT_MDNS_NAME) == 0) sprintf_P(cmDNS, PSTR("wled-%*s"), 6, escapedMac.c_str() + 6);
+  if (strcmp(cmDNS, DEFAULT_MDNS_NAME) == 0) sprintf_P(cmDNS, "wled-%*s", 6, escapedMac.c_str() + 6);
 #ifndef WLED_DISABLE_MQTT
-  if (mqttDeviceTopic[0] == 0) sprintf_P(mqttDeviceTopic, PSTR("wled/%*s"), 6, escapedMac.c_str() + 6);
-  if (mqttClientID[0] == 0)    sprintf_P(mqttClientID, PSTR("WLED-%*s"), 6, escapedMac.c_str() + 6);
+  if (mqttDeviceTopic[0] == 0) sprintf_P(mqttDeviceTopic, "wled/%*s", 6, escapedMac.c_str() + 6);
+  if (mqttClientID[0] == 0)    sprintf_P(mqttClientID, "WLED-%*s", 6, escapedMac.c_str() + 6);
 #endif
 
 #ifdef WLED_ENABLE_AOTA
@@ -548,7 +548,7 @@ void WLED::setup()
       #if WLED_WATCHDOG_TIMEOUT > 0
       WLED::instance().disableWatchdog();
       #endif
-      DEBUG_PRINTLN(F("Start ArduinoOTA"));
+      DEBUG_PRINTLN("Start ArduinoOTA");
     });
     ArduinoOTA.onError([](ota_error_t error) {
       #if WLED_WATCHDOG_TIMEOUT > 0
@@ -575,15 +575,15 @@ void WLED::setup()
 #endif
 
   // HTTP server page init
-  DEBUG_PRINTLN(F("initServer"));
+  DEBUG_PRINTLN("initServer");
   initServer();
-  DEBUG_PRINTF_P(PSTR("heap %u\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 
 #ifndef WLED_DISABLE_INFRARED
   // init IR
-  DEBUG_PRINTLN(F("initIR"));
+  DEBUG_PRINTLN("initIR");
   initIR();
-  DEBUG_PRINTF_P(PSTR("heap %u\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 #endif
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(LWIP_IPV6)
@@ -654,20 +654,20 @@ void WLED::initAP(bool resetAP)
 
   if (resetAP) {
     WLED_SET_AP_SSID();
-    strcpy_P(apPass, PSTR(WLED_AP_PASS));
+    strcpy_P(apPass, WLED_AP_PASS);
   }
-  DEBUG_PRINT(F("Opening access point "));
+  DEBUG_PRINT("Opening access point ");
   DEBUG_PRINTLN(apSSID);
   WiFi.softAPConfig(IPAddress(4, 3, 2, 1), IPAddress(4, 3, 2, 1), IPAddress(255, 255, 255, 0));
   WiFi.softAP(apSSID, apPass, apChannel, apHide);
   #ifdef ARDUINO_ARCH_ESP32
-  DEBUG_PRINT(F("access point maxTxPower set to ")); DEBUG_PRINTLN(txPower);
+  DEBUG_PRINT("access point maxTxPower set to "); DEBUG_PRINTLN(txPower);
   WiFi.setTxPower(wifi_power_t(txPower));
   #endif
 
   if (!apActive) // start captive portal if AP active
   {
-    DEBUG_PRINTLN(F("Init AP interfaces"));
+    DEBUG_PRINTLN("Init AP interfaces");
     server.begin();
     if (udpPort > 0 && udpPort != ntpLocalPort) {
       udpConnected = notifierUdp.begin(udpPort);
@@ -689,14 +689,14 @@ void WLED::initAP(bool resetAP)
 
 void WLED::initConnection()
 {
-  DEBUG_PRINTF_P(PSTR("initConnection() called @ %lus.\n"), millis()/1000);
+  DEBUG_PRINTF_P("initConnection() called @ %lus.\n", millis()/1000);
   #ifdef WLED_ENABLE_WEBSOCKETS
   ws.onEvent(wsEvent);
   #endif
 
 #ifndef WLED_DISABLE_ESPNOW
   if (statusESPNow == ESP_NOW_STATE_ON) {
-    DEBUG_PRINTLN(F("ESP-NOW stopping."));
+    DEBUG_PRINTLN("ESP-NOW stopping.");
     quickEspNow.stop();
     statusESPNow = ESP_NOW_STATE_UNINIT;
   }
@@ -705,14 +705,14 @@ void WLED::initConnection()
  #ifdef ARDUINO_ARCH_ESP32
   // Stop mDNS before the netif is destroyed below (WIFI_MODE_NULL). Otherwise mDNS can
   // use a stale netif and crash (#5945). initInterfaces() restarts it after reconnecting.
-  DEBUG_PRINTLN(F("Stopping mDNS and arduinoOTA before Wi-Fi teardown."));
+  DEBUG_PRINTLN("Stopping mDNS and arduinoOTA before Wi-Fi teardown.");
   #ifdef WLED_ENABLE_AOTA
   ArduinoOTA.end();
   #endif
   MDNS.end(); 
 #endif
 
-  DEBUG_PRINTLN(F("WiFi disconnect."));
+  DEBUG_PRINTLN("WiFi disconnect.");
   WiFi.disconnect(true); // close old connections
   delay(5);              // wait for hardware to be ready
 #ifdef ESP8266
@@ -725,7 +725,7 @@ void WLED::initConnection()
 #ifdef ARDUINO_ARCH_ESP32
   // Reset mode to NULL to force a full STA mode transition, so that WiFi.mode(WIFI_STA) below actually applies the hostname (and TX power, etc.).
   // This is required on reconnects when mode is already WIFI_STA.
-  DEBUG_PRINTLN(F("WiFi mode_null: driver teardown / re-init."));
+  DEBUG_PRINTLN("WiFi mode_null: driver teardown / re-init.");
   WiFi.mode(WIFI_MODE_NULL);
   apActive = false;           // the AP is physically torn down by WIFI_MODE_NULL
   delay(5);                   // give the WiFi stack time to complete the mode transition
@@ -741,14 +741,14 @@ void WLED::initConnection()
   lastReconnectAttempt = millis();
 
   if (!WLED_WIFI_CONFIGURED) {
-    DEBUG_PRINTLN(F("No connection configured."));
+    DEBUG_PRINTLN("No connection configured.");
     if (!apActive) initAP();        // instantly go to ap mode
   } else if (!apActive) {
     if (apBehavior == AP_BEHAVIOR_ALWAYS) {
-      DEBUG_PRINTLN(F("Access point ALWAYS enabled."));
+      DEBUG_PRINTLN("Access point ALWAYS enabled.");
       initAP();
     } else {
-      DEBUG_PRINTLN(F("Access point disabled (init)."));
+      DEBUG_PRINTLN("Access point disabled (init).");
       WiFi.softAPdisconnect(true);
       WiFi.mode(WIFI_STA);
     }
@@ -757,11 +757,11 @@ void WLED::initConnection()
   if (WLED_WIFI_CONFIGURED) {
     showWelcomePage = false;
     
-    DEBUG_PRINTF_P(PSTR("Connecting to %s...\n"), multiWiFi[selectedWiFi].clientSSID);
+    DEBUG_PRINTF_P("Connecting to %s...\n", multiWiFi[selectedWiFi].clientSSID);
 
 #ifdef WLED_ENABLE_WPA_ENTERPRISE
     if (multiWiFi[selectedWiFi].encryptionType == WIFI_ENCRYPTION_TYPE_PSK) {
-      DEBUG_PRINTLN(F("Using PSK"));
+      DEBUG_PRINTLN("Using PSK");
 #ifdef ESP8266
       wifi_station_set_wpa2_enterprise_auth(0);
       wifi_station_clear_enterprise_ca_cert();
@@ -780,7 +780,7 @@ void WLED::initConnection()
       }
       WiFi.begin(multiWiFi[selectedWiFi].clientSSID, multiWiFi[selectedWiFi].clientPass, 0, bssid); // no harm if called multiple times
     } else { // WIFI_ENCRYPTION_TYPE_ENTERPRISE
-      DEBUG_PRINTF_P(PSTR("Using WPA2_AUTH_PEAP (Anon: %s, Ident: %s)\n"), multiWiFi[selectedWiFi].enterpriseAnonIdentity, multiWiFi[selectedWiFi].enterpriseIdentity);
+      DEBUG_PRINTF_P("Using WPA2_AUTH_PEAP (Anon: %s, Ident: %s)\n", multiWiFi[selectedWiFi].enterpriseAnonIdentity, multiWiFi[selectedWiFi].enterpriseIdentity);
 #ifdef ESP8266
       struct station_config sta_conf;
       os_memset(&sta_conf, 0, sizeof(sta_conf));
@@ -809,12 +809,12 @@ void WLED::initConnection()
 #endif // WLED_ENABLE_WPA_ENTERPRISE
 
 #ifdef ARDUINO_ARCH_ESP32
-    DEBUG_PRINT(F("WiFi maxTxPower set to ")); DEBUG_PRINT(txPower);
-    DEBUG_PRINT(F("; WiFi sleep ")); DEBUG_PRINTLN(noWifiSleep ? F("disabled."):F("enabled."));
+    DEBUG_PRINT("WiFi maxTxPower set to "); DEBUG_PRINT(txPower);
+    DEBUG_PRINT("; WiFi sleep "); DEBUG_PRINTLN(noWifiSleep ? "disabled.":"enabled.");
     WiFi.setTxPower(wifi_power_t(txPower));
     WiFi.setSleep(!noWifiSleep);
 #else // ESP8266 accepts a hostname set after WiFi interface initialization
-    DEBUG_PRINT(F("WiFi sleep ")); DEBUG_PRINTLN(noWifiSleep ? F("disabled."):F("enabled."));
+    DEBUG_PRINT("WiFi sleep "); DEBUG_PRINTLN(noWifiSleep ? "disabled.":"enabled.");
     wifi_set_sleep_type((noWifiSleep) ? NONE_SLEEP_T : MODEM_SLEEP_T);
     WiFi.hostname(hostname);
 #endif
@@ -826,13 +826,13 @@ void WLED::initConnection()
     quickEspNow.onDataRcvd(espNowReceiveCB);  // see udp.cpp
     bool espNowOK;
     if (apActive) {
-      DEBUG_PRINTLN(F("ESP-NOW initing in AP mode."));
+      DEBUG_PRINTLN("ESP-NOW initing in AP mode.");
       #ifdef ESP32
       quickEspNow.setWiFiBandwidth(WIFI_IF_AP, WIFI_BW_HT20); // Only needed for ESP32 in case you need coexistence with ESP8266 in the same network
       #endif //ESP32
       espNowOK = quickEspNow.begin(apChannel, WIFI_IF_AP);  // Same channel must be used for both AP and ESP-NOW
     } else {
-      DEBUG_PRINTLN(F("ESP-NOW initing in STA mode."));
+      DEBUG_PRINTLN("ESP-NOW initing in STA mode.");
       espNowOK = quickEspNow.begin(); // Use no parameters to start ESP-NOW on same channel as WiFi, in STA mode
     }
     statusESPNow = espNowOK ? ESP_NOW_STATE_ON : ESP_NOW_STATE_ERROR;
@@ -842,7 +842,7 @@ void WLED::initConnection()
 
 void WLED::initInterfaces()
 {
-  DEBUG_PRINTLN(F("Init STA interfaces"));
+  DEBUG_PRINTLN("Init STA interfaces");
 
 #ifndef WLED_DISABLE_HUESYNC
   IPAddress ipAddress = Network.localIP();
@@ -870,7 +870,7 @@ void WLED::initInterfaces()
     MDNS.end();
     MDNS.begin(cmDNS);
 
-    DEBUG_PRINTLN(F("mDNS started"));
+    DEBUG_PRINTLN("mDNS started");
     MDNS.addService("http", "tcp", 80);
     MDNS.addService("wled", "tcp", 80);
     MDNS.addServiceTxt("wled", "tcp", "mac", escapedMac.c_str());
@@ -910,7 +910,7 @@ void WLED::handleConnection()
     return;
 
   if (lastReconnectAttempt == 0 || forceReconnect) {
-    DEBUG_PRINTF_P(PSTR("Initial connect or forced reconnect (@ %lus).\n"), nowS);
+    DEBUG_PRINTF_P("Initial connect or forced reconnect (@ %lus).\n", nowS);
     selectedWiFi = findWiFi(); // find strongest WiFi
     initConnection();
     interfacesInited = false;
@@ -930,7 +930,7 @@ void WLED::handleConnection()
 #endif
     if (stac != stacO) {
       stacO = stac;
-      DEBUG_PRINTF_P(PSTR("Connected AP clients: %d\n"), (int)stac);
+      DEBUG_PRINTF_P("Connected AP clients: %d\n", (int)stac);
       if (!Network.isConnected() && wifiConfigured) {        // trying to connect, but not connected
         if (stac)
           WiFi.disconnect();        // disable search so that AP can work
@@ -943,12 +943,12 @@ void WLED::handleConnection()
   if (!Network.isConnected()) {
     if (interfacesInited) {
       if (scanDone && multiWiFi.size() > 1) {
-        DEBUG_PRINTLN(F("WiFi scan initiated on disconnect."));
+        DEBUG_PRINTLN("WiFi scan initiated on disconnect.");
         findWiFi(true); // reinit scan
         scanDone = false;
         return;         // try to connect in next iteration
       }
-      DEBUG_PRINTLN(F("Disconnected!"));
+      DEBUG_PRINTLN("Disconnected!");
       selectedWiFi = findWiFi();
       initConnection();
       interfacesInited = false;
@@ -962,13 +962,13 @@ void WLED::handleConnection()
     }
     if (now - lastReconnectAttempt > ((stac) ? 300000 : 18000) && wifiConfigured) {
       if (improvActive == 2) improvActive = 3;
-      DEBUG_PRINTF_P(PSTR("Last reconnect (%lus) too old (@ %lus).\n"), lastReconnectAttempt/1000, nowS);
+      DEBUG_PRINTF_P("Last reconnect (%lus) too old (@ %lus).\n", lastReconnectAttempt/1000, nowS);
       if (++selectedWiFi >= multiWiFi.size()) selectedWiFi = 0; // we couldn't connect, try with another network from the list
       initConnection();
     }
     if (!apActive && now - lastReconnectAttempt > 12000 && (!wasConnected || apBehavior == AP_BEHAVIOR_NO_CONN)) {
       if (!(apBehavior == AP_BEHAVIOR_TEMPORARY && now > WLED_AP_TIMEOUT)) {
-        DEBUG_PRINTF_P(PSTR("Not connected AP (@ %lus).\n"), nowS);
+        DEBUG_PRINTF_P("Not connected AP (@ %lus).\n", nowS);
         initAP();  // start AP only within first 5min
       }
     }
@@ -978,12 +978,12 @@ void WLED::handleConnection()
         dnsServer.stop();
         WiFi.softAPdisconnect(true);
         apActive = false;
-        DEBUG_PRINTF_P(PSTR("Temporary AP disabled (@ %lus).\n"), nowS);
+        DEBUG_PRINTF_P("Temporary AP disabled (@ %lus).\n", nowS);
       }
     }
   } else if (!interfacesInited) { //newly connected
     DEBUG_PRINTLN();
-    DEBUG_PRINT(F("Connected! IP address: "));
+    DEBUG_PRINT("Connected! IP address: ");
     DEBUG_PRINTLN(Network.localIP());
     #ifdef ARDUINO_ARCH_ESP32
     esp_wifi_set_storage(WIFI_STORAGE_RAM); // disable further updates of NVM credentials to prevent wear on flash (same as WiFi.persistent(false) but updates immediately, arduino wifi deficiency workaround)
@@ -1003,7 +1003,7 @@ void WLED::handleConnection()
       dnsServer.stop();
       WiFi.softAPdisconnect(true);
       apActive = false;
-      DEBUG_PRINTLN(F("Access point disabled (connected)."));
+      DEBUG_PRINTLN("Access point disabled (connected).");
     }
   }
 }
