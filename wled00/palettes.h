@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <cstring>
 #include <vector>
+#include "const.h"
 #include "src/dependencies/fastled_slim/fastled_slim.h"
 
 // Built-in palettes, used in colors.h
