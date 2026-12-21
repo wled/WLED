@@ -54,7 +54,8 @@ inline LegacyLayout getLegacyChannelLayout(uint8_t busType) {
   const LegacyLayout* src;
   switch (busType) {
     case TYPE_TM1829:                 src = &brg;     break;
-    case TYPE_UCS8903:                src = &rgb;     break;
+    case TYPE_UCS8903:
+    case TYPE_POWERLINE_RGB:          src = &rgb;     break;
     case TYPE_UCS8904:                src = &rgbw;    break;
     case TYPE_TM1814:                 src = &wrgb;    break;
     case TYPE_FW1906:                 src = &grbcwx;  break;
@@ -324,6 +325,18 @@ class PixelBusAllocator {
       return true; // for now, allow as many SPI buses as the UI allows. First one uses hardware SPI if available (on C3, if a parallel SPI output is used it takes priority)
     }
 
+    // The powerline protocol needs a third symbol (packet marker) that only the RMT driver can generate: no fallback to other drivers
+    if (busType == TYPE_POWERLINE_RGB) {
+      #ifndef ESP8266
+      driverType = BUSDRV_RMT;
+      if (_rmtChannelsAssigned < WLED_MAX_RMT_CHANNELS) {
+        _rmtChannelsAssigned++;
+        return true;
+      }
+      #endif
+      return false;
+    }
+
     #ifndef ESP8266
     // Driver fallback order: requested driver -> parallel bus (I2S/LCD/SPI/PARLIO) -> BitBang.
     // If the requested driver has no free channel (or is unsupported on this target), the next
@@ -413,6 +426,7 @@ static WLEDpixelBus::PixelBus* create(uint8_t busType, uint8_t* pins, uint16_t l
     else if (pins[0] == 3) driver = WLEDpixelBus::BusDriver::DMA; // DMA method uses a lot of RAM!
     else driver = WLEDpixelBus::BusDriver::BitBang;
     #elif !defined(CONFIG_IDF_TARGET_ESP32C61)
+    if (busType == TYPE_POWERLINE_RGB) driverType = BUSDRV_RMT; // RMT only, see allocateHardware()
     switch (driverType) {
       case BUSDRV_RMT:
         driver = WLEDpixelBus::BusDriver::RMT;
