@@ -36,8 +36,8 @@ class LD2410Usermod : public Usermod {
     int8_t uart_tx_pin;
 
     // string that are used multiple time (this will save some flash memory)
-    static const char _name[];
-    static const char _enabled[];
+    static constexpr const char* _name = "LD2410Usermod";
+    static constexpr const char* _enabled = "enabled";
 
     void publishMqtt(const char* topic, const char* state, bool retain); // example for publishing MQTT message
 
@@ -157,8 +157,8 @@ class LD2410Usermod : public Usermod {
 
     void addToConfig(JsonObject& root)
     {
-      JsonObject top = root.createNestedObject(FPSTR(_name));
-      top[FPSTR(_enabled)] = enabled;
+      JsonObject top = root.createNestedObject(_name);
+      top[_enabled] = enabled;
       //save these vars persistently whenever settings are saved
       top["uart_rx_pin"] = default_uart_rx;
       top["uart_tx_pin"] = default_uart_tx;
@@ -170,7 +170,7 @@ class LD2410Usermod : public Usermod {
       // default settings values could be set here (or below using the 3-argument getJsonValue()) instead of in the class definition or constructor
       // setting them inside readFromConfig() is slightly more robust, handling the rare but plausible use case of single value being missing after boot (e.g. if the cfg.json was manually edited and a value was removed)
 
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
 
       bool configComplete = !top.isNull();
       if (!configComplete)
@@ -209,12 +209,6 @@ class LD2410Usermod : public Usermod {
       return USERMOD_ID_LD2410;
     }
 };
-
-
-// add more strings here to reduce flash memory usage
-const char LD2410Usermod::_name[]    PROGMEM = "LD2410Usermod";
-const char LD2410Usermod::_enabled[] PROGMEM = "enabled";
-
 
 // implementation of non-inline member methods
 

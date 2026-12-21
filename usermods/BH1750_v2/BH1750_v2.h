@@ -45,12 +45,12 @@ private:
   bool enabled = true;
 
   // strings to reduce flash memory usage (used more than twice)
-  static const char _name[];
-  static const char _enabled[];
-  static const char _maxReadInterval[];
-  static const char _minReadInterval[];
-  static const char _offset[];
-  static const char _HomeAssistantDiscovery[];
+  static constexpr const char* _name = "BH1750";
+  static constexpr const char* _enabled = "enabled";
+  static constexpr const char* _maxReadInterval = "max-read-interval-ms";
+  static constexpr const char* _minReadInterval = "min-read-interval-ms";
+  static constexpr const char* _offset = "offset-lx";
+  static constexpr const char* _HomeAssistantDiscovery = "HomeAssistantDiscoveryLux";
 
   bool initDone = false;
   bool sensorFound = false;

@@ -190,121 +190,72 @@
  
 	 /*** V A R I A B L E s  &  C O N S T A N T s ***/
 	 /* Public: strings to reduce flash memory usage (used more than twice) */
-	 static const char _enabled[];
-	 static const char _hadtopic[];
+	 static constexpr const char* _enabled = "Enabled";
+	 static constexpr const char* _hadtopic = "homeassistant/sensor/";
  
 	 /* Public: Settings Strings*/
-	 static const char _nameI2CAdr[];
-	 static const char _nameInterval[];
-	 static const char _nameMaxAge[];
-	 static const char _namePubAc[];
-	 static const char _namePubSenState[];
-	 static const char _namePubAfterCalib[];
-	 static const char _namePublishChange[];
-	 static const char _nameTempScale[];
-	 static const char _nameTempOffset[];
-	 static const char _nameHADisc[];
-	 static const char _nameDelCalib[];
+	 static constexpr const char* _nameI2CAdr = "i2C Address";
+	 static constexpr const char* _nameInterval = "Interval";
+	 static constexpr const char* _nameMaxAge = "Max Age";
+	 static constexpr const char* _namePubAc = "Pub Accuracy";
+	 static constexpr const char* _namePubSenState = "Pub Calib State";
+	 static constexpr const char* _namePubAfterCalib = "Pub After Calib";
+	 static constexpr const char* _namePublishChange = "Pub changes only";
+	 static constexpr const char* _nameTempScale = "Temp Scale";
+	 static constexpr const char* _nameTempOffset = "Temp Offset";
+	 static constexpr const char* _nameHADisc = "HA Discovery";
+	 static constexpr const char* _nameDelCalib = "Del Calibration Hist";
  
 	 /* Public: Sensor names / Sensor short names */
-	 static const char _nameTemp[];
-	 static const char _nameHum[];
-	 static const char _namePress[];
-	 static const char _nameGasRes[];
-	 static const char _nameAHum[];
-	 static const char _nameDrewP[];
-	 static const char _nameIaq[];
-	 static const char _nameIaqAc[];
-	 static const char _nameIaqVerb[];
-	 static const char _nameStaticIaq[];
-	 static const char _nameStaticIaqVerb[];
-	 static const char _nameStaticIaqAc[];
-	 static const char _nameCo2[];
-	 static const char _nameCo2Ac[];
-	 static const char _nameVoc[];
-	 static const char _nameVocAc[];
-	 static const char _nameComGasAc[];
-	 static const char _nameGasPer[];
-	 static const char _nameGasPerAc[];
-	 static const char _namePauseOnActWL[];
+	 static constexpr const char* _nameTemp = "Temperature";
+	 static constexpr const char* _nameHum = "Humidity";
+	 static constexpr const char* _namePress = "Pressure";
+	 static constexpr const char* _nameGasRes = "Gas-Resistance";
+	 static constexpr const char* _nameAHum = "Absolute-Humidity";
+	 static constexpr const char* _nameDrewP = "Drew-Point";
+	 static constexpr const char* _nameIaq = "IAQ";
+	 static constexpr const char* _nameIaqAc = "IAQ-Accuracy";
+	 static constexpr const char* _nameIaqVerb = "IAQ-Verbal";
+	 static constexpr const char* _nameStaticIaq = "Static-IAQ";
+	 static constexpr const char* _nameStaticIaqVerb = "Static-IAQ-Verbal";
+	 static constexpr const char* _nameStaticIaqAc = "Static-IAQ-Accuracy";
+	 static constexpr const char* _nameCo2 = "CO2";
+	 static constexpr const char* _nameCo2Ac = "CO2-Accuracy";
+	 static constexpr const char* _nameVoc = "VOC";
+	 static constexpr const char* _nameVocAc = "VOC-Accuracy";
+	 static constexpr const char* _nameGasPer = "Gas-Percentage";
+	 static constexpr const char* _nameGasPerAc = "Gas-Percentage-Accuracy";
+	 static constexpr const char* _namePauseOnActWL = "Pause while WLED active";
  
-	 static const char _nameStabStatus[];
-	 static const char _nameRunInStatus[];
+	 static constexpr const char* _nameStabStatus = "Stab-Status";
+	 static constexpr const char* _nameRunInStatus = "Run-In-Status";
  
 	 /* Public: Sensor Units */
-	 static const char _unitTemp[];
-	 static const char _unitHum[];
-	 static const char _unitPress[];
-	 static const char _unitGasres[];
-	 static const char _unitAHum[];
-	 static const char _unitDrewp[];
-	 static const char _unitIaq[];
-	 static const char _unitStaticIaq[];
-	 static const char _unitCo2[];
-	 static const char _unitVoc[];
-	 static const char _unitGasPer[];
-	 static const char _unitNone[];
+	 static constexpr const char* _unitTemp = " ";
+	 static constexpr const char* _unitHum = "%";
+	 static constexpr const char* _unitPress = "hPa";
+	 static constexpr const char* _unitGasres = "kΩ";
+	 static constexpr const char* _unitAHum = "g/m³";
+	 static constexpr const char* _unitDrewp = " ";
+	 static constexpr const char* _unitIaq = " ";
+	 static constexpr const char* _unitStaticIaq = " ";
+	 static constexpr const char* _unitCo2 = "ppm";
+	 static constexpr const char* _unitVoc = "ppm";
+	 static constexpr const char* _unitGasPer = "%";
+	 static constexpr const char* _unitNone = "";
  
-	 static const char _unitCelsius[];
-	 static const char _unitFahrenheit[];
+	 static constexpr const char* _unitCelsius = "°C";
+	 static constexpr const char* _unitFahrenheit = "°F";
  }; // UsermodBME68X class definition End
  
  /*** Setting C O N S T A N T S ***/
  /* Private: Settings Strings*/
- const char UsermodBME68X::_enabled[] 			PROGMEM = "Enabled";
- const char UsermodBME68X::_hadtopic[] 			PROGMEM = "homeassistant/sensor/";
  
- const char UsermodBME68X::_nameI2CAdr[] 		PROGMEM = "i2C Address";
- const char UsermodBME68X::_nameInterval[] 		PROGMEM = "Interval";
- const char UsermodBME68X::_nameMaxAge[] 		PROGMEM = "Max Age";
- const char UsermodBME68X::_namePublishChange[] 	PROGMEM = "Pub changes only";
- const char UsermodBME68X::_namePubAc[] 			PROGMEM = "Pub Accuracy";
- const char UsermodBME68X::_namePubSenState[] 	PROGMEM = "Pub Calib State";
- const char UsermodBME68X::_namePubAfterCalib[] 	PROGMEM = "Pub After Calib";
- const char UsermodBME68X::_nameTempScale[] 		PROGMEM = "Temp Scale";
- const char UsermodBME68X::_nameTempOffset[] 	PROGMEM = "Temp Offset";
- const char UsermodBME68X::_nameHADisc[] 		PROGMEM = "HA Discovery";
- const char UsermodBME68X::_nameDelCalib[] 		PROGMEM = "Del Calibration Hist";
- const char UsermodBME68X::_namePauseOnActWL[] 	PROGMEM = "Pause while WLED active";
  
  /* Private: Sensor names / Sensor short name */
- const char UsermodBME68X::_nameTemp[] 			PROGMEM = "Temperature";
- const char UsermodBME68X::_nameHum[] 			PROGMEM = "Humidity";
- const char UsermodBME68X::_namePress[] 			PROGMEM = "Pressure";
- const char UsermodBME68X::_nameGasRes[] 		PROGMEM = "Gas-Resistance";
- const char UsermodBME68X::_nameAHum[] 			PROGMEM = "Absolute-Humidity";
- const char UsermodBME68X::_nameDrewP[] 			PROGMEM = "Drew-Point";
- const char UsermodBME68X::_nameIaq[] 			PROGMEM = "IAQ";
- const char UsermodBME68X::_nameIaqVerb[] 		PROGMEM = "IAQ-Verbal";
- const char UsermodBME68X::_nameStaticIaq[] 		PROGMEM = "Static-IAQ";
- const char UsermodBME68X::_nameStaticIaqVerb[] 	PROGMEM = "Static-IAQ-Verbal";
- const char UsermodBME68X::_nameCo2[] 			PROGMEM = "CO2";
- const char UsermodBME68X::_nameVoc[] 			PROGMEM = "VOC";
- const char UsermodBME68X::_nameGasPer[] 		PROGMEM = "Gas-Percentage";
- const char UsermodBME68X::_nameIaqAc[] 			PROGMEM = "IAQ-Accuracy";
- const char UsermodBME68X::_nameStaticIaqAc[] 	PROGMEM = "Static-IAQ-Accuracy";
- const char UsermodBME68X::_nameCo2Ac[] 			PROGMEM = "CO2-Accuracy";
- const char UsermodBME68X::_nameVocAc[] 			PROGMEM = "VOC-Accuracy";
- const char UsermodBME68X::_nameGasPerAc[] 		PROGMEM = "Gas-Percentage-Accuracy";
- const char UsermodBME68X::_nameStabStatus[] 	PROGMEM = "Stab-Status";
- const char UsermodBME68X::_nameRunInStatus[] 	PROGMEM = "Run-In-Status";
  
  /* Private Units */
- const char UsermodBME68X::_unitTemp[] 			PROGMEM = " "; 				// NOTE - Is set with the selectable temperature unit
- const char UsermodBME68X::_unitHum[] 			PROGMEM = "%";
- const char UsermodBME68X::_unitPress[] 			PROGMEM = "hPa";
- const char UsermodBME68X::_unitGasres[] 		PROGMEM = "kΩ";
- const char UsermodBME68X::_unitAHum[] 			PROGMEM = "g/m³";
- const char UsermodBME68X::_unitDrewp[] 			PROGMEM = " "; 				// NOTE - Is set with the selectable temperature unit
- const char UsermodBME68X::_unitIaq[] 			PROGMEM = " ";   			// No unit
- const char UsermodBME68X::_unitStaticIaq[] 		PROGMEM = " ";				// No unit
- const char UsermodBME68X::_unitCo2[] 			PROGMEM = "ppm";
- const char UsermodBME68X::_unitVoc[] 			PROGMEM = "ppm"; 			
- const char UsermodBME68X::_unitGasPer[] 		PROGMEM = "%";
- const char UsermodBME68X::_unitNone[] 			PROGMEM = "";
  
- const char UsermodBME68X::_unitCelsius[] 		PROGMEM = "°C";				// Symbol for Celsius
- const char UsermodBME68X::_unitFahrenheit[] 	PROGMEM = "°F";				// Symbol for Fahrenheit
  
  /* Load Sensor Settings */
  const uint8_t UsermodBME68X::bsec_config_iaq[] = { 
@@ -719,33 +670,33 @@
  
 	 JsonObject top = root.createNestedObject(FPSTR(UMOD_NAME));
 	 /* general settings */
-	 top[FPSTR(_enabled)] = 						settings.enabled;
-	 top[FPSTR(_nameI2CAdr)] = 					settings.I2cadress;
-	 top[FPSTR(_nameInterval)] = 				settings.Interval;
-	 top[FPSTR(_namePublishChange)] =		 	settings.PublischChange;
-	 top[FPSTR(_namePubAc)] = 					settings.pubAcc;
-	 top[FPSTR(_namePubSenState)] = 				settings.publishSensorState;
-	 top[FPSTR(_nameTempScale)] = 				settings.tempScale;
-	 top[FPSTR(_nameTempOffset)] = 				settings.tempOffset;
-	 top[FPSTR(_nameHADisc)] = 					settings.HomeAssistantDiscovery;
-	 top[FPSTR(_namePauseOnActWL)] = 			settings.pauseOnActiveWled;
-	 top[FPSTR(_nameDelCalib)] = 				flags.DeleteCaibration;
+	 top[_enabled] = 						settings.enabled;
+	 top[_nameI2CAdr] = 					settings.I2cadress;
+	 top[_nameInterval] = 				settings.Interval;
+	 top[_namePublishChange] =		 	settings.PublischChange;
+	 top[_namePubAc] = 					settings.pubAcc;
+	 top[_namePubSenState] = 				settings.publishSensorState;
+	 top[_nameTempScale] = 				settings.tempScale;
+	 top[_nameTempOffset] = 				settings.tempOffset;
+	 top[_nameHADisc] = 					settings.HomeAssistantDiscovery;
+	 top[_namePauseOnActWL] = 			settings.pauseOnActiveWled;
+	 top[_nameDelCalib] = 				flags.DeleteCaibration;
  
 	 /* Digs */
 	 JsonObject sensors_json = top.createNestedObject("Sensors");
-	 sensors_json[FPSTR(_nameTemp)] = 			settings.decimals.temperature;
-	 sensors_json[FPSTR(_nameHum)] = 			settings.decimals.humidity;
-	 sensors_json[FPSTR(_namePress)] = 			settings.decimals.pressure;
-	 sensors_json[FPSTR(_nameGasRes)] = 			settings.decimals.gasResistance;
-	 sensors_json[FPSTR(_nameAHum)] = 			settings.decimals.absHumidity;
-	 sensors_json[FPSTR(_nameDrewP)] = 			settings.decimals.drewPoint;
-	 sensors_json[FPSTR(_nameIaq)] = 			settings.decimals.iaq;
-	 sensors_json[FPSTR(_nameIaqVerb)] = 		settings.PublishIAQVerbal;
-	 sensors_json[FPSTR(_nameStaticIaq)] = 		settings.decimals.staticIaq;
-	 sensors_json[FPSTR(_nameStaticIaqVerb)] = 	settings.PublishStaticIAQVerbal;
-	 sensors_json[FPSTR(_nameCo2)] = 			settings.decimals.co2;
-	 sensors_json[FPSTR(_nameVoc)] = 			settings.decimals.Voc;
-	 sensors_json[FPSTR(_nameGasPer)] =			settings.decimals.gasPerc;
+	 sensors_json[_nameTemp] = 			settings.decimals.temperature;
+	 sensors_json[_nameHum] = 			settings.decimals.humidity;
+	 sensors_json[_namePress] = 			settings.decimals.pressure;
+	 sensors_json[_nameGasRes] = 			settings.decimals.gasResistance;
+	 sensors_json[_nameAHum] = 			settings.decimals.absHumidity;
+	 sensors_json[_nameDrewP] = 			settings.decimals.drewPoint;
+	 sensors_json[_nameIaq] = 			settings.decimals.iaq;
+	 sensors_json[_nameIaqVerb] = 		settings.PublishIAQVerbal;
+	 sensors_json[_nameStaticIaq] = 		settings.decimals.staticIaq;
+	 sensors_json[_nameStaticIaqVerb] = 	settings.PublishStaticIAQVerbal;
+	 sensors_json[_nameCo2] = 			settings.decimals.co2;
+	 sensors_json[_nameVoc] = 			settings.decimals.Voc;
+	 sensors_json[_nameGasPer] =			settings.decimals.gasPerc;
  
 	 DEBUG_PRINTLN(F(GOGAB_OK));
  }
@@ -801,41 +752,41 @@
 	 bool configComplete = !top.isNull();
  
 	 /* general settings */ 																							/* DEFAULTS */
-	 configComplete &= getJsonValue(top[FPSTR(_enabled)], 						settings.enabled, 							1		);		// Usermod enabled per default
-	 configComplete &= getJsonValue(top[FPSTR(_nameI2CAdr)], 					settings.I2cadress, 						0x77	);		// Defalut IC2 adress set to 0x77 (some modules are set to 0x76)
-	 configComplete &= getJsonValue(top[FPSTR(_nameInterval)], 					settings.Interval, 							1		);		// Executed every second
-	 configComplete &= getJsonValue(top[FPSTR(_namePublishChange)], 				settings.PublischChange, 					false	);		// Publish changed values only
-	 configComplete &= getJsonValue(top[FPSTR(_nameTempScale)], 					settings.tempScale, 						0		);		// Temp sale set to Celsius (1=Fahrenheit)
-	 configComplete &= getJsonValue(top[FPSTR(_nameTempOffset)], 				settings.tempOffset, 						0		);		// Temp offset is set to 0 (Celsius)
-	 configComplete &= getJsonValue(top[FPSTR(_namePubSenState)], 				settings.publishSensorState, 				1		);		// Publish the sensor states
-	 configComplete &= getJsonValue(top[FPSTR(_namePubAc)], 						settings.pubAcc, 							1		);		// Publish accuracy values 
-	 configComplete &= getJsonValue(top[FPSTR(_nameHADisc)], 					settings.HomeAssistantDiscovery, 			true	);		// Activate HomeAssistant Discovery (this Module will be shown as MQTT device in HA)
-	 configComplete &= getJsonValue(top[FPSTR(_namePauseOnActWL)],				settings.pauseOnActiveWled,					false	);		// Pause on active WLED not activated per default
-	 configComplete &= getJsonValue(top[FPSTR(_nameDelCalib)], 					flags.DeleteCaibration, 					false	);		// IF checked the calibration file will be delete when the save button is pressed
+	 configComplete &= getJsonValue(top[_enabled], 						settings.enabled, 							1		);		// Usermod enabled per default
+	 configComplete &= getJsonValue(top[_nameI2CAdr], 					settings.I2cadress, 						0x77	);		// Defalut IC2 adress set to 0x77 (some modules are set to 0x76)
+	 configComplete &= getJsonValue(top[_nameInterval], 					settings.Interval, 							1		);		// Executed every second
+	 configComplete &= getJsonValue(top[_namePublishChange], 				settings.PublischChange, 					false	);		// Publish changed values only
+	 configComplete &= getJsonValue(top[_nameTempScale], 					settings.tempScale, 						0		);		// Temp sale set to Celsius (1=Fahrenheit)
+	 configComplete &= getJsonValue(top[_nameTempOffset], 				settings.tempOffset, 						0		);		// Temp offset is set to 0 (Celsius)
+	 configComplete &= getJsonValue(top[_namePubSenState], 				settings.publishSensorState, 				1		);		// Publish the sensor states
+	 configComplete &= getJsonValue(top[_namePubAc], 						settings.pubAcc, 							1		);		// Publish accuracy values 
+	 configComplete &= getJsonValue(top[_nameHADisc], 					settings.HomeAssistantDiscovery, 			true	);		// Activate HomeAssistant Discovery (this Module will be shown as MQTT device in HA)
+	 configComplete &= getJsonValue(top[_namePauseOnActWL],				settings.pauseOnActiveWled,					false	);		// Pause on active WLED not activated per default
+	 configComplete &= getJsonValue(top[_nameDelCalib], 					flags.DeleteCaibration, 					false	);		// IF checked the calibration file will be delete when the save button is pressed
  
 	 /* Decimal places */																							/* no of digs / -1 means deactivated */
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameTemp)], 			settings.decimals.temperature, 				1		);		// One decimal places
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameHum)], 			settings.decimals.humidity, 				1		);
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_namePress)], 			settings.decimals.pressure, 				0		);		// Zero decimal places
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameGasRes)], 			settings.decimals.gasResistance,			-1		);		// deavtivated
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameDrewP)], 			settings.decimals.drewPoint, 				1		);
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameAHum)], 			settings.decimals.absHumidity, 				1		);
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameIaq)], 			settings.decimals.iaq, 						0		);		// Index for Air Quality Number is active
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameIaqVerb)], 		settings.PublishIAQVerbal, 					-1		); 		// deactivated - Index for Air Quality (IAQ) verbal classification
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameStaticIaq)], 		settings.decimals.staticIaq, 				0		);		// activated - Static IAQ is better than IAQ for devices that are not moved
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameStaticIaqVerb)], 	settings.PublishStaticIAQVerbal,			0		);		// activated
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameCo2)], 			settings.decimals.co2, 						0		);
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameVoc)], 			settings.decimals.Voc, 						0		);
-	 configComplete &= getJsonValue(top["Sensors"][FPSTR(_nameGasPer)], 			settings.decimals.gasPerc, 					0		);
+	 configComplete &= getJsonValue(top["Sensors"][_nameTemp], 			settings.decimals.temperature, 				1		);		// One decimal places
+	 configComplete &= getJsonValue(top["Sensors"][_nameHum], 			settings.decimals.humidity, 				1		);
+	 configComplete &= getJsonValue(top["Sensors"][_namePress], 			settings.decimals.pressure, 				0		);		// Zero decimal places
+	 configComplete &= getJsonValue(top["Sensors"][_nameGasRes], 			settings.decimals.gasResistance,			-1		);		// deavtivated
+	 configComplete &= getJsonValue(top["Sensors"][_nameDrewP], 			settings.decimals.drewPoint, 				1		);
+	 configComplete &= getJsonValue(top["Sensors"][_nameAHum], 			settings.decimals.absHumidity, 				1		);
+	 configComplete &= getJsonValue(top["Sensors"][_nameIaq], 			settings.decimals.iaq, 						0		);		// Index for Air Quality Number is active
+	 configComplete &= getJsonValue(top["Sensors"][_nameIaqVerb], 		settings.PublishIAQVerbal, 					-1		); 		// deactivated - Index for Air Quality (IAQ) verbal classification
+	 configComplete &= getJsonValue(top["Sensors"][_nameStaticIaq], 		settings.decimals.staticIaq, 				0		);		// activated - Static IAQ is better than IAQ for devices that are not moved
+	 configComplete &= getJsonValue(top["Sensors"][_nameStaticIaqVerb], 	settings.PublishStaticIAQVerbal,			0		);		// activated
+	 configComplete &= getJsonValue(top["Sensors"][_nameCo2], 			settings.decimals.co2, 						0		);
+	 configComplete &= getJsonValue(top["Sensors"][_nameVoc], 			settings.decimals.Voc, 						0		);
+	 configComplete &= getJsonValue(top["Sensors"][_nameGasPer], 			settings.decimals.gasPerc, 					0		);
  
 	 DEBUG_PRINTLN(F(GOGAB_OK));	
  
 	 /* Set the selected temperature unit */
 	 if (settings.tempScale) {
-		 tempScale = F(_unitFahrenheit);
+		 tempScale = FPSTR(_unitFahrenheit);
 	 }
 	 else {
-		 tempScale = F(_unitCelsius);
+		 tempScale = FPSTR(_unitCelsius);
 	 }
  
 	 if (flags.DeleteCaibration) {

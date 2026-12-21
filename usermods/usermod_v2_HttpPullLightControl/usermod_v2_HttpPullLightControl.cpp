@@ -1,8 +1,5 @@
 #include "usermod_v2_HttpPullLightControl.h"
 
-// add more strings here to reduce flash memory usage
-const char HttpPullLightControl::_name[]    PROGMEM = "HttpPullLightControl";
-const char HttpPullLightControl::_enabled[] PROGMEM = "Enable";
 
 static HttpPullLightControl http_pull_usermod;
 REGISTER_USERMOD(http_pull_usermod);
@@ -113,11 +110,11 @@ void HttpPullLightControl::parseUrl() {
 // This function is called by WLED when the USERMOD config is read
 bool HttpPullLightControl::readFromConfig(JsonObject& root) {
   // Attempt to retrieve the nested object for this usermod
-  JsonObject top = root[FPSTR(_name)];
+  JsonObject top = root[_name];
   bool configComplete = !top.isNull();  // check if the object exists
 
   // Retrieve the values using the getJsonValue function for better error handling
-  configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled, enabled);  // default value=enabled
+  configComplete &= getJsonValue(top[_enabled], enabled, enabled);  // default value=enabled
   configComplete &= getJsonValue(top["checkInterval"], checkInterval, checkInterval);  // default value=60
   #ifndef HTTP_PULL_LIGHT_CONTROL_HIDE_URL
     configComplete &= getJsonValue(top["url"], url, url);  // default value="http://example.com"
@@ -132,10 +129,10 @@ bool HttpPullLightControl::readFromConfig(JsonObject& root) {
 // This function is called by WLED when the USERMOD config is saved in the frontend
 void HttpPullLightControl::addToConfig(JsonObject& root) {
   // Create a nested object for this usermod
-  JsonObject top = root.createNestedObject(FPSTR(_name));
+  JsonObject top = root.createNestedObject(_name);
 
   // Write the configuration parameters to the nested object
-  top[FPSTR(_enabled)] = enabled;
+  top[_enabled] = enabled;
   if (enabled==false)
     // To make it a bit more user-friendly, we unfreeze the main segment after disabling the module. Because individual light control (like for a christmas card) might have been done.
     strip.getMainSegment().freeze=false;

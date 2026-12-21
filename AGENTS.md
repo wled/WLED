@@ -253,7 +253,7 @@ See docs/cpp.instructions.md section Error Handling for more information.
 class MyUsermod : public Usermod {
   private:
     bool enabled = false;
-    static const char _name[];
+    static constexpr const char* _name = "MyUsermod";
   public:
     void setup() override { /* ... */ }                          // runs once at start-up
     void loop() override { /* ... */ }                           // runs once per main loop iteration
@@ -263,7 +263,6 @@ class MyUsermod : public Usermod {
     void addToJsonInfo(JsonObject& root) override { /* ... */ }  // Add custom items to the "info" page and to /json/info
     void appendConfigData() override { /* ... */ }               // Customize the settings page: dropdowns, checkboxes, extra text, etc. Buffer size is limited!
 };
-const char MyUsermod::_name[] PROGMEM = "MyUsermod";
 static MyUsermod myUsermod;
 REGISTER_USERMOD(myUsermod);
 ```
@@ -272,7 +271,7 @@ refer to detailed examples in `usermods/EXAMPLE/`, `usermods/user_fx/` and [in t
 
 - Activate via `custom_usermods = ` in platformio build config. The `usermod_v2_` prefix or `_v2` suffix can be omitted.
 - Base new usermods on `usermods/EXAMPLE/` (never edit the example directly)
-- Store repeated strings as `static const char[] PROGMEM`
+- Store repeated strings (config keys, usermod name) as `static constexpr const char*` class members, e.g. `static constexpr const char* _enabled = "enabled";`. Use them as ArduinoJson keys directly (`top[_enabled]`, not `top[FPSTR(_enabled)]`), so ArduinoJson stores the key by pointer instead of copying it.
 - Add usermod IDs to `wled00/const.h` **only when a unique ID is required** (see below)
 
 ### Pin ownership via `pinManager`

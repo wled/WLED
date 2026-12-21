@@ -136,8 +136,8 @@ class PwmOutput {
 class PwmOutputsUsermod : public Usermod {
   public:
 
-    static const char USERMOD_NAME[];
-    static const char PWM_STATE_NAME[];
+    static constexpr const char* USERMOD_NAME = "PwmOutputs";
+    static constexpr const char* PWM_STATE_NAME = "pwm";
 
     void setup() {
       // By default all PWM outputs are disabled, no setup do be done
@@ -221,10 +221,6 @@ class PwmOutputsUsermod : public Usermod {
     PwmOutput pwms_[USERMOD_PWM_OUTPUT_PINS];
 
 };
-
-const char PwmOutputsUsermod::USERMOD_NAME[] PROGMEM = "PwmOutputs";
-const char PwmOutputsUsermod::PWM_STATE_NAME[] PROGMEM = "pwm";
-
 
 static PwmOutputsUsermod pwm_outputs;
 REGISTER_USERMOD(pwm_outputs);

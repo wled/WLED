@@ -23,7 +23,7 @@ class LDR_Dusk_Dawn_v2 : public Usermod {
     int ldrReading = 0; // Last LDR reading
     int ldrLEDState; // Current LED on/off state
     unsigned long lastMillis = 0;
-    static const char _name[];
+    static constexpr const char* _name = "LDR_Dusk_Dawn_v2";
 
   public:
     void setup() {
@@ -87,7 +87,7 @@ class LDR_Dusk_Dawn_v2 : public Usermod {
     }
 
   void addToConfig(JsonObject& root) {
-      JsonObject top = root.createNestedObject(FPSTR(_name));
+      JsonObject top = root.createNestedObject(_name);
       top["Enabled"] = ldrEnabled;
       top["LDR Pin"] = ldrPin;
       top["Threshold Minutes"] = ldrThresholdMinutes;
@@ -98,7 +98,7 @@ class LDR_Dusk_Dawn_v2 : public Usermod {
 
   bool readFromConfig(JsonObject& root) {
       int8_t oldLdrPin = ldrPin;
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
       bool configComplete = !top.isNull();
       configComplete &= getJsonValue(top["Enabled"], ldrEnabled);
       configComplete &= getJsonValue(top["LDR Pin"], ldrPin);
@@ -148,9 +148,6 @@ class LDR_Dusk_Dawn_v2 : public Usermod {
     return USERMOD_ID_LDR_DUSK_DAWN;
   }
 };
-
-const char LDR_Dusk_Dawn_v2::_name[]    PROGMEM = "LDR_Dusk_Dawn_v2";
-
 
 static LDR_Dusk_Dawn_v2 ldr_dusk_dawn_v2;
 REGISTER_USERMOD(ldr_dusk_dawn_v2);

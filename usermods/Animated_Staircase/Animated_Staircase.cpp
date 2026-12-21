@@ -80,21 +80,21 @@ class Animated_Staircase : public Usermod {
     bool bottomSensorState = false;
 
     // strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _segmentDelay[];
-    static const char _onTime[];
-    static const char _useTopUltrasoundSensor[];
-    static const char _topPIRorTrigger_pin[];
-    static const char _topEcho_pin[];
-    static const char _useBottomUltrasoundSensor[];
-    static const char _bottomPIRorTrigger_pin[];
-    static const char _bottomEcho_pin[];
-    static const char _topEchoCm[];
-    static const char _bottomEchoCm[];
-    static const char _togglePower[];
-    static const char _topPIRorTrigger_pin_invert[];
-    static const char _bottomPIRorTrigger_pin_invert[];
+    static constexpr const char* _name = "staircase";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _segmentDelay = "segment-delay-ms";
+    static constexpr const char* _onTime = "on-time-s";
+    static constexpr const char* _useTopUltrasoundSensor = "useTopUltrasoundSensor";
+    static constexpr const char* _topPIRorTrigger_pin = "topPIRorTrigger_pin";
+    static constexpr const char* _topEcho_pin = "topEcho_pin";
+    static constexpr const char* _useBottomUltrasoundSensor = "useBottomUltrasoundSensor";
+    static constexpr const char* _bottomPIRorTrigger_pin = "bottomPIRorTrigger_pin";
+    static constexpr const char* _bottomEcho_pin = "bottomEcho_pin";
+    static constexpr const char* _topEchoCm = "top-dist-cm";
+    static constexpr const char* _bottomEchoCm = "bottom-dist-cm";
+    static constexpr const char* _togglePower = "toggle-on-off";
+    static constexpr const char* _topPIRorTrigger_pin_invert = "topPIRorTrigger_pin_invert";
+    static constexpr const char* _bottomPIRorTrigger_pin_invert = "bottomPIRorTrigger_pin_invert";
 
     void publishMqtt(bool bottom, const char* state) {
 #ifndef WLED_DISABLE_MQTT
@@ -404,9 +404,9 @@ class Animated_Staircase : public Usermod {
 #endif
 
     void addToJsonState(JsonObject& root) {
-      JsonObject staircase = root[FPSTR(_name)];
+      JsonObject staircase = root[_name];
       if (staircase.isNull()) {
-        staircase = root.createNestedObject(FPSTR(_name));
+        staircase = root.createNestedObject(_name);
       }
       writeSensorsToJson(staircase);
       DEBUG_PRINTLN(F("Staircase sensor state exposed in API."));
@@ -419,12 +419,12 @@ class Animated_Staircase : public Usermod {
     void readFromJsonState(JsonObject& root) {
       if (!initDone) return;  // prevent crash on boot applyPreset()
       bool en = enabled;
-      JsonObject staircase = root[FPSTR(_name)];
+      JsonObject staircase = root[_name];
       if (!staircase.isNull()) {
-        if (staircase[FPSTR(_enabled)].is<bool>()) {
-          en = staircase[FPSTR(_enabled)].as<bool>();
+        if (staircase[_enabled].is<bool>()) {
+          en = staircase[_enabled].as<bool>();
         } else {
-          String str = staircase[FPSTR(_enabled)]; // checkbox -> off or on
+          String str = staircase[_enabled]; // checkbox -> off or on
           en = (bool)(str!="off"); // off is guaranteed to be present
         }
         if (en != enabled) enable(en);
@@ -445,24 +445,24 @@ class Animated_Staircase : public Usermod {
     * Writes the configuration to internal flash memory.
     */
     void addToConfig(JsonObject& root) {
-      JsonObject staircase = root[FPSTR(_name)];
+      JsonObject staircase = root[_name];
       if (staircase.isNull()) {
-        staircase = root.createNestedObject(FPSTR(_name));
+        staircase = root.createNestedObject(_name);
       }
-      staircase[FPSTR(_enabled)]                       = enabled;
-      staircase[FPSTR(_segmentDelay)]                  = segment_delay_ms;
-      staircase[FPSTR(_onTime)]                        = on_time_ms / 1000;
-      staircase[FPSTR(_useTopUltrasoundSensor)]        = useUSSensorTop;
-      staircase[FPSTR(_topPIRorTrigger_pin)]           = topPIRorTriggerPin;
-      staircase[FPSTR(_topEcho_pin)]                   = useUSSensorTop ? topEchoPin : -1;
-      staircase[FPSTR(_useBottomUltrasoundSensor)]     = useUSSensorBottom;
-      staircase[FPSTR(_bottomPIRorTrigger_pin)]        = bottomPIRorTriggerPin;
-      staircase[FPSTR(_bottomEcho_pin)]                = useUSSensorBottom ? bottomEchoPin : -1;
-      staircase[FPSTR(_topEchoCm)]                     = topMaxDist;
-      staircase[FPSTR(_bottomEchoCm)]                  = bottomMaxDist;
-      staircase[FPSTR(_togglePower)]                   = togglePower;
-      staircase[FPSTR(_topPIRorTrigger_pin_invert)]    = topAPinInvert;
-      staircase[FPSTR(_bottomPIRorTrigger_pin_invert)] = bottomAPinInvert;
+      staircase[_enabled]                       = enabled;
+      staircase[_segmentDelay]                  = segment_delay_ms;
+      staircase[_onTime]                        = on_time_ms / 1000;
+      staircase[_useTopUltrasoundSensor]        = useUSSensorTop;
+      staircase[_topPIRorTrigger_pin]           = topPIRorTriggerPin;
+      staircase[_topEcho_pin]                   = useUSSensorTop ? topEchoPin : -1;
+      staircase[_useBottomUltrasoundSensor]     = useUSSensorBottom;
+      staircase[_bottomPIRorTrigger_pin]        = bottomPIRorTriggerPin;
+      staircase[_bottomEcho_pin]                = useUSSensorBottom ? bottomEchoPin : -1;
+      staircase[_topEchoCm]                     = topMaxDist;
+      staircase[_bottomEchoCm]                  = bottomMaxDist;
+      staircase[_togglePower]                   = togglePower;
+      staircase[_topPIRorTrigger_pin_invert]    = topAPinInvert;
+      staircase[_bottomPIRorTrigger_pin_invert] = bottomAPinInvert;
       DEBUG_PRINTLN(F("Staircase config saved."));
     }
 
@@ -481,37 +481,37 @@ class Animated_Staircase : public Usermod {
       int8_t oldBottomAPin = bottomPIRorTriggerPin;
       int8_t oldBottomBPin = bottomEchoPin;
      
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
       if (top.isNull()) {
         DEBUG_PRINT(FPSTR(_name));
         DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
         return false;
       }
 
-      enabled   = top[FPSTR(_enabled)] | enabled;
+      enabled   = top[_enabled] | enabled;
 
-      segment_delay_ms = top[FPSTR(_segmentDelay)] | segment_delay_ms;
+      segment_delay_ms = top[_segmentDelay] | segment_delay_ms;
       segment_delay_ms = (unsigned long) min((unsigned long)10000,max((unsigned long)10,(unsigned long)segment_delay_ms));  // max delay 10s
 
-      on_time_ms = top[FPSTR(_onTime)] | on_time_ms/1000;
+      on_time_ms = top[_onTime] | on_time_ms/1000;
       on_time_ms = min(900,max(10,(int)on_time_ms)) * 1000; // min 10s, max 15min
 
-      useUSSensorTop     = top[FPSTR(_useTopUltrasoundSensor)] | useUSSensorTop;
-      topPIRorTriggerPin = top[FPSTR(_topPIRorTrigger_pin)] | topPIRorTriggerPin;
-      topEchoPin         = top[FPSTR(_topEcho_pin)] | topEchoPin;
-      topAPinInvert      = top[FPSTR(_topPIRorTrigger_pin_invert)] | topAPinInvert;
+      useUSSensorTop     = top[_useTopUltrasoundSensor] | useUSSensorTop;
+      topPIRorTriggerPin = top[_topPIRorTrigger_pin] | topPIRorTriggerPin;
+      topEchoPin         = top[_topEcho_pin] | topEchoPin;
+      topAPinInvert      = top[_topPIRorTrigger_pin_invert] | topAPinInvert;
      
-      useUSSensorBottom     = top[FPSTR(_useBottomUltrasoundSensor)] | useUSSensorBottom;
-      bottomPIRorTriggerPin = top[FPSTR(_bottomPIRorTrigger_pin)] | bottomPIRorTriggerPin;
-      bottomEchoPin         = top[FPSTR(_bottomEcho_pin)] | bottomEchoPin;
-      bottomAPinInvert      = top[FPSTR(_bottomPIRorTrigger_pin_invert)] | bottomAPinInvert;
+      useUSSensorBottom     = top[_useBottomUltrasoundSensor] | useUSSensorBottom;
+      bottomPIRorTriggerPin = top[_bottomPIRorTrigger_pin] | bottomPIRorTriggerPin;
+      bottomEchoPin         = top[_bottomEcho_pin] | bottomEchoPin;
+      bottomAPinInvert      = top[_bottomPIRorTrigger_pin_invert] | bottomAPinInvert;
 
-      topMaxDist    = top[FPSTR(_topEchoCm)] | topMaxDist;
+      topMaxDist    = top[_topEchoCm] | topMaxDist;
       topMaxDist    = min(150,max(30,(int)topMaxDist));     // max distance ~1.5m (a lag of 9ms may be expected)
-      bottomMaxDist = top[FPSTR(_bottomEchoCm)] | bottomMaxDist;
+      bottomMaxDist = top[_bottomEchoCm] | bottomMaxDist;
       bottomMaxDist = min(150,max(30,(int)bottomMaxDist));  // max distance ~1.5m (a lag of 9ms may be expected)
 
-      togglePower = top[FPSTR(_togglePower)] | togglePower;  // staircase toggles power on/off
+      togglePower = top[_togglePower] | togglePower;  // staircase toggles power on/off
 
       DEBUG_PRINT(FPSTR(_name));
       if (!initDone) {
@@ -536,7 +536,7 @@ class Animated_Staircase : public Usermod {
         if (changed) setup();
       }
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[FPSTR(_togglePower)].isNull();
+      return !top[_togglePower].isNull();
     }
 
     /*
@@ -549,7 +549,7 @@ class Animated_Staircase : public Usermod {
         user = root.createNestedObject("u");
       }
 
-      JsonArray infoArr = user.createNestedArray(FPSTR(_name));  // name
+      JsonArray infoArr = user.createNestedArray(_name);  // name
 
       String uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({");
       uiDomString += FPSTR(_name);
@@ -563,22 +563,6 @@ class Animated_Staircase : public Usermod {
     }
 };
 
-// strings to reduce flash memory usage (used more than twice)
-const char Animated_Staircase::_name[]                      PROGMEM = "staircase";
-const char Animated_Staircase::_enabled[]                   PROGMEM = "enabled";
-const char Animated_Staircase::_segmentDelay[]              PROGMEM = "segment-delay-ms";
-const char Animated_Staircase::_onTime[]                    PROGMEM = "on-time-s";
-const char Animated_Staircase::_useTopUltrasoundSensor[]    PROGMEM = "useTopUltrasoundSensor";
-const char Animated_Staircase::_topPIRorTrigger_pin[]       PROGMEM = "topPIRorTrigger_pin";
-const char Animated_Staircase::_topPIRorTrigger_pin_invert[]    PROGMEM = "topPIRorTrigger_pin_invert";
-const char Animated_Staircase::_topEcho_pin[]               PROGMEM = "topEcho_pin";
-const char Animated_Staircase::_useBottomUltrasoundSensor[] PROGMEM = "useBottomUltrasoundSensor";
-const char Animated_Staircase::_bottomPIRorTrigger_pin[]    PROGMEM = "bottomPIRorTrigger_pin";
-const char Animated_Staircase::_bottomPIRorTrigger_pin_invert[] PROGMEM = "bottomPIRorTrigger_pin_invert";
-const char Animated_Staircase::_bottomEcho_pin[]            PROGMEM = "bottomEcho_pin";
-const char Animated_Staircase::_topEchoCm[]                 PROGMEM = "top-dist-cm";
-const char Animated_Staircase::_bottomEchoCm[]              PROGMEM = "bottom-dist-cm";
-const char Animated_Staircase::_togglePower[]               PROGMEM = "toggle-on-off";
 
 static Animated_Staircase animated_staircase;
 REGISTER_USERMOD(animated_staircase);

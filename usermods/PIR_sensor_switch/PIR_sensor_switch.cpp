@@ -77,17 +77,17 @@ private:
   int16_t idx = -1; // Domoticz virtual switch idx
 
   // strings to reduce flash memory usage (used more than twice)
-  static const char _name[];
-  static const char _switchOffDelay[];
-  static const char _enabled[];
-  static const char _onPreset[];
-  static const char _offPreset[];
-  static const char _nightTime[];
-  static const char _mqttOnly[];
-  static const char _offOnly[];
-  static const char _haDiscovery[];
-  static const char _override[];
-  static const char _domoticzIDX[];
+  static constexpr const char* _name = "PIRsensorSwitch";
+  static constexpr const char* _switchOffDelay = "PIRoffSec";
+  static constexpr const char* _enabled = "PIRenabled";
+  static constexpr const char* _onPreset = "on-preset";
+  static constexpr const char* _offPreset = "off-preset";
+  static constexpr const char* _nightTime = "nighttime-only";
+  static constexpr const char* _mqttOnly = "mqtt-only";
+  static constexpr const char* _offOnly = "off-only";
+  static constexpr const char* _haDiscovery = "HA-discovery";
+  static constexpr const char* _override = "override";
+  static constexpr const char* _domoticzIDX = "domoticz-idx";
 
   /**
    * check if it is daytime
@@ -189,18 +189,6 @@ public:
   uint16_t getId() override { return USERMOD_ID_PIRSWITCH; }
 };
 
-// strings to reduce flash memory usage (used more than twice)
-const char PIRsensorSwitch::_name[]           PROGMEM = "PIRsensorSwitch";
-const char PIRsensorSwitch::_enabled[]        PROGMEM = "PIRenabled";
-const char PIRsensorSwitch::_switchOffDelay[] PROGMEM = "PIRoffSec";
-const char PIRsensorSwitch::_onPreset[]       PROGMEM = "on-preset";
-const char PIRsensorSwitch::_offPreset[]      PROGMEM = "off-preset";
-const char PIRsensorSwitch::_nightTime[]      PROGMEM = "nighttime-only";
-const char PIRsensorSwitch::_mqttOnly[]       PROGMEM = "mqtt-only";
-const char PIRsensorSwitch::_offOnly[]        PROGMEM = "off-only";
-const char PIRsensorSwitch::_haDiscovery[]    PROGMEM = "HA-discovery";
-const char PIRsensorSwitch::_override[]       PROGMEM = "override";
-const char PIRsensorSwitch::_domoticzIDX[]    PROGMEM = "domoticz-idx";
 
 bool PIRsensorSwitch::isDayTime() {
   updateLocalTime();
@@ -416,7 +404,7 @@ void PIRsensorSwitch::addToJsonInfo(JsonObject &root)
   for (int i = 0; i < PIR_SENSOR_MAX_SENSORS; i++)
     if (PIRsensorPin[i] >= 0) state |= sensorPinState[i];
 
-  JsonArray infoArr = user.createNestedArray(FPSTR(_name));
+  JsonArray infoArr = user.createNestedArray(_name);
 
   String uiDomString;
   if (enabled) {
@@ -481,29 +469,29 @@ void PIRsensorSwitch::onStateChange(uint8_t mode) {
 void PIRsensorSwitch::readFromJsonState(JsonObject &root)
 {
   if (!initDone) return;  // prevent crash on boot applyPreset()
-  JsonObject usermod = root[FPSTR(_name)];
+  JsonObject usermod = root[_name];
   if (!usermod.isNull()) {
-    if (usermod[FPSTR(_enabled)].is<bool>()) {
-      enabled = usermod[FPSTR(_enabled)].as<bool>();
+    if (usermod[_enabled].is<bool>()) {
+      enabled = usermod[_enabled].as<bool>();
     }
   }
 }
 
 void PIRsensorSwitch::addToConfig(JsonObject &root)
 {
-  JsonObject top = root.createNestedObject(FPSTR(_name));
-  top[FPSTR(_enabled)]        = enabled;
-  top[FPSTR(_switchOffDelay)] = m_switchOffDelay / 1000;
+  JsonObject top = root.createNestedObject(_name);
+  top[_enabled]        = enabled;
+  top[_switchOffDelay] = m_switchOffDelay / 1000;
   JsonArray pinArray          = top.createNestedArray("pin");
   for (int i = 0; i < PIR_SENSOR_MAX_SENSORS; i++) pinArray.add(PIRsensorPin[i]);
-  top[FPSTR(_onPreset)]       = m_onPreset;
-  top[FPSTR(_offPreset)]      = m_offPreset;
-  top[FPSTR(_nightTime)]      = m_nightTimeOnly;
-  top[FPSTR(_mqttOnly)]       = m_mqttOnly;
-  top[FPSTR(_offOnly)]        = m_offOnly;
-  top[FPSTR(_override)]       = m_override;
-  top[FPSTR(_haDiscovery)]    = HomeAssistantDiscovery;
-  top[FPSTR(_domoticzIDX)]    = idx;
+  top[_onPreset]       = m_onPreset;
+  top[_offPreset]      = m_offPreset;
+  top[_nightTime]      = m_nightTimeOnly;
+  top[_mqttOnly]       = m_mqttOnly;
+  top[_offOnly]        = m_offOnly;
+  top[_override]       = m_override;
+  top[_haDiscovery]    = HomeAssistantDiscovery;
+  top[_domoticzIDX]    = idx;
   DEBUG_PRINTLN(F("PIR config saved."));
 }
 
@@ -527,7 +515,7 @@ bool PIRsensorSwitch::readFromConfig(JsonObject &root)
   }
 
   DEBUG_PRINT(FPSTR(_name));
-  JsonObject top = root[FPSTR(_name)];
+  JsonObject top = root[_name];
   if (top.isNull()) {
     DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
     return false;
@@ -541,21 +529,21 @@ bool PIRsensorSwitch::readFromConfig(JsonObject &root)
     PIRsensorPin[0] = top["pin"] | oldPin[0];
   }
 
-  enabled = top[FPSTR(_enabled)] | enabled;
+  enabled = top[_enabled] | enabled;
 
-  m_switchOffDelay = (top[FPSTR(_switchOffDelay)] | m_switchOffDelay/1000) * 1000;
+  m_switchOffDelay = (top[_switchOffDelay] | m_switchOffDelay/1000) * 1000;
 
-  m_onPreset = top[FPSTR(_onPreset)] | m_onPreset;
+  m_onPreset = top[_onPreset] | m_onPreset;
   m_onPreset = max(0,min(250,(int)m_onPreset));
-  m_offPreset = top[FPSTR(_offPreset)] | m_offPreset;
+  m_offPreset = top[_offPreset] | m_offPreset;
   m_offPreset = max(0,min(250,(int)m_offPreset));
 
-  m_nightTimeOnly = top[FPSTR(_nightTime)] | m_nightTimeOnly;
-  m_mqttOnly      = top[FPSTR(_mqttOnly)] | m_mqttOnly;
-  m_offOnly       = top[FPSTR(_offOnly)] | m_offOnly;
-  m_override      = top[FPSTR(_override)] | m_override;
-  HomeAssistantDiscovery = top[FPSTR(_haDiscovery)] | HomeAssistantDiscovery;
-  idx             = top[FPSTR(_domoticzIDX)] | idx;
+  m_nightTimeOnly = top[_nightTime] | m_nightTimeOnly;
+  m_mqttOnly      = top[_mqttOnly] | m_mqttOnly;
+  m_offOnly       = top[_offOnly] | m_offOnly;
+  m_override      = top[_override] | m_override;
+  HomeAssistantDiscovery = top[_haDiscovery] | HomeAssistantDiscovery;
+  idx             = top[_domoticzIDX] | idx;
 
   if (!initDone) {
     // reading config prior to setup()

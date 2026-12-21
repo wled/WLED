@@ -32,10 +32,8 @@
 
 class HttpPullLightControl : public Usermod {
 private:
-  static const char _name[];
-  static const char _enabled[];
-  static const char _salt[];
-  static const char _url[];
+  static constexpr const char* _name = "HttpPullLightControl";
+  static constexpr const char* _enabled = "Enable";
 
   bool enabled = true;
 

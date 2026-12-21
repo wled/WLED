@@ -214,17 +214,17 @@ class RotaryEncoderUIUsermod : public Usermod {
     int8_t pinIRQ;
 
     // strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _DT_pin[];
-    static const char _CLK_pin[];
-    static const char _SW_pin[];
-    static const char _presetHigh[];
-    static const char _presetLow[];
-    static const char _applyToAll[];
-    static const char _pcf8574[];
-    static const char _pcfAddress[];
-    static const char _pcfINTpin[];
+    static constexpr const char* _name = "Rotary-Encoder";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _DT_pin = "DT-pin";
+    static constexpr const char* _CLK_pin = "CLK-pin";
+    static constexpr const char* _SW_pin = "SW-pin";
+    static constexpr const char* _presetHigh = "preset-high";
+    static constexpr const char* _presetLow = "preset-low";
+    static constexpr const char* _applyToAll = "apply-2-all-seg";
+    static constexpr const char* _pcf8574 = "use-PCF8574";
+    static constexpr const char* _pcfAddress = "PCF8574-address";
+    static constexpr const char* _pcfINTpin = "PCF8574-INT-pin";
 
     /**
      * readPin() - read rotary encoder pin value
@@ -1077,17 +1077,17 @@ void RotaryEncoderUIUsermod::readFromJsonState(JsonObject &root)
  */
 void RotaryEncoderUIUsermod::addToConfig(JsonObject &root) {
   // we add JSON object: {"Rotary-Encoder":{"DT-pin":12,"CLK-pin":14,"SW-pin":13}}
-  JsonObject top = root.createNestedObject(FPSTR(_name)); // usermodname
-  top[FPSTR(_enabled)] = enabled;
-  top[FPSTR(_DT_pin)]  = pinA;
-  top[FPSTR(_CLK_pin)] = pinB;
-  top[FPSTR(_SW_pin)]  = pinC;
-  top[FPSTR(_presetLow)]  = presetLow;
-  top[FPSTR(_presetHigh)] = presetHigh;
-  top[FPSTR(_applyToAll)] = applyToAll;
-  top[FPSTR(_pcf8574)]    = usePcf8574;
-  top[FPSTR(_pcfAddress)] = addrPcf8574;
-  top[FPSTR(_pcfINTpin)]  = pinIRQ;
+  JsonObject top = root.createNestedObject(_name); // usermodname
+  top[_enabled] = enabled;
+  top[_DT_pin]  = pinA;
+  top[_CLK_pin] = pinB;
+  top[_SW_pin]  = pinC;
+  top[_presetLow]  = presetLow;
+  top[_presetHigh] = presetHigh;
+  top[_applyToAll] = applyToAll;
+  top[_pcf8574]    = usePcf8574;
+  top[_pcfAddress] = addrPcf8574;
+  top[_pcfINTpin]  = pinIRQ;
   DEBUG_PRINTLN(F("Rotary Encoder config saved."));
 }
 
@@ -1103,28 +1103,28 @@ void RotaryEncoderUIUsermod::appendConfigData() {
  */
 bool RotaryEncoderUIUsermod::readFromConfig(JsonObject &root) {
   // we look for JSON object: {"Rotary-Encoder":{"DT-pin":12,"CLK-pin":14,"SW-pin":13}}
-  JsonObject top = root[FPSTR(_name)];
+  JsonObject top = root[_name];
   if (top.isNull()) {
     DEBUG_PRINT(FPSTR(_name));
     DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
     return false;
   }
-  int8_t newDTpin  = top[FPSTR(_DT_pin)]  | pinA;
-  int8_t newCLKpin = top[FPSTR(_CLK_pin)] | pinB;
-  int8_t newSWpin  = top[FPSTR(_SW_pin)]  | pinC;
-  int8_t newIRQpin = top[FPSTR(_pcfINTpin)] | pinIRQ;
+  int8_t newDTpin  = top[_DT_pin]  | pinA;
+  int8_t newCLKpin = top[_CLK_pin] | pinB;
+  int8_t newSWpin  = top[_SW_pin]  | pinC;
+  int8_t newIRQpin = top[_pcfINTpin] | pinIRQ;
   bool   oldPcf8574 = usePcf8574;
 
-  presetHigh = top[FPSTR(_presetHigh)] | presetHigh;
-  presetLow  = top[FPSTR(_presetLow)]  | presetLow;
+  presetHigh = top[_presetHigh] | presetHigh;
+  presetLow  = top[_presetLow]  | presetLow;
   presetHigh = MIN(250,MAX(0,presetHigh));
   presetLow  = MIN(250,MAX(0,presetLow));
 
-  enabled    = top[FPSTR(_enabled)] | enabled;
-  applyToAll = top[FPSTR(_applyToAll)] | applyToAll;
+  enabled    = top[_enabled] | enabled;
+  applyToAll = top[_applyToAll] | applyToAll;
 
-  usePcf8574 = top[FPSTR(_pcf8574)] | usePcf8574;
-  addrPcf8574 = top[FPSTR(_pcfAddress)] | addrPcf8574;
+  usePcf8574 = top[_pcf8574] | usePcf8574;
+  addrPcf8574 = top[_pcfAddress] | addrPcf8574;
 
   DEBUG_PRINT(FPSTR(_name));
   if (!initDone) {
@@ -1161,23 +1161,8 @@ bool RotaryEncoderUIUsermod::readFromConfig(JsonObject &root) {
     }
   }
   // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-  return !top[FPSTR(_pcfINTpin)].isNull();
+  return !top[_pcfINTpin].isNull();
 }
-
-
-// strings to reduce flash memory usage (used more than twice)
-const char RotaryEncoderUIUsermod::_name[]       PROGMEM = "Rotary-Encoder";
-const char RotaryEncoderUIUsermod::_enabled[]    PROGMEM = "enabled";
-const char RotaryEncoderUIUsermod::_DT_pin[]     PROGMEM = "DT-pin";
-const char RotaryEncoderUIUsermod::_CLK_pin[]    PROGMEM = "CLK-pin";
-const char RotaryEncoderUIUsermod::_SW_pin[]     PROGMEM = "SW-pin";
-const char RotaryEncoderUIUsermod::_presetHigh[] PROGMEM = "preset-high";
-const char RotaryEncoderUIUsermod::_presetLow[]  PROGMEM = "preset-low";
-const char RotaryEncoderUIUsermod::_applyToAll[] PROGMEM = "apply-2-all-seg";
-const char RotaryEncoderUIUsermod::_pcf8574[]    PROGMEM = "use-PCF8574";
-const char RotaryEncoderUIUsermod::_pcfAddress[] PROGMEM = "PCF8574-address";
-const char RotaryEncoderUIUsermod::_pcfINTpin[]  PROGMEM = "PCF8574-INT-pin";
-
 
 static RotaryEncoderUIUsermod usermod_v2_rotary_encoder_ui_alt;
 REGISTER_USERMOD(usermod_v2_rotary_encoder_ui_alt);
