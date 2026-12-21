@@ -64,7 +64,7 @@ def has_cppdefine(env, name):
 
 # Without the core's non-32-bit access handler, a byte read from a relocated
 # literal raises a fatal LoadStoreError, so the patch is only applied to builds
-# that define NON32XFER_HANDLER (e.g. the *_compat environments do not).
+# that define NON32XFER_HANDLER.
 str_to_flash_enabled = env.get("PIOPLATFORM") == "espressif8266" and has_cppdefine(env, "NON32XFER_HANDLER")
 if env.get("PIOPLATFORM") == "espressif8266" and not str_to_flash_enabled:
     print("esp8266_str_to_flash: NON32XFER_HANDLER not defined, string literals stay in DRAM")
