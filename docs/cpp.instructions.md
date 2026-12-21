@@ -106,7 +106,7 @@ uint8_t gammaCorrect(uint8_t value, float gamma);
 - Warning: `d_realloc_malloc()` / `p_realloc_malloc()` don't guarantee that the previous data (before resizing) is preserved; if the first reallocation attempt fails, they fall back to `d_malloc()` / `p_malloc()` and return a fresh uninitialized heap block
 - Use `memmove()` for shifting the contents of a buffer left or right, or when the source and target ranges can overlap
 - Use `memcpy()`/`memcpy_P()` only when the source and target ranges are separate
-- **Static data**: use `const <type> <name>[] PROGMEM` for static non-string data arrays (e.g. non-performance-critical lookup tables)
+- **Static data**: use `static const <type> <name>[] PROGMEM` for static non-string data arrays (e.g. non-performance-critical lookup tables)
   Read 8/16-bit PROGMEM elements with `pgm_read_byte()`/`pgm_read_word()`, and structs with `memcpy_P()`; aligned 32-bit elements (`uint32_t`, `float`, pointers) can be read directly. 
 <!-- HUMAN_ONLY_START -->
   On ESP8266 a named `const`/`constexpr` array without `PROGMEM` is placed in DRAM; the string-literal linker patch does not move named arrays.
