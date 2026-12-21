@@ -387,7 +387,7 @@ class AnimartrixUsermod : public Usermod {
 
       JsonArray infoArr = user.createNestedArray(_name);
 
-      String uiDomString = F("Animartrix requires the Creative Commons Attribution License CC BY-NC 3.0");
+      String uiDomString = "Animartrix requires the Creative Commons Attribution License CC BY-NC 3.0";
       infoArr.add(uiDomString);
 	}
 

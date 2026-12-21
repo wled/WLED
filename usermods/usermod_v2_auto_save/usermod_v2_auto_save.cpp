@@ -80,7 +80,7 @@ class AutoSaveUsermod : public Usermod {
       char presetNameBuffer[PRESET_NAME_BUFFER_SIZE];
       updateLocalTime();
       sprintf_P(presetNameBuffer, 
-        PSTR("~ %02d-%02d %02d:%02d:%02d ~"),
+        "~ %02d-%02d %02d:%02d:%02d ~",
         month(localTime), day(localTime),
         hour(localTime), minute(localTime), second(localTime));
       cacheInvalidate++;  // force reload of presets
@@ -173,14 +173,14 @@ class AutoSaveUsermod : public Usermod {
 
       JsonArray infoArr = user.createNestedArray(_name);  // name
 
-      String uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({");
+      String uiDomString = "<button class=\"btn btn-xs\" onclick=\"requestJson({";
       uiDomString += FPSTR(_name);
-      uiDomString += F(":{");
+      uiDomString += ":{";
       uiDomString += FPSTR(_autoSaveEnabled);
-      uiDomString += enabled ? F(":false}});\">") : F(":true}});\">");
-      uiDomString += F("<i class=\"icons ");
+      uiDomString += enabled ? ":false}});\">" : ":true}});\">";
+      uiDomString += "<i class=\"icons ";
       uiDomString += enabled ? "on" : "off";
-      uiDomString += F("\">&#xe08f;</i></button>");
+      uiDomString += "\">&#xe08f;</i></button>";
       infoArr.add(uiDomString);
     }
 
@@ -232,7 +232,7 @@ class AutoSaveUsermod : public Usermod {
       top[_autoSavePreset]        = autoSavePreset;    // usermodparam
       top[_autoSaveApplyOnBoot]   = applyAutoSaveOnBoot;
       top[_autoSaveIgnorePresets] = autoSaveIgnorePresets;
-      DEBUG_PRINTLN(F("Autosave config saved."));
+      DEBUG_PRINTLN("Autosave config saved.");
     }
 
     /*
@@ -250,7 +250,7 @@ class AutoSaveUsermod : public Usermod {
       JsonObject top = root[_name];
       if (top.isNull()) {
         DEBUG_PRINT(FPSTR(_name));
-        DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+        DEBUG_PRINTLN(": No config found. (Using defaults.)");
         return false;
       }
 
@@ -262,7 +262,7 @@ class AutoSaveUsermod : public Usermod {
       applyAutoSaveOnBoot   = top[_autoSaveApplyOnBoot] | applyAutoSaveOnBoot;
       autoSaveIgnorePresets = top[_autoSaveIgnorePresets] | autoSaveIgnorePresets;
       DEBUG_PRINT(FPSTR(_name));
-      DEBUG_PRINTLN(F(" config (re)loaded."));
+      DEBUG_PRINTLN(" config (re)loaded.");
 
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
       return true;

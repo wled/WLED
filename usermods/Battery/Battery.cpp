@@ -125,34 +125,34 @@ class UsermodBattery : public Usermod {
       StaticJsonDocument<600> doc;
       char uid[128], json_str[1024], buf[128];
 
-      doc[F("name")] = name;
-      doc[F("stat_t")] = topic;
+      doc["name"] = name;
+      doc["stat_t"] = topic;
       String nameLower = name;
       nameLower.toLowerCase();
-      snprintf_P(uid, sizeof(uid), PSTR("%s_%s_%s"), escapedMac.c_str(), nameLower.c_str(), type.c_str());
-      doc[F("uniq_id")] = uid;
-      doc[F("dev_cla")] = deviceClass;
-      doc[F("exp_aft")] = 1800;
+      snprintf_P(uid, sizeof(uid), "%s_%s_%s", escapedMac.c_str(), nameLower.c_str(), type.c_str());
+      doc["uniq_id"] = uid;
+      doc["dev_cla"] = deviceClass;
+      doc["exp_aft"] = 1800;
 
       if (type == "binary_sensor") {
-        doc[F("pl_on")]  = "on";
-        doc[F("pl_off")] = "off";
+        doc["pl_on"]  = "on";
+        doc["pl_off"] = "off";
       }
 
       if (unitOfMeasurement != "")
-        doc[F("unit_of_measurement")] = unitOfMeasurement;
+        doc["unit_of_measurement"] = unitOfMeasurement;
 
       if (isDiagnostic)
-        doc[F("entity_category")] = "diagnostic";
+        doc["entity_category"] = "diagnostic";
 
-      JsonObject device = doc.createNestedObject(F("device")); // attach the sensor to the same device
-      device[F("name")] = serverDescription;
-      device[F("ids")]  = String(F("wled-sensor-")) + mqttClientID;
-      device[F("mf")]   = F(WLED_BRAND);
-      device[F("mdl")]  = F(WLED_PRODUCT_NAME);
-      device[F("sw")]   = versionString;
+      JsonObject device = doc.createNestedObject("device"); // attach the sensor to the same device
+      device["name"] = serverDescription;
+      device["ids"]  = String("wled-sensor-") + mqttClientID;
+      device["mf"]   = WLED_BRAND;
+      device["mdl"]  = WLED_PRODUCT_NAME;
+      device["sw"]   = versionString;
 
-      snprintf_P(buf, sizeof(buf), PSTR("homeassistant/%s/%s/%s/config"), type.c_str(), mqttClientID, uid);
+      snprintf_P(buf, sizeof(buf), "homeassistant/%s/%s/%s/config", type.c_str(), mqttClientID, uid);
       DEBUG_PRINTLN(buf);
       size_t payload_size = serializeJson(doc, json_str);
       DEBUG_PRINTLN(json_str);
@@ -163,7 +163,7 @@ class UsermodBattery : public Usermod {
     void publishMqtt(const char* topic, const char* state) {
       if (WLED_MQTT_CONNECTED) {
         char buf[128];
-        snprintf_P(buf, 127, PSTR("%s/%s"), mqttDeviceTopic, topic);
+        snprintf_P(buf, 127, "%s/%s", mqttDeviceTopic, topic);
         mqtt->publish(buf, 0, false, state);
       }
     }
@@ -197,15 +197,15 @@ class UsermodBattery : public Usermod {
 
       #ifdef ARDUINO_ARCH_ESP32
         bool success = false;
-        DEBUG_PRINTLN(F("Allocating battery pin..."));
+        DEBUG_PRINTLN("Allocating battery pin...");
         if (batteryPin >= 0 && digitalPinToAnalogChannel(batteryPin) >= 0)
           if (PinManager::allocatePin(batteryPin, false, PinOwner::UM_Battery)) {
-            DEBUG_PRINTLN(F("Battery pin allocation succeeded."));
+            DEBUG_PRINTLN("Battery pin allocation succeeded.");
             success = true;
           }
 
         if (!success) {
-          DEBUG_PRINTLN(F("Battery pin allocation failed."));
+          DEBUG_PRINTLN("Battery pin allocation failed.");
           batteryPin = -1;  // allocation failed
         } else {
           pinMode(batteryPin, INPUT);
@@ -277,20 +277,20 @@ class UsermodBattery : public Usermod {
       if (user.isNull()) user = root.createNestedObject("u");
 
       if (batteryPin < 0) {
-        JsonArray infoVoltage = user.createNestedArray(F("Battery voltage"));
-        infoVoltage.add(F("n/a"));
-        infoVoltage.add(F(" invalid GPIO"));
+        JsonArray infoVoltage = user.createNestedArray("Battery voltage");
+        infoVoltage.add("n/a");
+        infoVoltage.add(" invalid GPIO");
         return;  // no GPIO - nothing to report
       }
 
       // info modal display names
-      JsonArray infoPercentage = user.createNestedArray(F("Battery level"));
-      JsonArray infoVoltage = user.createNestedArray(F("Battery voltage"));
-      JsonArray infoNextUpdate = user.createNestedArray(F("Next update"));
+      JsonArray infoPercentage = user.createNestedArray("Battery level");
+      JsonArray infoVoltage = user.createNestedArray("Battery voltage");
+      JsonArray infoNextUpdate = user.createNestedArray("Next update");
 
       long remaining = (long)(nextReadTime - millis());
       infoNextUpdate.add(remaining > 0 ? remaining / 1000 : 0);
-      infoNextUpdate.add(F(" sec"));
+      infoNextUpdate.add(" sec");
 
       if (initializing) {
         infoPercentage.add(_init);
@@ -299,45 +299,45 @@ class UsermodBattery : public Usermod {
       }
 
       if (bat->getLevel() < 0) {
-        infoPercentage.add(F("invalid"));
+        infoPercentage.add("invalid");
       } else {
         infoPercentage.add(bat->getLevel());
       }
-      infoPercentage.add(F(" %"));
+      infoPercentage.add(" %");
 
       if (bat->getVoltage() < 0) {
-        infoVoltage.add(F("invalid"));
+        infoVoltage.add("invalid");
       } else {
         infoVoltage.add(dot2round(bat->getVoltage()));
       }
-      infoVoltage.add(F(" V"));
+      infoVoltage.add(" V");
     }
 
     void addToJsonState(JsonObject& root) override {
       if (!initDone) return;  // prevent crash on boot applyPreset()
       JsonObject battery = root.createNestedObject(_name);
       addBatteryToJsonObject(battery, true);
-      DEBUG_PRINTLN(F("Battery state exposed in JSON API."));
+      DEBUG_PRINTLN("Battery state exposed in JSON API.");
     }
 
     void addBatteryToJsonObject(JsonObject& battery, bool forJsonState) {
       if (forJsonState) {
-        battery[F("type")] = cfg.type;
+        battery["type"] = cfg.type;
       } else {
-        battery[F("type")] = (String)cfg.type;  // has to be a String otherwise it won't get converted to a Dropdown
+        battery["type"] = (String)cfg.type;  // has to be a String otherwise it won't get converted to a Dropdown
       }
-      battery[F("min-voltage")] = bat->getMinVoltage();
-      battery[F("max-voltage")] = bat->getMaxVoltage();
-      battery[F("calibration")] = bat->getCalibration();
-      battery[F("voltage-multiplier")] = bat->getVoltageMultiplier();
+      battery["min-voltage"] = bat->getMinVoltage();
+      battery["max-voltage"] = bat->getMaxVoltage();
+      battery["calibration"] = bat->getCalibration();
+      battery["voltage-multiplier"] = bat->getVoltageMultiplier();
       battery[_readInterval] = readingInterval;
       battery[_haDiscovery] = HomeAssistantDiscovery;
 
-      JsonObject ao = battery.createNestedObject(F("auto-off"));  // auto off section
+      JsonObject ao = battery.createNestedObject("auto-off");  // auto off section
       ao[_enabled] = autoOffEnabled;
       ao[_threshold] = autoOffThreshold;
 
-      JsonObject lp = battery.createNestedObject(F("indicator")); // low power section
+      JsonObject lp = battery.createNestedObject("indicator"); // low power section
       lp[_enabled] = lowPowerIndicatorEnabled;
       lp[_preset] = lowPowerIndicatorPreset; // dropdown trickery (String)lowPowerIndicatorPreset;
       lp[_threshold] = lowPowerIndicatorThreshold;
@@ -352,28 +352,28 @@ class UsermodBattery : public Usermod {
       JsonObject battery = root.createNestedObject(_name);
 
       #ifdef ARDUINO_ARCH_ESP32
-        battery[F("pin")] = batteryPin;
+        battery["pin"] = batteryPin;
       #endif
 
       addBatteryToJsonObject(battery, false);
 
       // NOTE: do not read the ADC here. addToConfig() is a pure serialization
       // method (also used by OTA/preset paths); loop() handles voltage updates.
-      DEBUG_PRINTLN(F("Battery config saved."));
+      DEBUG_PRINTLN("Battery config saved.");
     }
 
     void appendConfigData() override {
-      oappend(F("td=addDropdown('Battery','type');"));              // 34 Bytes
-      oappend(F("addOption(td,'LiPo','1');"));                      // 26 Bytes
-      oappend(F("addOption(td,'LiOn','2');"));                      // 26 Bytes
-      oappend(F("addOption(td,'LiFePO4','3');"));                   // 29 Bytes
-      oappend(F("addInfo('Battery:min-voltage',1,'v');"));          // 38 Bytes
-      oappend(F("addInfo('Battery:max-voltage',1,'v');"));          // 38 Bytes
-      oappend(F("addInfo('Battery:interval',1,'ms');"));            // 36 Bytes
-      oappend(F("addInfo('Battery:HA-discovery',1,'');"));          // 38 Bytes
-      oappend(F("addInfo('Battery:auto-off:threshold',1,'%');"));   // 45 Bytes
-      oappend(F("addInfo('Battery:indicator:threshold',1,'%');"));  // 46 Bytes
-      oappend(F("addInfo('Battery:indicator:duration',1,'s');"));   // 45 Bytes
+      oappend("td=addDropdown('Battery','type');");              // 34 Bytes
+      oappend("addOption(td,'LiPo','1');");                      // 26 Bytes
+      oappend("addOption(td,'LiOn','2');");                      // 26 Bytes
+      oappend("addOption(td,'LiFePO4','3');");                   // 29 Bytes
+      oappend("addInfo('Battery:min-voltage',1,'v');");          // 38 Bytes
+      oappend("addInfo('Battery:max-voltage',1,'v');");          // 38 Bytes
+      oappend("addInfo('Battery:interval',1,'ms');");            // 36 Bytes
+      oappend("addInfo('Battery:HA-discovery',1,'');");          // 38 Bytes
+      oappend("addInfo('Battery:auto-off:threshold',1,'%');");   // 45 Bytes
+      oappend("addInfo('Battery:indicator:threshold',1,'%');");  // 46 Bytes
+      oappend("addInfo('Battery:indicator:duration',1,'s');");   // 45 Bytes
     }
 
     // Called BEFORE setup() on boot and on settings save
@@ -385,37 +385,37 @@ class UsermodBattery : public Usermod {
       JsonObject battery = root[_name];
       if (battery.isNull()) {
         DEBUG_PRINT(FPSTR(_name));
-        DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+        DEBUG_PRINTLN(": No config found. (Using defaults.)");
         return false;
       }
 
       #ifdef ARDUINO_ARCH_ESP32
-        newBatteryPin = battery[F("pin")] | newBatteryPin;
+        newBatteryPin = battery["pin"] | newBatteryPin;
       #endif
 
       // a changed battery type takes effect right away: switch the object first, so the
       // configured voltage range is validated against the new type's limits, not the old one's
       const batteryType previousType = cfg.type;
-      getJsonValue(battery[F("type")], cfg.type);
+      getJsonValue(battery["type"], cfg.type);
       if (initDone && cfg.type != previousType) selectBattery(cfg.type);
 
       // read directly into bat (handles zero values correctly, unlike bat->update)
-      bat->setMinVoltage(battery[F("min-voltage")] | bat->getMinVoltage());
-      bat->setMaxVoltage(battery[F("max-voltage")] | bat->getMaxVoltage());
-      bat->setCalibration(battery[F("calibration")] | bat->getCalibration());
-      bat->setVoltageMultiplier(battery[F("voltage-multiplier")] | bat->getVoltageMultiplier());
+      bat->setMinVoltage(battery["min-voltage"] | bat->getMinVoltage());
+      bat->setMaxVoltage(battery["max-voltage"] | bat->getMaxVoltage());
+      bat->setCalibration(battery["calibration"] | bat->getCalibration());
+      bat->setVoltageMultiplier(battery["voltage-multiplier"] | bat->getVoltageMultiplier());
 
       // read into cfg struct for bat->update()
-      getJsonValue(battery[F("min-voltage")], cfg.minVoltage);
-      getJsonValue(battery[F("max-voltage")], cfg.maxVoltage);
-      getJsonValue(battery[F("calibration")], cfg.calibration);
-      getJsonValue(battery[F("voltage-multiplier")], cfg.voltageMultiplier);
+      getJsonValue(battery["min-voltage"], cfg.minVoltage);
+      getJsonValue(battery["max-voltage"], cfg.maxVoltage);
+      getJsonValue(battery["calibration"], cfg.calibration);
+      getJsonValue(battery["voltage-multiplier"], cfg.voltageMultiplier);
 
       setReadingInterval(battery[_readInterval] | readingInterval);
       HomeAssistantDiscovery = battery[_haDiscovery] | HomeAssistantDiscovery;
 
-      JsonObject ao = battery[F("auto-off")];
-      JsonObject lp = battery[F("indicator")];
+      JsonObject ao = battery["auto-off"];
+      JsonObject lp = battery["indicator"];
       autoOffEnabled = ao[_enabled] | autoOffEnabled;
       lowPowerIndicatorEnabled = lp[_enabled] | lowPowerIndicatorEnabled;
       lowPowerIndicatorPreset = lp[_preset] | lowPowerIndicatorPreset;
@@ -434,9 +434,9 @@ class UsermodBattery : public Usermod {
         if (!initDone) {
           // first run: reading from cfg.json
           batteryPin = newBatteryPin;
-          DEBUG_PRINTLN(F(" config loaded."));
+          DEBUG_PRINTLN(" config loaded.");
         } else {
-          DEBUG_PRINTLN(F(" config (re)loaded."));
+          DEBUG_PRINTLN(" config (re)loaded.");
           // changing parameters from settings page
           if (newBatteryPin != batteryPin) {
             PinManager::deallocatePin(batteryPin, PinOwner::UM_Battery);
@@ -447,9 +447,9 @@ class UsermodBattery : public Usermod {
       #endif
 
       bool configComplete = !battery[_readInterval].isNull()
-          && !battery[F("type")].isNull()
-          && !battery[F("auto-off")].isNull()
-          && !battery[F("indicator")].isNull();
+          && !battery["type"].isNull()
+          && !battery["auto-off"].isNull()
+          && !battery["indicator"].isNull();
       return configComplete;
     }
 
@@ -462,13 +462,13 @@ class UsermodBattery : public Usermod {
       // Home Assistant Autodiscovery
       if (!HomeAssistantDiscovery) return;
 
-      registerMqttSensor("battery", F("Battery"), "sensor", "battery", "%");
-      registerMqttSensor("voltage", F("Voltage"), "sensor", "voltage", "V");
+      registerMqttSensor("battery", "Battery", "sensor", "battery", "%");
+      registerMqttSensor("voltage", "Voltage", "sensor", "voltage", "V");
     }
 
     void registerMqttSensor(const char* subtopic, const String &name, const char* type, const char* deviceClass, const char* unit = "", bool diagnostic = true) {
       char topic[128];
-      snprintf_P(topic, 127, PSTR("%s/%s"), mqttDeviceTopic, subtopic);
+      snprintf_P(topic, 127, "%s/%s", mqttDeviceTopic, subtopic);
       this->addMqttSensor(name, type, topic, deviceClass, unit, diagnostic);
     }
 #endif

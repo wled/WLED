@@ -55,12 +55,12 @@ void Usermod_SN_Photoresistor::loop()
     {
       char subuf[45];
       strcpy(subuf, mqttDeviceTopic);
-      strcat_P(subuf, PSTR("/luminance"));
+      strcat_P(subuf, "/luminance");
       mqtt->publish(subuf, 0, true, String(lastLDRValue).c_str());
     }
     else
     {
-      DEBUG_PRINTLN(F("Missing MQTT connection. Not publishing data"));
+      DEBUG_PRINTLN("Missing MQTT connection. Not publishing data");
     }
   }
 #endif
@@ -69,23 +69,23 @@ void Usermod_SN_Photoresistor::loop()
 
 void Usermod_SN_Photoresistor::addToJsonInfo(JsonObject &root)
 {
-  JsonObject user = root[F("u")];
+  JsonObject user = root["u"];
   if (user.isNull())
-    user = root.createNestedObject(F("u"));
+    user = root.createNestedObject("u");
 
-  JsonArray lux = user.createNestedArray(F("Luminance"));
+  JsonArray lux = user.createNestedArray("Luminance");
 
   if (!getLuminanceComplete)
   {
     // if we haven't read the sensor yet, let the user know
     // that we are still waiting for the first measurement
     lux.add((USERMOD_SN_PHOTORESISTOR_FIRST_MEASUREMENT_AT - millis()) / 1000);
-    lux.add(F(" sec until read"));
+    lux.add(" sec until read");
     return;
   }
 
   lux.add(lastLDRValue);
-  lux.add(F(" lux"));
+  lux.add(" lux");
 }
 
 
@@ -103,7 +103,7 @@ void Usermod_SN_Photoresistor::addToConfig(JsonObject &root)
   top[_adcPrecision] = adcPrecision;
   top[_offset] = offset;
 
-  DEBUG_PRINTLN(F("Photoresistor config saved."));
+  DEBUG_PRINTLN("Photoresistor config saved.");
 }
 
 /**
@@ -115,7 +115,7 @@ bool Usermod_SN_Photoresistor::readFromConfig(JsonObject &root)
   JsonObject top = root[_name];
   if (top.isNull()) {
     DEBUG_PRINT(FPSTR(_name));
-    DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+    DEBUG_PRINTLN(": No config found. (Using defaults.)");
     return false;
   }
 
@@ -126,7 +126,7 @@ bool Usermod_SN_Photoresistor::readFromConfig(JsonObject &root)
   adcPrecision     = top[_adcPrecision] | adcPrecision;
   offset           = top[_offset] | offset;
   DEBUG_PRINT(FPSTR(_name));
-  DEBUG_PRINTLN(F(" config (re)loaded."));
+  DEBUG_PRINTLN(" config (re)loaded.");
 
   // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
   return true;

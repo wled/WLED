@@ -285,8 +285,8 @@ private:
       
     char buffer[64];
     char valBuffer[12];
-    sprintf_P(buffer, PSTR("%s/%S/%S"), mqttDeviceTopic, _str_name, subTopic);
-    sprintf_P(valBuffer, PSTR("%d"), value);
+    sprintf_P(buffer, "%s/%S/%S", mqttDeviceTopic, _str_name, subTopic);
+    sprintf_P(valBuffer, "%d", value);
     mqtt->publish(buffer, 2, true, valBuffer);
   }
 
@@ -294,7 +294,7 @@ private:
   {
     if(mqtt == NULL) return;
     char buffer[64];
-    sprintf_P(buffer, PSTR("%s/%S/%S"), mqttDeviceTopic, _str_name, subTopic);
+    sprintf_P(buffer, "%s/%S/%S", mqttDeviceTopic, _str_name, subTopic);
     mqtt->publish(buffer, 2, true, Value.c_str(), Value.length());
   }
 
@@ -396,7 +396,7 @@ public:
     #ifdef USERMOD_BH1750
       bh1750 = (Usermod_BH1750*) UsermodManager::lookup(USERMOD_ID_BH1750);
     #endif
-    DEBUG_PRINTLN(F("Setup done"));
+    DEBUG_PRINTLN("Setup done");
   }
 
   /*
@@ -454,9 +454,9 @@ public:
   * Below it is shown how this could be used for e.g. a light sensor
   */
   void addToJsonInfo(JsonObject& root) {
-    JsonObject user = root[F("u")];
+    JsonObject user = root["u"];
     if (user.isNull()) {
-      user = root.createNestedObject(F("u"));
+      user = root.createNestedObject("u");
     }
     JsonArray enabled = user.createNestedArray("Time enabled");
     enabled.add(umSSDRDisplayTime);
@@ -476,9 +476,9 @@ public:
   * Values in the state object may be modified by connected clients
   */
   void addToJsonState(JsonObject& root) {
-    JsonObject user = root[F("u")];
+    JsonObject user = root["u"];
     if (user.isNull()) {
-      user = root.createNestedObject(F("u"));
+      user = root.createNestedObject("u");
     }
     _addJSONObject(user);
   }
@@ -488,7 +488,7 @@ public:
   * Values in the state object may be modified by connected clients
   */
   void readFromJsonState(JsonObject& root) {
-    JsonObject user = root[F("u")];
+    JsonObject user = root["u"];
     if (!user.isNull()) {
       JsonObject ssdrObj = user[_str_name];
       umSSDRDisplayTime = ssdrObj[_str_timeEnabled] | umSSDRDisplayTime;
@@ -506,22 +506,22 @@ public:
     {
       _updateMQTT();
       //subscribe for sevenseg messages on the device topic
-      sprintf_P(subBuffer, PSTR("%s/%S/+/set"), mqttDeviceTopic, _str_name);
+      sprintf_P(subBuffer, "%s/%S/+/set", mqttDeviceTopic, _str_name);
       mqtt->subscribe(subBuffer, 2);
     }
 
     if (mqttGroupTopic[0] != 0)
     {
       //subscribe for sevenseg messages on the group topic
-      sprintf_P(subBuffer, PSTR("%s/%S/+/set"), mqttGroupTopic, _str_name);
+      sprintf_P(subBuffer, "%s/%S/+/set", mqttGroupTopic, _str_name);
       mqtt->subscribe(subBuffer, 2);
     }
   }
 
   bool onMqttMessage(char *topic, char *payload) {
     //If topic begins with sevenSeg cut it off, otherwise not our message.
-    size_t topicPrefixLen = strlen_P(PSTR("/wledSS/"));
-    if (strncmp_P(topic, PSTR("/wledSS/"), topicPrefixLen) == 0) {
+    size_t topicPrefixLen = strlen_P("/wledSS/");
+    if (strncmp_P(topic, "/wledSS/", topicPrefixLen) == 0) {
       topic += topicPrefixLen;
     } else {
       return false;
@@ -550,7 +550,7 @@ public:
 
     if (top.isNull()) {
       DEBUG_PRINT(FPSTR(_str_name));
-      DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+      DEBUG_PRINTLN(": No config found. (Using defaults.)");
       return false;
     }
 
@@ -572,7 +572,7 @@ public:
     umSSDRBrightnessMax    = top[_str_maxBrightness] | umSSDRBrightnessMax;
 
     DEBUG_PRINT(FPSTR(_str_name));
-    DEBUG_PRINTLN(F(" config (re)loaded."));
+    DEBUG_PRINTLN(" config (re)loaded.");
 
     return true;
   }

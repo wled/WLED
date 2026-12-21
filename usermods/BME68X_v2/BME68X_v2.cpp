@@ -271,12 +271,12 @@
   * @brief Called by WLED: Setup of the usermod
   */
  void UsermodBME68X::setup() {
-	 DEBUG_PRINTLN(F(UMOD_DEBUG_NAME ESC_FGCOLOR_CYAN "Initialize" ESC_STYLE_RESET));
+	 DEBUG_PRINTLN(UMOD_DEBUG_NAME ESC_FGCOLOR_CYAN "Initialize" ESC_STYLE_RESET);
  
 	 /* Check, if i2c is activated */
 	 if (i2c_scl < 0 || i2c_sda < 0) {
 		 settings.enabled = false;												// Disable usermod once i2c is not running
-		 DEBUG_PRINTLN(F(UMOD_DEBUG_NAME "I2C is not activated. Please activate I2C first." GOGAB_FAIL));
+		 DEBUG_PRINTLN(UMOD_DEBUG_NAME "I2C is not activated. Please activate I2C first." GOGAB_FAIL);
 		 return;
 	 }
  
@@ -289,7 +289,7 @@
 	 /* Init Library*/
 	 iaqSensor.begin(settings.I2cadress, Wire); 									// BME68X_I2C_ADDR_LOW
 	 stringbuff = "BSEC library version " + String(iaqSensor.version.major) + "." + String(iaqSensor.version.minor) + "." + String(iaqSensor.version.major_bugfix) + "." + String(iaqSensor.version.minor_bugfix);
-	 DEBUG_PRINT(F(UMOD_NAME));
+	 DEBUG_PRINT(UMOD_NAME);
 	 DEBUG_PRINTLN(F(stringbuff.c_str()));
  
 	 /* Init Sensor*/
@@ -300,7 +300,7 @@
 	 loadState();                                                 				// Load the old calibration data
 	 checkIaqSensorStatus();                                      				// Check the sensor status
 	 // HomeAssistantDiscovery();
-	 DEBUG_PRINTLN(F(INFO_COLUMN GOGAB_DONE));
+	 DEBUG_PRINTLN(INFO_COLUMN GOGAB_DONE);
  }
  
  /**
@@ -344,14 +344,14 @@
 				 if (settings.pubAcc) MQTT_publish(_nameIaqAc, 		ValuesPtr->iaqAccuracy, 			0);
 				 if (settings.decimals.iaq>-1) {
 					 if (settings.PublishIAQVerbal) {
-						 if 		(ValuesPtr->iaq <= 50) 	cvalues.iaqVerbal = F("Excellent");
-						 else if (ValuesPtr->iaq <= 100) cvalues.iaqVerbal = F("Good");
-						 else if (ValuesPtr->iaq <= 150) cvalues.iaqVerbal = F("Lightly polluted");
-						 else if (ValuesPtr->iaq <= 200) cvalues.iaqVerbal = F("Moderately polluted");
-						 else if (ValuesPtr->iaq <= 250) cvalues.iaqVerbal = F("Heavily polluted");
-						 else if (ValuesPtr->iaq <= 350)	cvalues.iaqVerbal = F("Severely polluted");
-						 else 							cvalues.iaqVerbal = F("Extremely polluted");
-						 snprintf_P(charbuffer, 127, PSTR("%s/%s"), mqttDeviceTopic, _nameIaqVerb);
+						 if 		(ValuesPtr->iaq <= 50) 	cvalues.iaqVerbal = "Excellent";
+						 else if (ValuesPtr->iaq <= 100) cvalues.iaqVerbal = "Good";
+						 else if (ValuesPtr->iaq <= 150) cvalues.iaqVerbal = "Lightly polluted";
+						 else if (ValuesPtr->iaq <= 200) cvalues.iaqVerbal = "Moderately polluted";
+						 else if (ValuesPtr->iaq <= 250) cvalues.iaqVerbal = "Heavily polluted";
+						 else if (ValuesPtr->iaq <= 350)	cvalues.iaqVerbal = "Severely polluted";
+						 else 							cvalues.iaqVerbal = "Extremely polluted";
+						 snprintf_P(charbuffer, 127, "%s/%s", mqttDeviceTopic, _nameIaqVerb);
 						 if (WLED_MQTT_CONNECTED) mqtt->publish(charbuffer, 0, false, cvalues.iaqVerbal.c_str());
 					 }
 				 }
@@ -361,14 +361,14 @@
 				 if (settings.pubAcc) MQTT_publish(_nameStaticIaqAc, 	ValuesPtr->staticIaqAccuracy, 	0);			
 				 if (settings.decimals.staticIaq>-1) {
 					 if (settings.PublishIAQVerbal) {
-						 if 		(ValuesPtr->staticIaq <= 50)  cvalues.staticIaqVerbal = F("Excellent");
-						 else if (ValuesPtr->staticIaq <= 100) cvalues.staticIaqVerbal = F("Good");
-						 else if (ValuesPtr->staticIaq <= 150) cvalues.staticIaqVerbal = F("Lightly polluted");
-						 else if (ValuesPtr->staticIaq <= 200) cvalues.staticIaqVerbal = F("Moderately polluted");
-						 else if (ValuesPtr->staticIaq <= 250) cvalues.staticIaqVerbal = F("Heavily polluted");
-						 else if (ValuesPtr->staticIaq <= 350) cvalues.staticIaqVerbal = F("Severely polluted");
-						 else 								  cvalues.staticIaqVerbal = F("Extremely polluted");
-						 snprintf_P(charbuffer, 127, PSTR("%s/%s"), mqttDeviceTopic, _nameStaticIaqVerb);
+						 if 		(ValuesPtr->staticIaq <= 50)  cvalues.staticIaqVerbal = "Excellent";
+						 else if (ValuesPtr->staticIaq <= 100) cvalues.staticIaqVerbal = "Good";
+						 else if (ValuesPtr->staticIaq <= 150) cvalues.staticIaqVerbal = "Lightly polluted";
+						 else if (ValuesPtr->staticIaq <= 200) cvalues.staticIaqVerbal = "Moderately polluted";
+						 else if (ValuesPtr->staticIaq <= 250) cvalues.staticIaqVerbal = "Heavily polluted";
+						 else if (ValuesPtr->staticIaq <= 350) cvalues.staticIaqVerbal = "Severely polluted";
+						 else 								  cvalues.staticIaqVerbal = "Extremely polluted";
+						 snprintf_P(charbuffer, 127, "%s/%s", mqttDeviceTopic, _nameStaticIaqVerb);
 						 if (WLED_MQTT_CONNECTED) mqtt->publish(charbuffer, 0, false, cvalues.staticIaqVerbal.c_str());
 					 }
 				 }			
@@ -459,7 +459,7 @@
  void UsermodBME68X::MQTT_publish(const char* topic, const float& value, const int8_t& dig) {
 	 if (dig<0) return;
 	 if (WLED_MQTT_CONNECTED) {
-		 snprintf_P(charbuffer, 127, PSTR("%s/%s"), mqttDeviceTopic, topic);
+		 snprintf_P(charbuffer, 127, "%s/%s", mqttDeviceTopic, topic);
 		 mqtt->publish(charbuffer, 0, false, String(value, dig).c_str());
 	 }
  }
@@ -529,8 +529,8 @@
  void UsermodBME68X::MQTT_PublishHASensor(const String& name, const String& deviceClass, const String& unitOfMeasurement, const int8_t& digs, const uint8_t& option) {
 	 DEBUG_PRINT(UMOD_DEBUG_NAME "\t" + name);
 	 
-	 snprintf_P(charbuffer, 127, PSTR("%s/%s"), mqttDeviceTopic, name.c_str());				// Current values will be posted here
-	 String basetopic = String(_hadtopic) + mqttClientID + F("/") + name + F("/config");   	// This is the place where Home Assinstant Discovery will check for new devices
+	 snprintf_P(charbuffer, 127, "%s/%s", mqttDeviceTopic, name.c_str());				// Current values will be posted here
+	 String basetopic = String(_hadtopic) + mqttClientID + "/" + name + "/config";   	// This is the place where Home Assinstant Discovery will check for new devices
  
 	 if (digs < 0) { // if digs are set to -1 -> entry deactivated
 		 /* Delete MQTT Entry */
@@ -542,27 +542,27 @@
 		 /* Create all the necessary HAD MQTT entrys - see: https://www.home-assistant.io/integrations/sensor.mqtt/#configuration-variables */
 		 DynamicJsonDocument jdoc(700); // json document
 																					 // See: https://www.home-assistant.io/integrations/mqtt/
-		 JsonObject avail = jdoc.createNestedObject(F("avty"));						// 'avty': 'availability'
-		 avail[F("topic")] = mqttDeviceTopic + String("/status"); // An MQTT topic subscribed to receive availability (online/offline) updates.
-		 avail[F("payload_available")] = "online";
-		 avail[F("payload_not_available")] = "offline";
-		 JsonObject device = jdoc.createNestedObject(F("device")); // Information about the device this sensor is a part of to tie it into the device registry. Only works when unique_id is set. At least one of identifiers or connections must be present to identify the device.
-		 device[F("name")] = serverDescription;
-		 device[F("identifiers")] = String(mqttClientID);
-		 device[F("manufacturer")] = F("WLED");
-		 device[F("model")] = UMOD_DEVICE;
-		 device[F("sw_version")] = versionString;
-		 device[F("hw_version")] = F(HARDWARE_VERSION);
+		 JsonObject avail = jdoc.createNestedObject("avty");						// 'avty': 'availability'
+		 avail["topic"] = mqttDeviceTopic + String("/status"); // An MQTT topic subscribed to receive availability (online/offline) updates.
+		 avail["payload_available"] = "online";
+		 avail["payload_not_available"] = "offline";
+		 JsonObject device = jdoc.createNestedObject("device"); // Information about the device this sensor is a part of to tie it into the device registry. Only works when unique_id is set. At least one of identifiers or connections must be present to identify the device.
+		 device["name"] = serverDescription;
+		 device["identifiers"] = String(mqttClientID);
+		 device["manufacturer"] = "WLED";
+		 device["model"] = UMOD_DEVICE;
+		 device["sw_version"] = versionString;
+		 device["hw_version"] = HARDWARE_VERSION;
  
-		 if (deviceClass != "") jdoc[F("device_class")] = deviceClass; 						// The type/class of the sensor to set the icon in the frontend. The device_class can be null
-		 if (option == 1) jdoc[F("entity_category")] = "diagnostic"; 						// Option 1: The category of the entity | When set, the entity category must be diagnostic for sensors.
-		 if (option == 2) jdoc[F("mode")] = "text";                             				// Option 2: Set text mode |
-		 jdoc[F("expire_after")] = 1800;           											// If set, it defines the number of seconds after the sensor’s state expires, if it’s not updated. After expiry, the sensor’s state becomes unavailable. Default the sensors state never expires.
-		 jdoc[F("name")] = name; 															// The name of the MQTT sensor. Without server/module/device name. The device name will be added by HomeAssinstant anyhow
-		 if (unitOfMeasurement != "") jdoc[F("state_class")] = "measurement";        		// NOTE: This entry is missing in some other usermods. But it is very important. Because only with this entry, you can use statistics (such as statistical graphs).
-		 jdoc[F("state_topic")] = charbuffer;                      							// The MQTT topic subscribed to receive sensor values. If device_class, state_class, unit_of_measurement or suggested_display_precision is set, and a numeric value is expected, an empty value '' will be ignored and will not update the state, a 'null' value will set the sensor to an unknown state. The device_class can be null.
-		 jdoc[F("unique_id")] = String(mqttClientID) + "-" + name; 							// An ID that uniquely identifies this sensor. If two sensors have the same unique ID, Home Assistant will raise an exception.
-		 if (unitOfMeasurement != "") jdoc[F("unit_of_measurement")] = unitOfMeasurement; 	// Defines the units of measurement of the sensor, if any. The unit_of_measurement can be null.
+		 if (deviceClass != "") jdoc["device_class"] = deviceClass; 						// The type/class of the sensor to set the icon in the frontend. The device_class can be null
+		 if (option == 1) jdoc["entity_category"] = "diagnostic"; 						// Option 1: The category of the entity | When set, the entity category must be diagnostic for sensors.
+		 if (option == 2) jdoc["mode"] = "text";                             				// Option 2: Set text mode |
+		 jdoc["expire_after"] = 1800;           											// If set, it defines the number of seconds after the sensor’s state expires, if it’s not updated. After expiry, the sensor’s state becomes unavailable. Default the sensors state never expires.
+		 jdoc["name"] = name; 															// The name of the MQTT sensor. Without server/module/device name. The device name will be added by HomeAssinstant anyhow
+		 if (unitOfMeasurement != "") jdoc["state_class"] = "measurement";        		// NOTE: This entry is missing in some other usermods. But it is very important. Because only with this entry, you can use statistics (such as statistical graphs).
+		 jdoc["state_topic"] = charbuffer;                      							// The MQTT topic subscribed to receive sensor values. If device_class, state_class, unit_of_measurement or suggested_display_precision is set, and a numeric value is expected, an empty value '' will be ignored and will not update the state, a 'null' value will set the sensor to an unknown state. The device_class can be null.
+		 jdoc["unique_id"] = String(mqttClientID) + "-" + name; 							// An ID that uniquely identifies this sensor. If two sensors have the same unique ID, Home Assistant will raise an exception.
+		 if (unitOfMeasurement != "") jdoc["unit_of_measurement"] = unitOfMeasurement; 	// Defines the units of measurement of the sensor, if any. The unit_of_measurement can be null.
  
 		 DEBUG_PRINTF(" (%d bytes)", jdoc.memoryUsage());
  
@@ -582,21 +582,21 @@
   */
  void UsermodBME68X::addToJsonInfo(JsonObject& root) {
 	 //DEBUG_PRINTLN(F(UMOD_DEBUG_NAME "Add to info event"));
-	 JsonObject user = root[F("u")];
+	 JsonObject user = root["u"];
  
 	 if (user.isNull())
-		 user = root.createNestedObject(F("u"));
+		 user = root.createNestedObject("u");
  
 	 if (!flags.InitSuccessful) {
 		 // Init was not seccessful - let the user know
-		 JsonArray temperature_json = user.createNestedArray(F("BME68X Sensor"));
-		 temperature_json.add(F("not found"));
-		 JsonArray humidity_json = user.createNestedArray(F("BMW68x Reason"));
+		 JsonArray temperature_json = user.createNestedArray("BME68X Sensor");
+		 temperature_json.add("not found");
+		 JsonArray humidity_json = user.createNestedArray("BMW68x Reason");
 		 humidity_json.add(InfoPageStatusLine);
 	 }
 	 else if (!settings.enabled) {
-		 JsonArray temperature_json = user.createNestedArray(F("BME68X Sensor"));
-		 temperature_json.add(F("disabled"));
+		 JsonArray temperature_json = user.createNestedArray("BME68X Sensor");
+		 temperature_json.add("disabled");
 	 }
 	 else {
 		 InfoHelper(user, _nameTemp, 		ValuesPtr->temperature, 		settings.decimals.temperature, 		tempScale.c_str());
@@ -666,7 +666,7 @@
   * @see UsermodManager::addToConfig()
   */
  void UsermodBME68X::addToConfig(JsonObject& root) {
-	 DEBUG_PRINT(F(UMOD_DEBUG_NAME "Creating configuration pages content: "));
+	 DEBUG_PRINT(UMOD_DEBUG_NAME "Creating configuration pages content: ");
  
 	 JsonObject top = root.createNestedObject(FPSTR(UMOD_NAME));
 	 /* general settings */
@@ -698,7 +698,7 @@
 	 sensors_json[_nameVoc] = 			settings.decimals.Voc;
 	 sensors_json[_nameGasPer] =			settings.decimals.gasPerc;
  
-	 DEBUG_PRINTLN(F(GOGAB_OK));
+	 DEBUG_PRINTLN(GOGAB_OK);
  }
  
  /**
@@ -714,22 +714,22 @@
 	 // snprintf_P(charbuffer, 127, PSTR("addInfo('%s:%s',1,'*) Set to minus to deactivate (all sensors)');"), UMOD_NAME, _nameTemp); oappend(charbuffer);
  
 	 /* Dropdown for Celsius/Fahrenheit*/
-	 oappend(F("dd=addDropdown('"));
+	 oappend("dd=addDropdown('");
 	 oappend(UMOD_NAME);
-	 oappend(F("','"));
+	 oappend("','");
 	 oappend(_nameTempScale);
-	 oappend(F("');"));
-	 oappend(F("addOption(dd,'Celsius',0);"));
-	 oappend(F("addOption(dd,'Fahrenheit',1);"));
+	 oappend("');");
+	 oappend("addOption(dd,'Celsius',0);");
+	 oappend("addOption(dd,'Fahrenheit',1);");
  
 	 /* i²C Address*/
-	 oappend(F("dd=addDropdown('"));
+	 oappend("dd=addDropdown('");
 	 oappend(UMOD_NAME);
-	 oappend(F("','"));
+	 oappend("','");
 	 oappend(_nameI2CAdr);
-	 oappend(F("');"));
-	 oappend(F("addOption(dd,'0x76',0x76);"));
-	 oappend(F("addOption(dd,'0x77',0x77);"));
+	 oappend("');");
+	 oappend("addOption(dd,'0x76',0x76);");
+	 oappend("addOption(dd,'0x77',0x77);");
  }
  
  /**
@@ -746,7 +746,7 @@
   * @see UsermodManager::readFromConfig()
   */
  bool UsermodBME68X::readFromConfig(JsonObject& root) {
-	 DEBUG_PRINT(F(UMOD_DEBUG_NAME "Reading configuration: "));
+	 DEBUG_PRINT(UMOD_DEBUG_NAME "Reading configuration: ");
  
 	 JsonObject top = root[FPSTR(UMOD_NAME)];
 	 bool configComplete = !top.isNull();
@@ -779,7 +779,7 @@
 	 configComplete &= getJsonValue(top["Sensors"][_nameVoc], 			settings.decimals.Voc, 						0		);
 	 configComplete &= getJsonValue(top["Sensors"][_nameGasPer], 			settings.decimals.gasPerc, 					0		);
  
-	 DEBUG_PRINTLN(F(GOGAB_OK));	
+	 DEBUG_PRINTLN(GOGAB_OK);	
  
 	 /* Set the selected temperature unit */
 	 if (settings.tempScale) {
@@ -790,13 +790,13 @@
 	 }
  
 	 if (flags.DeleteCaibration) {
-		 DEBUG_PRINT(F(UMOD_DEBUG_NAME "Deleting Calibration File"));
+		 DEBUG_PRINT(UMOD_DEBUG_NAME "Deleting Calibration File");
 		 flags.DeleteCaibration = false;
 		 if (WLED_FS.remove(CALIB_FILE_NAME)) {
-			 DEBUG_PRINTLN(F(GOGAB_OK));
+			 DEBUG_PRINTLN(GOGAB_OK);
 		 }
 		 else {
-			 DEBUG_PRINTLN(F(GOGAB_FAIL));
+			 DEBUG_PRINTLN(GOGAB_FAIL);
 		 }
 	 }
  
@@ -997,7 +997,7 @@
 			 }
 		 }
 		 else {
-			 InfoPageStatusLine += F("OK");
+			 InfoPageStatusLine += "OK";
 			 DEBUG_PRINTLN(GOGAB_OK);
 		 }
 	 }
@@ -1008,7 +1008,7 @@
   */
  void UsermodBME68X::loadState() {
 	 if (WLED_FS.exists(CALIB_FILE_NAME)) {
-		 DEBUG_PRINT(F(UMOD_DEBUG_NAME "Read the calibration file: "));
+		 DEBUG_PRINT(UMOD_DEBUG_NAME "Read the calibration file: ");
 		 File file = WLED_FS.open(CALIB_FILE_NAME, FILE_READ);
 		 if (!file) {
 			 DEBUG_PRINTLN(GOGAB_FAIL);
@@ -1021,7 +1021,7 @@
 		 }
 	 }
 	 else {
-		 DEBUG_PRINTLN(F(UMOD_DEBUG_NAME "Calibration file not found."));
+		 DEBUG_PRINTLN(UMOD_DEBUG_NAME "Calibration file not found.");
 	 }
  }
  
@@ -1029,7 +1029,7 @@
   * @brief Saves the calibration data from the file system of the device
   */
  void UsermodBME68X::saveState() {
-	 DEBUG_PRINT(F(UMOD_DEBUG_NAME "Write the calibration file  "));
+	 DEBUG_PRINT(UMOD_DEBUG_NAME "Write the calibration file  ");
 	 File file = WLED_FS.open(CALIB_FILE_NAME, FILE_WRITE);
 	 if (!file) {
 		 DEBUG_PRINTLN(GOGAB_FAIL);
@@ -1050,12 +1050,12 @@
 		 time(&curr_time);
 		 curr_tm = localtime(&curr_time);
  
-		 snprintf_P(charbuffer, 127, PSTR("%s/%s"), mqttDeviceTopic, UMOD_NAME "/Calib Last Run");
+		 snprintf_P(charbuffer, 127, "%s/%s", mqttDeviceTopic, UMOD_NAME "/Calib Last Run");
 		 strftime(contbuffer, 30, "%d %B %Y - %T", curr_tm);
 		 if (WLED_MQTT_CONNECTED) mqtt->publish(charbuffer, 0, false, contbuffer);
  
 		 snprintf(contbuffer, 30, "%d", stateUpdateCounter);
-		 snprintf_P(charbuffer, 127, PSTR("%s/%s"), mqttDeviceTopic, UMOD_NAME "/Calib Count");
+		 snprintf_P(charbuffer, 127, "%s/%s", mqttDeviceTopic, UMOD_NAME "/Calib Count");
 		 if (WLED_MQTT_CONNECTED) mqtt->publish(charbuffer, 0, false, contbuffer);
 	 }
  }

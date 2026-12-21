@@ -65,7 +65,7 @@ class DeepSleepUsermod : public Usermod {
           return true;
       }
     #endif
-      DEBUG_PRINTLN(F("Error: unsupported deep sleep wake-up pin"));
+      DEBUG_PRINTLN("Error: unsupported deep sleep wake-up pin");
       return false;
     }
 
@@ -171,7 +171,7 @@ class DeepSleepUsermod : public Usermod {
         }
         return;
       }
-      DEBUG_PRINTLN(F("DeepSleep UM: entering deep sleep..."));
+      DEBUG_PRINTLN("DeepSleep UM: entering deep sleep...");
       powerup = false; // turn leds on in all subsequent bootups (overrides Turn LEDs on after power up/reset' at reboot)
       if (!pin_is_valid(wakeupPin)) return;
       esp_err_t halerror = ESP_OK;
@@ -240,7 +240,7 @@ class DeepSleepUsermod : public Usermod {
     #endif
       WiFi.mode(WIFI_OFF);  // Completely shut down the Wi-Fi module
       if (halerror == ESP_OK) esp_deep_sleep_start(); // go into deep sleep
-      else DEBUG_PRINTLN(F("sleep failed"));
+      else DEBUG_PRINTLN("sleep failed");
     }
 
     //void connected() {} //unused, this is called every time the WiFi is (re)connected

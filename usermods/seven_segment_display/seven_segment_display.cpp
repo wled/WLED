@@ -273,8 +273,8 @@ private:
       
     char buffer[64];
     char valBuffer[12];
-    sprintf_P(buffer, PSTR("%s/%S/%S"), mqttDeviceTopic, _str_sevenSeg, subTopic);
-    sprintf_P(valBuffer, PSTR("%d"), value);
+    sprintf_P(buffer, "%s/%S/%S", mqttDeviceTopic, _str_sevenSeg, subTopic);
+    sprintf_P(valBuffer, "%d", value);
     mqtt->publish(buffer, 2, true, valBuffer);
   }
 
@@ -282,7 +282,7 @@ private:
   {
     if(mqtt == NULL) return;
     char buffer[64];
-    sprintf_P(buffer, PSTR("%s/%S/%S"), mqttDeviceTopic, _str_sevenSeg, subTopic);
+    sprintf_P(buffer, "%s/%S/%S", mqttDeviceTopic, _str_sevenSeg, subTopic);
     mqtt->publish(buffer, 2, true, Value.c_str(), Value.length());
   }
 
@@ -399,14 +399,14 @@ public:
     {
       _updateMQTT();
       //subscribe for sevenseg messages on the device topic
-      sprintf_P(subBuffer, PSTR("%s/%S/+/set"), mqttDeviceTopic, _str_sevenSeg);
+      sprintf_P(subBuffer, "%s/%S/+/set", mqttDeviceTopic, _str_sevenSeg);
       mqtt->subscribe(subBuffer, 2);
     }
 
     if (mqttGroupTopic[0] != 0)
     {
       //subscribe for sevenseg messages on the group topic
-      sprintf_P(subBuffer, PSTR("%s/%S/+/set"), mqttGroupTopic, _str_sevenSeg);
+      sprintf_P(subBuffer, "%s/%S/+/set", mqttGroupTopic, _str_sevenSeg);
       mqtt->subscribe(subBuffer, 2);
     }
   }
@@ -414,8 +414,8 @@ public:
   bool onMqttMessage(char *topic, char *payload)
   {
     //If topic beings with sevenSeg cut it off, otherwise not our message.
-    size_t topicPrefixLen = strlen_P(PSTR("/sevenSeg/"));
-    if (strncmp_P(topic, PSTR("/sevenSeg/"), topicPrefixLen) == 0)
+    size_t topicPrefixLen = strlen_P("/sevenSeg/");
+    if (strncmp_P(topic, "/sevenSeg/", topicPrefixLen) == 0)
       topic += topicPrefixLen;
     else
       return false;

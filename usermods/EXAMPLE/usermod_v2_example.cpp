@@ -285,11 +285,11 @@ class MyExampleUsermod : public Usermod {
      */
     void appendConfigData() override
     {
-      oappend(F("addInfo('")); oappend(_name); oappend(F(":great")); oappend(F("',1,'<i>(this is a great config value)</i>');"));
-      oappend(F("addInfo('")); oappend(_name); oappend(F(":testString")); oappend(F("',1,'enter any string you want');"));
-      oappend(F("dd=addDropdown('")); oappend(_name); oappend(F("','testInt');"));
-      oappend(F("addOption(dd,'Nothing',0);"));
-      oappend(F("addOption(dd,'Everything',42);"));
+      oappend("addInfo('"); oappend(_name); oappend(":great"); oappend("',1,'<i>(this is a great config value)</i>');");
+      oappend("addInfo('"); oappend(_name); oappend(":testString"); oappend("',1,'enter any string you want');");
+      oappend("dd=addDropdown('"); oappend(_name); oappend("','testInt');");
+      oappend("addOption(dd,'Nothing',0);");
+      oappend("addOption(dd,'Everything',42);");
     }
 
 
@@ -391,7 +391,7 @@ void MyExampleUsermod::publishMqtt(const char* state, bool retain)
   if (WLED_MQTT_CONNECTED) {
     char subuf[64];
     strcpy(subuf, mqttDeviceTopic);
-    strcat_P(subuf, PSTR("/example"));
+    strcat_P(subuf, "/example");
     mqtt->publish(subuf, 0, retain, state);
   }
 #endif

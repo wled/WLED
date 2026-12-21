@@ -44,7 +44,7 @@ void FourLineDisplayUsermod::setVcomh(bool highContrast) {
 void FourLineDisplayUsermod::startDisplay() {
   if (type == NONE || !enabled) return;
   lineHeight = u8x8->getRows() > 4 ? 2 : 1;
-  DEBUG_PRINTLN(F("Starting display."));
+  DEBUG_PRINTLN("Starting display.");
   u8x8->setBusClock(ioFrequency);  // can be used for SPI too
   u8x8->begin();
   setFlipMode(flip);
@@ -163,10 +163,10 @@ void FourLineDisplayUsermod::showTime() {
     }
     if (knownHour != hourCurrent) {
       // only update date when hour changes
-      sprintf_P(lineBuffer, PSTR("%s %2d "), monthShortStr(month(localTime)), day(localTime));
+      sprintf_P(lineBuffer, "%s %2d ", monthShortStr(month(localTime)), day(localTime));
       draw2x2String(2, lineHeight==1 ? 0 : lineHeight, lineBuffer); // adjust for 8 line displays, draw month and day
     }
-    sprintf_P(lineBuffer,PSTR("%2d:%02d"), (useAMPM ? AmPmHour : hourCurrent), minuteCurrent);
+    sprintf_P(lineBuffer,"%2d:%02d", (useAMPM ? AmPmHour : hourCurrent), minuteCurrent);
     draw2x2String(2, lineHeight*2, lineBuffer); //draw hour, min. blink ":" depending on odd/even seconds
     if (useAMPM) drawString(12, lineHeight*2, (isitAM ? "AM" : "PM"), true); //draw am/pm if using 12 time
 
@@ -178,7 +178,7 @@ void FourLineDisplayUsermod::showTime() {
   if (showSeconds && secondCurrent != lastSecond) {
     lastSecond = secondCurrent;
     draw2x2String(6, lineHeight*2, secondCurrent%2 ? " " : ":");
-    sprintf_P(lineBuffer, PSTR("%02d"), secondCurrent);
+    sprintf_P(lineBuffer, "%02d", secondCurrent);
     drawString(12, lineHeight*2+1, lineBuffer, true); // even with double sized rows print seconds in 1 line
   }
 }
@@ -217,7 +217,7 @@ void FourLineDisplayUsermod::setup() {
     if (i2c_scl<0 || i2c_sda<0) { type=NONE; }
   }
 
-  DEBUG_PRINTLN(F("Allocating display."));
+  DEBUG_PRINTLN("Allocating display.");
   switch (type) {
     // U8X8 uses Wire (or Wire1 with 2ND constructor) and will use existing Wire properties (calls Wire.begin() though)
     case SSD1306:       u8x8 = (U8X8 *) new U8X8_SSD1306_128X32_UNIVISION_HW_I2C(); break;
@@ -235,7 +235,7 @@ void FourLineDisplayUsermod::setup() {
   }
 
   if (nullptr == u8x8) {
-    DEBUG_PRINTLN(F("Display init failed."));
+    DEBUG_PRINTLN("Display init failed.");
     if (isSPI) {
       PinManager::deallocateMultiplePins((const uint8_t*)ioPin, 3, PinOwner::UM_FourLineDisplay);
     }
@@ -253,7 +253,7 @@ void FourLineDisplayUsermod::setup() {
 void FourLineDisplayUsermod::connected() {
   knownSsid = WiFi.SSID();       //apActive ? apSSID : WiFi.SSID(); //apActive ? WiFi.softAPSSID() :
   knownIp   = WLEDNetwork.localIP(); //apActive ? IPAddress(4, 3, 2, 1) : WLEDNetwork.localIP();
-  networkOverlay(PSTR("NETWORK INFO"),7000);
+  networkOverlay("NETWORK INFO",7000);
 }
 
 /**
@@ -295,7 +295,7 @@ void FourLineDisplayUsermod::redraw(bool forceRedraw) {
 
   if (apActive && WLED_WIFI_CONFIGURED && now<15000) {
     knownSsid = apSSID;
-    networkOverlay(PSTR("NETWORK INFO"),30000);
+    networkOverlay("NETWORK INFO",30000);
     return;
   }
 
@@ -311,7 +311,7 @@ void FourLineDisplayUsermod::redraw(bool forceRedraw) {
     knownnightlight = nightlightActive;
     drawStatusIcons();
     if (knownnightlight) {
-      String timer = PSTR("Timer On");
+      String timer = "Timer On";
       center(timer,LINE_BUFFER_SIZE-1);
       overlay(timer.c_str(), 2500, 6);
     }
@@ -396,7 +396,7 @@ void FourLineDisplayUsermod::updateBrightness() {
     lockRedraw = true;
     brightness100 = ((uint16_t)bri*100)/255;
     char lineBuffer[4];
-    sprintf_P(lineBuffer, PSTR("%-3d"), brightness100);
+    sprintf_P(lineBuffer, "%-3d", brightness100);
     drawString(1, lineHeight, lineBuffer);
     lockRedraw = false;
   }
@@ -413,7 +413,7 @@ void FourLineDisplayUsermod::updateSpeed() {
     lockRedraw = true;
     fxspeed100 = ((uint16_t)effectSpeed*100)/255;
     char lineBuffer[4];
-    sprintf_P(lineBuffer, PSTR("%-3d"), fxspeed100);
+    sprintf_P(lineBuffer, "%-3d", fxspeed100);
     drawString(5, lineHeight, lineBuffer);
     lockRedraw = false;
   }
@@ -430,7 +430,7 @@ void FourLineDisplayUsermod::updateIntensity() {
     lockRedraw = true;
     fxintensity100 = ((uint16_t)effectIntensity*100)/255;
     char lineBuffer[4];
-    sprintf_P(lineBuffer, PSTR("%-3d"), fxintensity100);
+    sprintf_P(lineBuffer, "%-3d", fxintensity100);
     drawString(9, lineHeight, lineBuffer);
     lockRedraw = false;
   }
@@ -783,7 +783,7 @@ bool FourLineDisplayUsermod::handleButton(uint8_t b) {
       // if this is second release within 350ms it is a double press (buttonWaitTime!=0)
       //TODO: handleButton() handles button 0 without preset in a different way for double click
       if (doublePress) {
-        networkOverlay(PSTR("NETWORK INFO"),7000);
+        networkOverlay("NETWORK INFO",7000);
         handled = true;
       } else  {
         buttonWaitTime = now;
@@ -870,21 +870,21 @@ void FourLineDisplayUsermod::onUpdateBegin(bool init) {
 //}
 
 void FourLineDisplayUsermod::appendConfigData() {
-  oappend(F("dd=addDropdown('4LineDisplay','type');"));
-  oappend(F("addOption(dd,'None',0);"));
-  oappend(F("addOption(dd,'SSD1306',1);"));
-  oappend(F("addOption(dd,'SH1106',2);"));
-  oappend(F("addOption(dd,'SSD1306 128x64',3);"));
-  oappend(F("addOption(dd,'SSD1305',4);"));
-  oappend(F("addOption(dd,'SSD1305 128x64',5);"));
-  oappend(F("addOption(dd,'SSD1309 128x64',9);"));
-  oappend(F("addOption(dd,'SSD1306 SPI',6);"));
-  oappend(F("addOption(dd,'SSD1306 SPI 128x64',7);"));
-  oappend(F("addOption(dd,'SSD1309 SPI 128x64',8);"));
-  oappend(F("addInfo('4LineDisplay:type',1,'<br><i class=\"warn\">Change may require reboot</i>','');"));
-  oappend(F("addInfo('4LineDisplay:pin[]',0,'','SPI CS');"));
-  oappend(F("addInfo('4LineDisplay:pin[]',1,'','SPI DC');"));
-  oappend(F("addInfo('4LineDisplay:pin[]',2,'','SPI RST');"));
+  oappend("dd=addDropdown('4LineDisplay','type');");
+  oappend("addOption(dd,'None',0);");
+  oappend("addOption(dd,'SSD1306',1);");
+  oappend("addOption(dd,'SH1106',2);");
+  oappend("addOption(dd,'SSD1306 128x64',3);");
+  oappend("addOption(dd,'SSD1305',4);");
+  oappend("addOption(dd,'SSD1305 128x64',5);");
+  oappend("addOption(dd,'SSD1309 128x64',9);");
+  oappend("addOption(dd,'SSD1306 SPI',6);");
+  oappend("addOption(dd,'SSD1306 SPI 128x64',7);");
+  oappend("addOption(dd,'SSD1309 SPI 128x64',8);");
+  oappend("addInfo('4LineDisplay:type',1,'<br><i class=\"warn\">Change may require reboot</i>','');");
+  oappend("addInfo('4LineDisplay:pin[]',0,'','SPI CS');");
+  oappend("addInfo('4LineDisplay:pin[]',1,'','SPI DC');");
+  oappend("addInfo('4LineDisplay:pin[]',2,'','SPI RST');");
 }
 
 /*
@@ -919,7 +919,7 @@ void FourLineDisplayUsermod::addToConfig(JsonObject& root) {
   top[_clockMode]     = (bool) clockMode;
   top[_showSeconds]   = (bool) showSeconds;
   top[_busClkFrequency] = ioFrequency/1000;
-  DEBUG_PRINTLN(F("4 Line Display config saved."));
+  DEBUG_PRINTLN("4 Line Display config saved.");
 }
 
 /*
@@ -938,7 +938,7 @@ bool FourLineDisplayUsermod::readFromConfig(JsonObject& root) {
   JsonObject top = root[_name];
   if (top.isNull()) {
     DEBUG_PRINT(FPSTR(_name));
-    DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+    DEBUG_PRINTLN(": No config found. (Using defaults.)");
     return false;
   }
 
@@ -965,9 +965,9 @@ bool FourLineDisplayUsermod::readFromConfig(JsonObject& root) {
   if (!initDone) {
     // first run: reading from cfg.json
     type = newType;
-    DEBUG_PRINTLN(F(" config loaded."));
+    DEBUG_PRINTLN(" config loaded.");
   } else {
-    DEBUG_PRINTLN(F(" config (re)loaded."));
+    DEBUG_PRINTLN(" config (re)loaded.");
     // changing parameters from settings page
     bool pinsChanged = false;
     for (unsigned i=0; i<3; i++) if (ioPin[i] != oldPin[i]) { pinsChanged = true; break; }

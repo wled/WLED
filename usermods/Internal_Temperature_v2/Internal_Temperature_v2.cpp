@@ -123,16 +123,16 @@ public:
 
     JsonArray userTempArr = user.createNestedArray(_name);
     userTempArr.add(temperature);
-    userTempArr.add(F(" °C"));
+    userTempArr.add(" °C");
 
     // if "sensor" object does not exist yet wee need to create it
-    JsonObject sensor = root[F("sensor")];
+    JsonObject sensor = root["sensor"];
     if (sensor.isNull())
-      sensor = root.createNestedObject(F("sensor"));
+      sensor = root.createNestedObject("sensor");
 
     JsonArray sensorTempArr = sensor.createNestedArray(_name);
     sensorTempArr.add(temperature);
-    sensorTempArr.add(F("°C"));
+    sensorTempArr.add("°C");
   }
 
   void addToConfig(JsonObject &root)
@@ -148,11 +148,11 @@ public:
     void appendConfigData()
     {
     // Display 'ms' next to the 'Loop Interval' setting
-    oappend(F("addInfo('Internal Temperature:Loop Interval', 1, 'ms');"));
+    oappend("addInfo('Internal Temperature:Loop Interval', 1, 'ms');");
     // Display '°C' next to the 'Activation Threshold' setting
-    oappend(F("addInfo('Internal Temperature:Activation Threshold', 1, '°C');"));
+    oappend("addInfo('Internal Temperature:Activation Threshold', 1, '°C');");
     // Display '0 = Disabled' next to the 'Preset To Activate' setting
-    oappend(F("addInfo('Internal Temperature:Preset To Activate', 1, '0 = unused');"));
+    oappend("addInfo('Internal Temperature:Preset To Activate', 1, '0 = unused');");
     }
 
   bool readFromConfig(JsonObject &root)
@@ -182,7 +182,7 @@ void InternalTemperatureUsermod::publishMqtt(const char *state, bool retain)
   {
     char subuf[64];
     strcpy(subuf, mqttDeviceTopic);
-    strcat_P(subuf, PSTR("/mcutemp"));
+    strcat_P(subuf, "/mcutemp");
     mqtt->publish(subuf, 0, retain, state);
   }
 #endif

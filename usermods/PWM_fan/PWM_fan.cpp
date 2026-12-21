@@ -88,7 +88,7 @@ class PWMFanUsermod : public Usermod {
       pinMode(tachoPin, INPUT);
       digitalWrite(tachoPin, HIGH);
       attachInterrupt(digitalPinToInterrupt(tachoPin), rpm_fan, FALLING);
-      DEBUG_PRINTLN(F("Tacho sucessfully initialized."));
+      DEBUG_PRINTLN("Tacho sucessfully initialized.");
     }
 
     void deinitTacho(void) {
@@ -136,7 +136,7 @@ class PWMFanUsermod : public Usermod {
         deinitPWMfan(); return;
       }
       #endif
-      DEBUG_PRINTLN(F("Fan PWM sucessfully initialized."));
+      DEBUG_PRINTLN("Fan PWM sucessfully initialized.");
     }
 
     void deinitPWMfan(void) {
@@ -185,7 +185,7 @@ class PWMFanUsermod : public Usermod {
 
     uint8_t calculatePwmStep(float diffTemp){
       if ((diffTemp == NAN) || (diffTemp <= -100.0)) {
-        DEBUG_PRINTLN(F("WARNING: no temperature value available. Cannot do temperature control. Will set PWM fan to 255."));
+        DEBUG_PRINTLN("WARNING: no temperature value available. Cannot do temperature control. Will set PWM fan to 255.");
         return _pwmMaxStepCount;
       }
       if(diffTemp <=0){
@@ -240,35 +240,35 @@ class PWMFanUsermod : public Usermod {
       if (user.isNull()) user = root.createNestedObject("u");
 
       JsonArray infoArr = user.createNestedArray(_name);
-      String uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({'");
+      String uiDomString = "<button class=\"btn btn-xs\" onclick=\"requestJson({'";
       uiDomString += FPSTR(_name);
-      uiDomString += F("':{'");
+      uiDomString += "':{'";
       uiDomString += FPSTR(_enabled);
-      uiDomString += F("':");
+      uiDomString += "':";
       uiDomString += enabled ? "false" : "true";
-      uiDomString += F("}});\"><i class=\"icons ");
+      uiDomString += "}});\"><i class=\"icons ";
       uiDomString += enabled ? "on" : "off";
-      uiDomString += F("\">&#xe08f;</i></button>");
+      uiDomString += "\">&#xe08f;</i></button>";
       infoArr.add(uiDomString);
 
       if (enabled) {
-        JsonArray infoArr = user.createNestedArray(F("Manual"));
-        String uiDomString = F("<div class=\"slider\"><div class=\"sliderwrap il\"><input class=\"noslide\" onchange=\"requestJson({'");
+        JsonArray infoArr = user.createNestedArray("Manual");
+        String uiDomString = "<div class=\"slider\"><div class=\"sliderwrap il\"><input class=\"noslide\" onchange=\"requestJson({'";
         uiDomString += FPSTR(_name);
-        uiDomString += F("':{'");
+        uiDomString += "':{'";
         uiDomString += FPSTR(_speed);
-        uiDomString += F("':parseInt(this.value)}});\" oninput=\"updateTrail(this);\" max=100 min=0 type=\"range\" value=");
+        uiDomString += "':parseInt(this.value)}});\" oninput=\"updateTrail(this);\" max=100 min=0 type=\"range\" value=";
         uiDomString += pwmValuePct;
-        uiDomString += F(" /><div class=\"sliderdisplay\"></div></div></div>"); //<output class=\"sliderbubble\"></output>
+        uiDomString += " /><div class=\"sliderdisplay\"></div></div></div>"; //<output class=\"sliderbubble\"></output>
         infoArr.add(uiDomString);
 
-        JsonArray data = user.createNestedArray(F("Speed"));
+        JsonArray data = user.createNestedArray("Speed");
         if (tachoPin >= 0) {
           data.add(last_rpm);
-          data.add(F("rpm"));
+          data.add("rpm");
         } else {
-          if (lockFan) data.add(F("locked"));
-          else         data.add(F("auto"));
+          if (lockFan) data.add("locked");
+          else         data.add("auto");
         }
       }
     }
@@ -328,7 +328,7 @@ class PWMFanUsermod : public Usermod {
       top[_maxPWMValuePct] = maxPWMValuePct;
       top[_IRQperRotation] = numberOfInterrupsInOneSingleRotation;
       top[_invertPwm]      = invertPwm;
-      DEBUG_PRINTLN(F("Autosave config saved."));
+      DEBUG_PRINTLN("Autosave config saved.");
     }
 
     /*
@@ -348,7 +348,7 @@ class PWMFanUsermod : public Usermod {
       JsonObject top = root[_name];
       DEBUG_PRINT(FPSTR(_name));
       if (top.isNull()) {
-        DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+        DEBUG_PRINTLN(": No config found. (Using defaults.)");
         return false;
       }
 
@@ -370,12 +370,12 @@ class PWMFanUsermod : public Usermod {
         // first run: reading from cfg.json
         tachoPin = newTachoPin;
         pwmPin   = newPwmPin;
-        DEBUG_PRINTLN(F(" config loaded."));
+        DEBUG_PRINTLN(" config loaded.");
       } else {
-        DEBUG_PRINTLN(F(" config (re)loaded."));
+        DEBUG_PRINTLN(" config (re)loaded.");
         // changing paramters from settings page
         if (tachoPin != newTachoPin || pwmPin != newPwmPin) {
-          DEBUG_PRINTLN(F("Re-init pins."));
+          DEBUG_PRINTLN("Re-init pins.");
           // deallocate pin and release interrupts
           deinitTacho();
           deinitPWMfan();

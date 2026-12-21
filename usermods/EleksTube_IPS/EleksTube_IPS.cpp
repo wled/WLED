@@ -90,7 +90,7 @@ class ElekstubeIPSUsermod : public Usermod {
       JsonObject top = root.createNestedObject(_name); // usermodname
       top[_tubeSeg] = tfts.tubeSegment;
       top[_digitOffset] = tfts.digitOffset;
-      DEBUG_PRINTLN(F("EleksTube config saved."));
+      DEBUG_PRINTLN("EleksTube config saved.");
     }
 
     /**
@@ -104,7 +104,7 @@ class ElekstubeIPSUsermod : public Usermod {
 
       JsonObject top = root[_name];
       if (top.isNull()) {
-        DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+        DEBUG_PRINTLN(": No config found. (Using defaults.)");
         return false;
       }
 
