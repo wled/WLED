@@ -271,8 +271,8 @@ void handleDMXData(uint16_t uni, uint16_t dmxChannels, uint8_t* e131_data, uint8
           // Modify address for Art-Net data
           if (mde == REALTIME_MODE_ARTNET && dataOffset > 0)
             dataOffset--;
-          // Skip out of universe addresses
-          if (dataOffset > dmxChannels - dmxEffectChannels + 1)
+          // Skip out of universe addresses (signed: packets with fewer channels than dmxEffectChannels must not wrap around)
+          if ((int)dataOffset > dmxChannels - (int)dmxEffectChannels + 1)
             return;
 
           if (e131_data[dataOffset+1] < strip.getModeCount())
