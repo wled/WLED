@@ -508,7 +508,7 @@ void IRAM_ATTR Esp8266DmaBus::decodeBytes(const uint32_t* src, uint8_t* dst) con
 
 IRAM_ATTR bool Esp8266DmaBus::setPixelColor(uint16_t pos, uint32_t c, uint16_t wwcw) {
   const uint8_t pixelBytes = _encoder.getBytesPerPixel();
-  uint8_t src[12];
+  uint8_t src[MAX_CUSTOM_CHANNELS * 2];
   const CctPixel cct{wwcw};
   switch (_encoder.getPixelFormat()) {
     case 3:                    _encoder.encodeRGB(c, src);                    break;
@@ -527,7 +527,7 @@ IRAM_ATTR bool Esp8266DmaBus::setPixelColor(uint16_t pos, uint32_t c, uint16_t w
 IRAM_ATTR uint32_t Esp8266DmaBus::getPixelColor(uint16_t pix) const {
   const uint8_t pixelBytes = _encoder.getBytesPerPixel();
   const uint32_t* src = (const uint32_t*)(_pixelData + (size_t)pix * pixelBytes * 4);
-  uint8_t decoded[12];
+  uint8_t decoded[MAX_CUSTOM_CHANNELS * 2];
   decodeBytes(src, decoded);
   switch (_encoder.getPixelFormat()) {
     case 3:                    return _encoder.decodeRGB(decoded);
@@ -545,7 +545,7 @@ void Esp8266DmaBus::scaleEncodeBuffer(uint8_t scale) {
   const uint8_t pixelBytes = _encoder.getBytesPerPixel();
   for (uint16_t pixel = 0; pixel < _numPixels; ++pixel) {
     uint32_t* encoded = (uint32_t*)(_pixelData + (size_t)pixel * pixelBytes * 4);
-    uint8_t decoded[12];
+    uint8_t decoded[MAX_CUSTOM_CHANNELS * 2];
     decodeBytes(encoded, decoded);
     _encoder.scalePixel(decoded, scale); // note: not the fastest way to scale
     encodeBytes(decoded, encoded);

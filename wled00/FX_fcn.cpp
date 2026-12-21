@@ -46,7 +46,7 @@ CRGBPalette16 Segment::_currentPalette    = CRGBPalette16();
 CRGBPalette16 Segment::_randomPalette     = generateRandomPalette();  // was CRGBPalette16(DEFAULT_COLOR);
 CRGBPalette16 Segment::_newRandomPalette  = generateRandomPalette();  // was CRGBPalette16(DEFAULT_COLOR);
 uint16_t      Segment::_lastPaletteChange = 0; // in seconds; perhaps it should be per segment
-uint16_t      Segment::_nextPaletteBlend  = 0; // in millis
+uint16_t      Segment::_lastPaletteBlend  = 0; // in millis
 
 bool     Segment::_modeBlend = false;
 uint16_t Segment::_clipStart = 0;
@@ -72,7 +72,7 @@ Segment::Segment(const Segment &orig) {
       if (orig.name) { name = static_cast<char*>(allocate_buffer(strlen(orig.name)+1, BFRALLOC_PREFER_PSRAM)); if (name) strcpy(name, orig.name); }
       if (orig.data) { if (allocateData(orig._dataLen)) memcpy(data, orig.data, orig._dataLen); }
     } else {
-      DEBUGFX_PRINTLN(F("!!! Not enough RAM for pixel buffer !!!"));
+      DEBUGFX_PRINTLN("!!! Not enough RAM for pixel buffer !!!");
       errorFlag = ERR_NORAM_PX;
       stop = 0; // mark segment as inactive/invalid
     }
@@ -115,7 +115,7 @@ Segment& Segment::operator= (const Segment &orig) {
         if (orig.name) { name = static_cast<char*>(allocate_buffer(strlen(orig.name)+1, BFRALLOC_PREFER_PSRAM)); if (name) strcpy(name, orig.name); }
         if (orig.data) { if (allocateData(orig._dataLen)) memcpy(data, orig.data, orig._dataLen); }
       } else {
-        DEBUG_PRINTLN(F("!!! Not enough RAM for pixel buffer !!!"));
+        DEBUG_PRINTLN("!!! Not enough RAM for pixel buffer !!!");
         errorFlag = ERR_NORAM_PX;
         stop = 0; // mark segment as inactive/invalid
       }
@@ -160,7 +160,7 @@ bool Segment::allocateData(size_t len) {
   #ifndef BOARD_HAS_PSRAM
   if (Segment::getUsedSegmentData() + len - _dataLen > MAX_SEGMENT_DATA) {
     // not enough memory
-    DEBUG_PRINTF_P(PSTR("SegmentData limit reached: %d/%d\n"), len, Segment::getUsedSegmentData());
+    DEBUG_PRINTF_P("SegmentData limit reached: %d/%d\n", len, Segment::getUsedSegmentData());
     errorFlag = ERR_NORAM;
     return false;
   }
@@ -180,7 +180,7 @@ bool Segment::allocateData(size_t len) {
     return true;
   }
   // allocation failed
-  DEBUG_PRINTLN(F("!!! Allocation failed. !!!"));
+  DEBUG_PRINTLN("!!! Allocation failed. !!!");
   errorFlag = ERR_NORAM;
   return false;
 }
@@ -191,7 +191,7 @@ void Segment::deallocateData() {
     //DEBUG_PRINTF_P(PSTR("---  Released data (%p): %d/%d -> %p\n"), this, _dataLen, Segment::getUsedSegmentData(), data);
     d_free(data);
   } else {
-    DEBUG_PRINTF_P(PSTR("---- Released data (%p): inconsistent UsedSegmentData (%d/%d), cowardly refusing to free nothing.\n"), this, _dataLen, Segment::getUsedSegmentData());
+    DEBUG_PRINTF_P("---- Released data (%p): inconsistent UsedSegmentData (%d/%d), cowardly refusing to free nothing.\n", this, _dataLen, Segment::getUsedSegmentData());
   }
   data = nullptr;
   Segment::addUsedSegmentData(-_dataLen); // addUsedSegmentData guards agains negative and sets zero if underrun so this is safe
@@ -211,7 +211,7 @@ void Segment::resetIfRequired() {
   if (data && _dataLen > 0) {
     if (_dataLen > FAIR_DATA_PER_SEG) deallocateData(); // do not keep large allocations
     else memset(data, 0, _dataLen);  // can prevent heap fragmentation
-    DEBUG_PRINTF_P(PSTR("-- Segment %p reset, data cleared\n"), this);
+    DEBUG_PRINTF_P("-- Segment %p reset, data cleared\n", this);
   }
   if (pixels) for (size_t i = 0; i < length(); i++) pixels[i] = BLACK; // clear pixel buffer
   step = 0; call = 0; aux0 = 0; aux1 = 0;
@@ -368,7 +368,7 @@ void Segment::startTransition(uint16_t dur, uint8_t kind) {
         if (createOldSegment(_t->_fadeProgress)) {
           _t->_spatialStart = millis(); // start spatial transition (fading continues on current segment)
           _t->_spatialDur   = dur;
-          DEBUGFX_PRINTF_P(PSTR("-- Updated transition with segment copy: S=%p T(%p) O[%p] OP[%p]\n"), this, _t, _t->_oldSegment, _t->_oldSegment->pixels);
+          DEBUGFX_PRINTF_P("-- Updated transition with segment copy: S=%p T(%p) O[%p] OP[%p]\n", this, _t, _t->_oldSegment, _t->_oldSegment->pixels);
         } else {
           // not enough RAM for segment copy: degrade to pure fade instead of dropping the transition
           captureBlend(millis()); // rebase fade channel to the current visual blend and restart it
@@ -422,7 +422,7 @@ void Segment::startTransition(uint16_t dur, uint8_t kind) {
           _t->_spatialStart = millis();
           _t->_spatialDur   = dur;
           _t->_fadeDur = 0; // non-fade power transition, do not fade anything but reveal the final state (same as a fresh power start)
-          DEBUGFX_PRINTF_P(PSTR("-- Restarted power transition: S=%p T(%p) O[%p] OP[%p]\n"), this, _t, _t->_oldSegment, _t->_oldSegment->pixels);
+          DEBUGFX_PRINTF_P("-- Restarted power transition: S=%p T(%p) O[%p] OP[%p]\n", this, _t, _t->_oldSegment, _t->_oldSegment->pixels);
         } else {
           // not enough RAM for segment copy: degrade to pure fade (restarted above) instead of dropping the transition
           _t->_spatialStart = 0; // disables the spatial channel and uses fade instead
@@ -449,17 +449,17 @@ void Segment::startTransition(uint16_t dur, uint8_t kind) {
     for (int i=0; i<NUM_COLORS; i++) _t->_colors[i] = colors[i];
     if (segmentCopy) createOldSegment(0xFFFFU); // spatial transition, create copy of current segment (falls back to fade if this fails)
     if (_t->_oldSegment) {
-      DEBUGFX_PRINTF_P(PSTR("-- Started transition: S=%p T(%p) O[%p] OP[%p]\n"), this, _t, _t->_oldSegment, _t->_oldSegment->pixels);
+      DEBUGFX_PRINTF_P("-- Started transition: S=%p T(%p) O[%p] OP[%p]\n", this, _t, _t->_oldSegment, _t->_oldSegment->pixels);
     } else {
       _t->_spatialStart = 0; // disables the spatial channel and use fade i.e. enable fadeTransitionActive()
-      DEBUGFX_PRINTF_P(PSTR("-- Started transition without old segment: S=%p T(%p)\n"), this, _t);
+      DEBUGFX_PRINTF_P("-- Started transition without old segment: S=%p T(%p)\n", this, _t);
     }
   }
 }
 
 void Segment::stopTransition() {
   if (_t == nullptr) return; // no ongoing transition
-  DEBUG_PRINTF_P(PSTR("-- Stopping transition: S=%p T(%p) O[%p]\n"), this, _t, _t->_oldSegment);
+  DEBUG_PRINTF_P("-- Stopping transition: S=%p T(%p) O[%p]\n", this, _t, _t->_oldSegment);
   delete _t;
   _t = nullptr;
 }
@@ -525,25 +525,35 @@ void Segment::beginDraw(uint16_t prog) {
 
 // relies on WS2812FX::service() to call it for each frame
 void Segment::handleRandomPalette() {
-  unsigned long now = millis();
-  uint16_t now_s = now / 1000; // we only need seconds (and @dedehai hated shift >> 10)
-  now = (now_s)*1000 + (now % 1000); // ignore days (now is limited to 18 hours as now_s can only store 65535s ~ 18h 12min)
-  if (now_s < Segment::_lastPaletteChange) Segment::_lastPaletteChange = 0; // handle overflow (will cause 2*randomPaletteChangeTime glitch at most)
-  // is it time to generate a new palette?
-  if (now_s > Segment::_lastPaletteChange + randomPaletteChangeTime) {
+  constexpr uint32_t PALETTE_BLEND_DONE_MS = 5000; // gap since last blend that marks "blending finished" (must be larger than potential stalls)
+  uint32_t now    = millis();
+  uint16_t now_s  = now / 1000U;    // 16 bit seconds (wraps after ~18h 12min)
+  uint16_t now_ms = (uint16_t)now;  // 16 bit millis (wraps every ~65s)
+
+  // is it time to generate a new palette? (16 bit unsigned subtraction is wrap-safe)
+  if ((uint16_t)(now_s - Segment::_lastPaletteChange) > randomPaletteChangeTime) {
     Segment::_newRandomPalette  = useHarmonicRandomPalette ? generateHarmonicRandomPalette(Segment::_randomPalette) : generateRandomPalette();
     Segment::_lastPaletteChange = now_s;
-    Segment::_nextPaletteBlend  = now; // starts blending immediately
+    Segment::_lastPaletteBlend  = now_ms; // blend clock starts now, blending starts if "passes" > 0 (not on this call)
   }
-  // there are about 255 blend passes of 48 "blends" to completely blend two palettes (in strip.getTransition() time)
-  // if randomPaletteChangeTime is shorter than strip.getTransition() palette will never fully blend
-  unsigned frameTime = strip.getFrameTime();  // in ms [8-1000]
-  unsigned transitionTime = strip.getTransition(); // in ms [100-65535]
-  if ((uint16_t)now < Segment::_nextPaletteBlend || now > ((Segment::_lastPaletteChange*1000) + transitionTime + 2*frameTime)) return; // not yet time or past transition time, no need to blend
-  unsigned transitionFrames = frameTime > transitionTime ? 1 : transitionTime / frameTime; // i.e. 700ms/23ms = 30 or 20000ms/8ms = 2500 or 100ms/1000ms = 0 -> 1
-  unsigned noOfBlends = transitionFrames > 255 ? 1 : (255 + (transitionFrames>>1)) / transitionFrames;  // we do some rounding here
-  for (unsigned i = 0; i < noOfBlends; i++) nblendPaletteTowardPalette(Segment::_randomPalette, Segment::_newRandomPalette, 48);
-  Segment::_nextPaletteBlend = now + ((transitionFrames >> 8) * frameTime); // postpone next blend if necessary
+
+  uint16_t elapsed = now_ms - Segment::_lastPaletteBlend;  // wrap-safe
+  if (elapsed >= PALETTE_BLEND_DONE_MS) return; // a large gap means blending is finished (we set the gap below)
+
+  // Worst case two palettes need 255 passes of nblendPaletteTowardPalette(.., 48), on average its much less
+  // we try to respect the transition time by spreading 255 passes over it (very inaccurate on average)
+  uint32_t transitionTime = strip.getTransition() + 1;  // +1ms to avoid division by zero
+  unsigned passes = ((uint32_t)elapsed * 255U) / transitionTime; // note: at max transition time, passes = 1 if elapsed > ~256ms
+  if (passes == 0) return; // not yet time to blend
+  else if (passes > 255) passes = 255; // more passes can't change anything
+
+  Segment::_lastPaletteBlend = now_ms; // this drops any fractional remainder: we ignore that to compensate for the "255 passes" blunder
+
+  // blend the palette: use 48 steps so all palette entries converge evenly
+  for (unsigned i = 0; i < passes; i++) nblendPaletteTowardPalette(Segment::_randomPalette, Segment::_newRandomPalette, 48);
+  // check if done, mark blending as finished by moving the blend clock "far" into the past
+  if (memcmp(&Segment::_randomPalette, &Segment::_newRandomPalette, sizeof(CRGBPalette16)) == 0)
+    Segment::_lastPaletteBlend = now_ms - PALETTE_BLEND_DONE_MS;
 }
 
 // sets Segment geometry (length or width/height and grouping, spacing and offset as well as 2D mapping)
@@ -614,7 +624,7 @@ void Segment::setGeometry(uint16_t i1, uint16_t i2, uint8_t grp, uint8_t spc, ui
 
   if (boundsUnchanged) return;
 
-  DEBUG_PRINTF_P(PSTR("Segment geometry: (%d,%d),(%d,%d) -> (%d,%d),(%d,%d) [%d,%d]\n"), start, stop, startY, stopY, (int)i1, (int)i2, (int)i1Y, (int)i2Y, (int) grp, (int)spc);
+  DEBUG_PRINTF_P("Segment geometry: (%d,%d),(%d,%d) -> (%d,%d),(%d,%d) [%d,%d]\n", start, stop, startY, stopY, (int)i1, (int)i2, (int)i1Y, (int)i2Y, (int) grp, (int)spc);
   
   unsigned oldLength = length();
 
@@ -640,7 +650,7 @@ void Segment::setGeometry(uint16_t i1, uint16_t i2, uint8_t grp, uint8_t spc, ui
     p_free(pixels);
     pixels = static_cast<uint32_t*>(allocate_buffer(length() * sizeof(uint32_t), BFRALLOC_PREFER_PSRAM | BFRALLOC_NOBYTEACCESS));
     if (!pixels) {
-      DEBUGFX_PRINTLN(F("!!! Not enough RAM for pixel buffer !!!"));
+      DEBUGFX_PRINTLN("!!! Not enough RAM for pixel buffer !!!");
       errorFlag = ERR_NORAM_PX;
       stop = 0; // will fall through into disable check below
     }
@@ -689,7 +699,7 @@ Segment &Segment::setCCT(uint16_t k) {
 
 Segment &Segment::setOpacity(uint8_t o) {
   if (opacity != o) {
-    DEBUG_PRINTF_P(PSTR("- Starting opacity transition: %d\n"), o);
+    DEBUG_PRINTF_P("- Starting opacity transition: %d\n", o);
     startTransition(strip.getTransition(), TRANSITION_KIND_FADE); // opacity change always fades (no segment copy needed)
     opacity = o;
     stateChanged = true; // send UDP/WS broadcast
@@ -1341,7 +1351,7 @@ void WS2812FX::finalizeInit() {
   for (auto &bus : busConfigs) {
     if (!Bus::isDigital(bus.type)) continue;
     if (!BusManager::allocateHardware(bus.type, bus.pins, bus.driverType)) {
-      DEBUG_PRINTLN(F("Bus driver allocation failed."));
+      DEBUG_PRINTLN("Bus driver allocation failed.");
       continue; // TODO: avoid constructing this bus when no driver could be allocated?
     }
     #if defined(ARDUINO_ARCH_ESP32)
@@ -1354,12 +1364,12 @@ void WS2812FX::finalizeInit() {
   }
 
   #if defined(ARDUINO_ARCH_ESP32)
-  DEBUG_PRINTF_P(PSTR("Digital RMT buses: %u, parallel buses: %u\n"), rmtBusCount, parHwBusCount);
+  DEBUG_PRINTF_P("Digital RMT buses: %u, parallel buses: %u\n", rmtBusCount, parHwBusCount);
   // RMT channel tracking was already reset by BusManager::removeAll() -> resetChannelTracking()
   BusManager::setExpectedRmtChannelCount((uint8_t)rmtBusCount);
   #endif
 
-  DEBUG_PRINTF_P(PSTR("Heap before buses: %d\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("Heap before buses: %d\n", getFreeHeapSize());
   // Now construct each bus. BusManager::add() automatically falls back to a BusPlaceholder if it fails
   for (auto &bus : busConfigs) {
     BusManager::add(bus, false);
@@ -1375,7 +1385,7 @@ void WS2812FX::finalizeInit() {
     // This must be done after all buses have been created, as parallel buses interact.
     bus->begin();
     if (!bus->isOk()) {
-      DEBUG_PRINTF_P(PSTR("Bus %u failed hardware initialization.\n"), (unsigned)i);
+      DEBUG_PRINTF_P("Bus %u failed hardware initialization.\n", (unsigned)i);
       continue; // TODO: preserve the original configuration when late initialization fails?
     }
     //RGBW mode is enabled if at least one of the strips is RGBW
@@ -1387,20 +1397,20 @@ void WS2812FX::finalizeInit() {
     bus->setBrightness16(scaledBri16(bri<<8));
   }
   BusManager::initializeABL(); // init brightness limiter
-  DEBUG_PRINTF_P(PSTR("Heap after buses: %d\n"), ESP.getFreeHeap());
+  DEBUG_PRINTF_P("Heap after buses: %d\n", ESP.getFreeHeap());
 
   Segment::maxWidth  = _length;
   Segment::maxHeight = 1;
 
   //segments are created in makeAutoSegments();
-  DEBUG_PRINTLN(F("Loading custom palettes"));
+  DEBUG_PRINTLN("Loading custom palettes");
   loadCustomPalettes(); // (re)load all custom palettes
-  DEBUG_PRINTLN(F("Loading custom ledmaps"));
+  DEBUG_PRINTLN("Loading custom ledmaps");
   deserializeMap();     // (re)load default ledmap (will also setUpMatrix() if ledmap does not exist)
 
   // allocate frame buffer after matrix has been set up (gaps!)
   updatePixelBuffer();
-  DEBUG_PRINTF_P(PSTR("Heap after strip init: %uB\n"), getFreeHeapSize());
+  DEBUG_PRINTF_P("Heap after strip init: %uB\n", getFreeHeapSize());
 }
 
 // update global _pixels[] buffer to match getLengthTotal() note: if allocation fails, WLED will not render anything
@@ -1414,7 +1424,7 @@ void WS2812FX::updatePixelBuffer() {
   uint32_t requiredMem = getLengthTotal() * sizeof(uint32_t);
   // use PSRAM if available: there is no measurable perfomance impact between PSRAM and DRAM on S2/S3 with QSPI PSRAM for this buffer
   _pixels = static_cast<uint32_t*>(allocate_buffer(requiredMem, BFRALLOC_ENFORCE_PSRAM | BFRALLOC_NOBYTEACCESS | BFRALLOC_CLEAR));
-  DEBUG_PRINTF_P(PSTR("strip buffer size: %uB\n"), requiredMem);
+  DEBUG_PRINTF_P("strip buffer size: %uB\n", requiredMem);
   #endif
 }
 
@@ -1450,7 +1460,7 @@ void WS2812FX::service() {
         seg.beginDraw(prog);                // set up parameters for get/setPixelColor() (will also blend colors and palette)
         _currentSegment = &seg;             // set current segment for effect functions (SEGMENT & SEGENV)
         // workaround for on/off transition to respect blending style
-        _mode[seg.mode]();                  // run new/current mode (needed for bri workaround)
+        getModeFn(seg.mode)();              // run new/current mode (needed for bri workaround)
         seg.call++;
         // if segment is in transition and no old segment exists we don't need to run the old mode
         // (blendSegments() takes care of On/Off transitions and clipping)
@@ -1462,7 +1472,7 @@ void WS2812FX::service() {
           segO->beginDraw(prog);            // set up palette & colors (also sets draw dimensions), parent segment has transition progress
           _currentSegment = segO;           // set current segment
           // workaround for on/off transition to respect blending style
-          _mode[segO->mode]();              // run old mode (needed for bri workaround; semaphore!!)
+          getModeFn(segO->mode)();          // run old mode (needed for bri workaround; semaphore!!)
           segO->call++;                     // increment old mode run counter
           Segment::modeBlend(false);        // unset flag
         }
@@ -1473,7 +1483,7 @@ void WS2812FX::service() {
   _currentSegment = &_segments[0]; // safe fallback to prevent stale pointer - SEGMENT/SEGENV should not be used outside of the service loop
 
   #ifdef WLED_DEBUG
-  if ((_targetFps != FPS_UNLIMITED) && (millis() - nowUp > _frametime)) DEBUG_PRINTF_P(PSTR("Slow effects %u/%d.\n"), (unsigned)(millis()-nowUp), (int)_frametime);
+  if ((_targetFps != FPS_UNLIMITED) && (millis() - nowUp > _frametime)) DEBUG_PRINTF_P("Slow effects %u/%d.\n", (unsigned)(millis()-nowUp), (int)_frametime);
   #endif
   if (doShow && !_suspend) {
     yield();
@@ -1482,7 +1492,7 @@ void WS2812FX::service() {
     show();
   }
   #ifdef WLED_DEBUG
-  if ((_targetFps != FPS_UNLIMITED) && (millis() - nowUp > _frametime)) DEBUG_PRINTF_P(PSTR("Slow strip %u/%d.\n"), (unsigned)(millis()-nowUp), (int)_frametime);
+  if ((_targetFps != FPS_UNLIMITED) && (millis() - nowUp > _frametime)) DEBUG_PRINTF_P("Slow strip %u/%d.\n", (unsigned)(millis()-nowUp), (int)_frametime);
   #endif
 
   if (!_suspend) _triggered = false; // avoid losing "trigger" events if suspend requested during effect service()
@@ -1898,7 +1908,7 @@ void WS2812FX::blendSegment(const Segment &topSegment) const {
 void WS2812FX::show() {
   #ifndef WLED_DISABLE_GLOBAL_PIXELBUFFER
   if (!_pixels) {
-    DEBUGFX_PRINTLN(F("Error: no _pixels!"));
+    DEBUGFX_PRINTLN("Error: no _pixels!");
     errorFlag = ERR_NORAM;
     return; // no pixels allocated, nothing to show
   }
@@ -2029,7 +2039,7 @@ void WS2812FX::waitForIt() {
   unsigned long maxWait = 2*getFrameTime() + 100; // TODO: this needs a proper fix for timeout! see #4779
   while (isServicing() && (millis() - waitStart < maxWait)) delay(1); // safe even when millis() rolls over
   #ifdef WLED_DEBUG
-  if (millis()-waitStart >= maxWait) DEBUG_PRINTLN(F("Waited for strip to finish servicing."));
+  if (millis()-waitStart >= maxWait) DEBUG_PRINTLN("Waited for strip to finish servicing.");
   #endif
 };
 
@@ -2237,7 +2247,7 @@ void WS2812FX::makeAutoSegments(bool forceReset) {
     for (size_t i = 0; i < _segments.size(); i++) {
       _segments[i].colors[0] = DEFAULT_COLOR; // set color to default orange on all segments
     }
-    DEBUGFX_PRINTF_P(PSTR("%d auto segments created.\n"), _segments.size());
+    DEBUGFX_PRINTF_P("%d auto segments created.\n", _segments.size());
 
   } else {
 
@@ -2312,11 +2322,10 @@ void WS2812FX::setRange(uint16_t i, uint16_t i2, uint32_t col) {
 void WS2812FX::printSize() {
   size_t size = 0;
   for (const Segment &seg : _segments) size += seg.getSize();
-  DEBUG_PRINTF_P(PSTR("Segments: %d -> %u/%dB\n"), _segments.size(), size, Segment::getUsedSegmentData());
-  for (const Segment &seg : _segments) DEBUG_PRINTF_P(PSTR("  Seg: %d,%d [A=%d, 2D=%d, RGB=%d, W=%d, CCT=%d]\n"), seg.width(), seg.height(), seg.isActive(), seg.is2D(), seg.hasRGB(), seg.hasWhite(), seg.isCCT());
-  DEBUG_PRINTF_P(PSTR("Modes: %d*%d=%uB\n"), sizeof(mode_ptr), _mode.size(), (_mode.capacity()*sizeof(mode_ptr)));
-  DEBUG_PRINTF_P(PSTR("Data: %d*%d=%uB\n"), sizeof(const char *), _modeData.size(), (_modeData.capacity()*sizeof(const char *)));
-  DEBUG_PRINTF_P(PSTR("Map: %d*%d=%uB\n"), sizeof(uint16_t), (int)customMappingSize, customMappingSize*sizeof(uint16_t));
+  DEBUG_PRINTF_P("Segments: %d -> %u/%dB\n", _segments.size(), size, Segment::getUsedSegmentData());
+  for (const Segment &seg : _segments) DEBUG_PRINTF_P("  Seg: %d,%d [A=%d, 2D=%d, RGB=%d, W=%d, CCT=%d]\n", seg.width(), seg.height(), seg.isActive(), seg.is2D(), seg.hasRGB(), seg.hasWhite(), seg.isCCT());
+  DEBUG_PRINTF_P("Effects: %u builtin (PROGMEM), %u custom (%uB)\n", (unsigned)MODE_COUNT, (unsigned)_customModes.size(), (unsigned)(_customModes.capacity()*sizeof(CustomMode)));
+  DEBUG_PRINTF_P("Map: %d*%d=%uB\n", sizeof(uint16_t), (int)customMappingSize, customMappingSize*sizeof(uint16_t));
 }
 #endif
 
@@ -2325,9 +2334,9 @@ void WS2812FX::printSize() {
 // WARNING: effect drawing has to be suspended (strip.suspend()) or must be called from loop() context
 bool WS2812FX::deserializeMap(unsigned n) {
   char fileName[32];
-  strcpy_P(fileName, PSTR("/ledmap"));
+  strcpy_P(fileName, "/ledmap");
   if (n) sprintf(fileName +7, "%d", n);
-  strcat_P(fileName, PSTR(".json"));
+  strcat(fileName, ".json");
   bool isFile = WLED_FS.exists(fileName);
 
   customMappingSize = 0; // prevent use of mapping if anything goes wrong
@@ -2346,22 +2355,22 @@ bool WS2812FX::deserializeMap(unsigned n) {
   if (!isFile || !requestJSONBufferLock(JSON_LOCK_LEDMAP)) return false;
 
   StaticJsonDocument<64> filter;
-  filter[F("width")]  = true;
-  filter[F("height")] = true;
+  filter["width"]  = true;
+  filter["height"] = true;
   if (!readObjectFromFile(fileName, nullptr, pDoc, &filter)) {
-    DEBUG_PRINTF_P(PSTR("ERROR Invalid ledmap in %s\n"), fileName);
+    DEBUG_PRINTF_P("ERROR Invalid ledmap in %s\n", fileName);
     releaseJSONBufferLock();
     return false; // if file does not load properly then exit
   } else
-    DEBUG_PRINTF_P(PSTR("Reading LED map from %s\n"), fileName);
+    DEBUG_PRINTF_P("Reading LED map from %s\n", fileName);
 
   JsonObject root = pDoc->as<JsonObject>();
   // if we are loading default ledmap (at boot) set matrix width and height from the ledmap (compatible with WLED MM ledmaps)
-  if (n == 0 && (!root[F("width")].isNull() || !root[F("height")].isNull())) {
-    Segment::maxWidth  = min(max(root[F("width")].as<int>(), 1), 255);
-    Segment::maxHeight = min(max(root[F("height")].as<int>(), 1), 255);
+  if (n == 0 && (!root["width"].isNull() || !root["height"].isNull())) {
+    Segment::maxWidth  = min(max(root["width"].as<int>(), 1), 255);
+    Segment::maxHeight = min(max(root["height"].as<int>(), 1), 255);
     isMatrix = true;
-    DEBUG_PRINTF_P(PSTR("LED map width=%d, height=%d\n"), Segment::maxWidth, Segment::maxHeight);
+    DEBUG_PRINTF_P("LED map width=%d, height=%d\n", Segment::maxWidth, Segment::maxHeight);
   }
   releaseJSONBufferLock();
 
@@ -2392,7 +2401,7 @@ bool WS2812FX::deserializeMap(unsigned n) {
       customMappingTable = static_cast<uint16_t*>(d_malloc(sizeof(uint16_t) * mapSize)); // prefer DRAM for speed
 
       if (customMappingTable) {
-        DEBUG_PRINTF_P(PSTR("ledmap allocated: %uB\n"), sizeof(uint16_t) * mapSize);
+        DEBUG_PRINTF_P("ledmap allocated: %uB\n", sizeof(uint16_t) * mapSize);
         memset(customMappingTable, 0xFF, sizeof(uint16_t) * mapSize); // pre-fill with "-1" i.e. unmapped pixel
 
         // second pass: fill matrix entries from file
@@ -2426,7 +2435,7 @@ bool WS2812FX::deserializeMap(unsigned n) {
         customMappingSize = mapSize;
         currentLedmap = n;
       } else {
-        DEBUG_PRINTLN(F("ERROR LED map allocation error."));
+        DEBUG_PRINTLN("ERROR LED map allocation error.");
       }
     }
     f.close(); // all done, close the file
@@ -2438,7 +2447,7 @@ bool WS2812FX::deserializeMap(unsigned n) {
 
     if (customMappingTable) {
       memset(customMappingTable, 0xFF, sizeof(uint16_t) * mapSize); // pre-fill with "-1" i.e. unmapped pixel
-      DEBUG_PRINTF_P(PSTR("ledmap allocated: %uB\n"), sizeof(uint16_t)*mapSize);
+      DEBUG_PRINTF_P("ledmap allocated: %uB\n", sizeof(uint16_t)*mapSize);
       File f = WLED_FS.open(fileName, "r");
       if (f && f.find("\"map\"")) { // advance to "map", readNextIntFromFile discards any chars up to the first number
         int value;
@@ -2452,16 +2461,16 @@ bool WS2812FX::deserializeMap(unsigned n) {
         f.close();
       }
     } else {
-      DEBUG_PRINTLN(F("ERROR LED map allocation error."));
+      DEBUG_PRINTLN("ERROR LED map allocation error.");
     }
   }
 
   #ifdef WLED_DEBUG
   if (customMappingSize) {
-    DEBUG_PRINT(F("Loaded ledmap:"));
+    DEBUG_PRINT("Loaded ledmap:");
     for (unsigned i=0; i<customMappingSize; i++) {
       if (!(i%Segment::maxWidth)) DEBUG_PRINTLN();
-      DEBUG_PRINTF_P(PSTR("%4d,"), customMappingTable[i] < 0xFFFFU ? customMappingTable[i] : -1);
+      DEBUG_PRINTF_P("%4d,", customMappingTable[i] < 0xFFFFU ? customMappingTable[i] : -1);
     }
     DEBUG_PRINTLN();
   }
