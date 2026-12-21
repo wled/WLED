@@ -26,7 +26,7 @@
 		function mustR(t)  { return !!(gT(t).c & 0x20); }           // Off refresh is mandatory
 		function fixedMap(t) { return t == 19 ? [4,4,4] : t == 21 ? [6,5,5] : null; } // WS2812_1CH_X3 (W,W,W) / WS2812_WWA (CW,WW,WW): mirrors resolveChannelLayout() in bus_wrapper.h
 		function isCst(n)  { return !!d.Sf["CBen"+n]?.checked; }  // per-bus channel/timing override enabled (any digital type)
-		function canCst(t) { return isDig(t) && !isD2P(t); }        // type supports the customize option (single-wire digital)
+		function canCst(t) { return isDig(t) && !isD2P(t) && !gT(t).rmt; } // type supports the customize option (single-wire digital, not RMT-only types with a fixed wire format)
 		function numPins(t){ return Math.max(gT(t).t.length, 1); }  // type length determines number of GPIO pins
 		function chrID(x)  { return String.fromCharCode((x<10?48:55)+x); }
 		function toNum(c)  { let n=c.charCodeAt(0); return (n>=48 && n<=57)?n-48:(n>=65 && n<=90)?n-55:0; } // convert char (0-9A-Z) to number (0-35)
@@ -786,6 +786,7 @@ ${cbRows}
 					if (sel.length == 0) { // ignore already updated
 						for (let type of d.ledTypes) {
 							if (!hasHub75 && type.t === "H") continue;
+							if (type.rmt && maxRMT == 0) continue; // RMT-only type on a platform without RMT
 							let opt = cE("option");
 							opt.value = type.i;
 							opt.text = type.n;
@@ -793,6 +794,7 @@ ${cbRows}
 							if (type.t != undefined && type.t != "") {
 								opt.setAttribute('data-type', type.t);
 							}
+							if (type.rmt) opt.setAttribute('data-rmt', 1);
 							sel.appendChild(opt);
 						}
 					}
@@ -1168,6 +1170,7 @@ Swap: <select id="xw${s}" name="XW${s}">
 				const disable = (q) => sel.querySelectorAll(q).forEach(o => o.disabled = true);
 				const enable  = (q) => sel.querySelectorAll(q).forEach(o => o.disabled = false);
 				enable('option'); // reset all first
+				if (curDriver !== 0) disable('option[data-rmt]'); // RMT-only types cannot be used on a parallel or BitBang bus
 				// Update LED type constraints for digital buses
 				if (isDig(curType) && !isD2P(curType)) {
 					// If this bus uses I2S and other I2S buses exist, restrict to same type
@@ -1242,6 +1245,11 @@ Swap: <select id="xw${s}" name="XW${s}">
 							bbOpt.disabled = true; // disable BitBang if limit reached
 							d.Sf["LD"+n].value = "0"; // fall back to RMT
 						}
+					}
+					if (gT(curType).rmt) { // RMT-only type: the firmware always uses RMT, so offer no other driver
+						parHwOpt.disabled = true;
+						if (bbOpt) bbOpt.disabled = true;
+						d.Sf["LD"+n].value = "0";
 					}
 					// else: unknown driver, leave as-is
 				}
