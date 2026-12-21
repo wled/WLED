@@ -54,8 +54,8 @@ String htmlEscape(const String& input) {
       case '<':  escaped += "&lt;";   break;
       case '>':  escaped += "&gt;";   break;
       case '"':  escaped += "&quot;"; break;
-      case '\'': escaped += "&#39;";   break;
-      default:   escaped += input[i];    break;
+      case '\'': escaped += "&#39;";  break;
+      default:   escaped += input[i]; break;
     }
   }
   return escaped;
