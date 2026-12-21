@@ -1624,10 +1624,10 @@ static const char _data_FX_MODE_2D_JACKOLANTERN[] PROGMEM = "Jack-o-Lantern@Mout
 static constexpr int TOP_FALL_OFF_SMOOTHING = 10; // divides peak fall velocity (pixel units per frame)
 
 struct VuMeterState {
-  uint16_t topLED;           // peak position in 8.8 fixed point (pixels)
+  uint32_t topLED;           // peak position in 8.8 fixed point (pixels); uint32 so SEGLEN>255 does not wrap
   int16_t  fallVelocity;     // peak fall velocity in 8.8 (can be negative for upward hop)
   uint16_t smoothBrightness; // bar brightness in 8.8 (0..255<<8)
-  uint16_t smoothBar;        // bar length in 8.8 fixed point (pixels)
+  uint32_t smoothBar;        // bar length in 8.8 fixed point (pixels); uint32 so SEGLEN>255 does not wrap
 };
 
 static void mode_vu_meter(void) {
@@ -1657,11 +1657,12 @@ static void mode_vu_meter(void) {
   const uint16_t volumeLevel = constrain((int)(*(float *)um_data->u_data[0]), 0, 255);
   const uint16_t volumeLevelScaled = (volumeLevel * sliderSensitivity) / 128; // 0..510
   // Peak marker needs one pixel of headroom; without it the bar may fill the segment.
-  const uint16_t maxBar = checkFallOff ? (SEGLEN - 1) : SEGLEN;
-  const uint16_t maxBar88 = maxBar << 8;
+  // 8.8 positions use uint32_t to allow longer segments than 512
+  const uint32_t maxBar = checkFallOff ? (SEGLEN - 1) : SEGLEN;
+  const uint32_t maxBar88 = maxBar << 8;
   // Map 0..255 input onto 0..maxBar in 8.8 (use min(scaled,255) so overshoot from sensitivity still saturates)
   const uint16_t volumeClamped = volumeLevelScaled > 255 ? 255 : volumeLevelScaled;
-  const uint16_t target88 = maxBar ? (uint16_t)(((uint32_t)volumeClamped * maxBar88) / 255) : 0;
+  const uint32_t target88 = maxBar ? ((uint32_t)volumeClamped * maxBar88) / 255 : 0;
 
   // Asymmetric 8.8 EMA: rise uses a stronger blend than fall. Slider still slows both;
   // smoothing=255 keeps a 1/256 step so the bar can still reach the target.
@@ -1670,7 +1671,7 @@ static void mode_vu_meter(void) {
   const uint16_t alpha = (delta > 0)
     ? (uint16_t)(256 - (sliderSmoothing >> 1))                 // grow: (256 - s/2) / 256
     : (uint16_t)max(1, (256 - sliderSmoothing) >> 1);           // fall: half the former rate
-  vuState->smoothBar = (uint16_t)((int32_t)vuState->smoothBar + (delta * alpha) / 256);
+  vuState->smoothBar = (uint32_t)((int32_t)vuState->smoothBar + (delta * alpha) / 256);
   if (vuState->smoothBar > maxBar88) vuState->smoothBar = maxBar88;
   const uint16_t amplitude = vuState->smoothBar >> 8;
 
