@@ -50,11 +50,11 @@ String htmlEscape(const String& input) {
   escaped.reserve(inputLen + 16); // normally only very few chars need escaping
   for (size_t i = 0; i < inputLen; i++) {
     switch (input[i]) {
-      case '&':  escaped += F("&amp;");  break;
-      case '<':  escaped += F("&lt;");   break;
-      case '>':  escaped += F("&gt;");   break;
-      case '"':  escaped += F("&quot;"); break;
-      case '\'': escaped += F("&#39;");   break;
+      case '&':  escaped += "&amp;";  break;
+      case '<':  escaped += "&lt;";   break;
+      case '>':  escaped += "&gt;";   break;
+      case '"':  escaped += "&quot;"; break;
+      case '\'': escaped += "&#39;";   break;
       default:   escaped += input[i];    break;
     }
   }
