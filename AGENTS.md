@@ -293,6 +293,7 @@ refer to detailed examples in `usermods/EXAMPLE/`, `usermods/user_fx/` and [in t
 - Don't call `Wire.begin()` in your `Usermod::setup()`, as this may break other usermods that need the I2C bus.
 - Don't allocate `Wire` I2C pins to the usermod - it would cause a pin conflict, as global I2C pins are already allocated to `PinOwner::HW_I2C`.
 - Use this pattern to check for an incomplete I2C setup: `if (i2c_scl<0 || i2c_sda<0) {enabled = false; return;}`.
+- **ESP8266: I2C slave mode is not available.** `pio-scripts/esp8266_iram_to_flash.py` moves the core's I2C slave handlers (`Twi::onTimer`, `onTwipEvent`, `reply`, `releaseBus`) from IRAM to flash, because WLED itself only uses I2C master mode. Do not call `Wire.begin(address)`, `Wire.onReceive()` or `Wire.onRequest()` on ESP8266.
 
 ### Usermod IDs
 
@@ -312,6 +313,12 @@ If none of the above apply, the usermod may omit `getId()` (or return the defaul
     * up to 2000 times/sec with few LEDs and little background activity,
     * between 20 and 300 times/second during high workload from effects and other usermods,
     * (worst case) down to 1-3 times/sec during FS activity or when serving lots of network API requests.
+
+### ESP8266 interrupt handlers
+
+- `pio-scripts/esp8266_iram_to_flash.py` moves the core's `schedule_function()` and `schedule_recurrent_function_us()` from IRAM to flash. Calling them from task context (`setup()`, `loop()`, callbacks) works as before.
+- **Do not call them from an ISR on ESP8266**, and do not use `attachScheduledInterrupt()` (it calls `schedule_function()` from its ISR). An ISR that runs flash code crashes if it fires while the flash cache is disabled, for example during a file system write.
+- Instead, set a `volatile` flag or counter in the ISR (declared `IRAM_ATTR`), and handle it in `loop()`.
 
 ### See Also
 * https://kno.wled.ge/advanced/custom-features/#usermods
