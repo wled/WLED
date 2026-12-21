@@ -448,6 +448,8 @@ void WLED::setup()
   } else {
     pDoc = new DynamicJsonDocument(JSON_BUFFER_SIZE);  // Use onboard RAM instead as a fallback
   }
+#elif defined(WLED_JSON_IN_IRAM)
+  pDoc = new IRAMDynamicJsonDocument(JSON_BUFFER_SIZE); // IRAM heap, falls back to DRAM
 #endif
 
 #if defined(ARDUINO_ARCH_ESP32)

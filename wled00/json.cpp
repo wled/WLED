@@ -1236,22 +1236,6 @@ void serializePins(JsonObject root)
   }
 }
 
-// deserializes mode names string into JsonArray
-// also removes effect data extensions (@...) from deserialised names
-void serializeModeNames(JsonArray arr)
-{
-  char lineBuffer[256];
-  for (size_t i = 0; i < strip.getModeCount(); i++) {
-    strncpy_P(lineBuffer, strip.getModeData(i), sizeof(lineBuffer)/sizeof(char)-1);
-    lineBuffer[sizeof(lineBuffer)/sizeof(char)-1] = '\0'; // terminate string
-    if (lineBuffer[0] != 0) {
-      char* dataPtr = strchr(lineBuffer,'@');
-      if (dataPtr) *dataPtr = 0; // terminate mode data after name
-      arr.add(lineBuffer);
-    }
-  }
-}
-
 // Writes a JSON-escaped string (with surrounding quotes) into dest[0..maxLen-1].
 // Returns bytes written, or 0 if the buffer was too small.
 static size_t writeJSONString(uint8_t* dest, size_t maxLen, const char* src) {
@@ -1288,23 +1272,68 @@ static size_t writeJSONStringElement(uint8_t* dest, size_t maxLen, const char* s
   return 1 + n;
 }
 
-// Generate a streamed JSON response for the mode data
+// Returns the part of a mode data string to send: the effect name (cut at '@') if names is true, else the data after '@'.
+// lineBuffer is modified in place.
+static const char* modeStringPart(char* lineBuffer, bool names) {
+  char* dataPtr = strchr(lineBuffer,'@');
+  if (names) {
+    if (dataPtr) *dataPtr = 0; // terminate mode name before data
+    return lineBuffer;
+  }
+  return dataPtr ? dataPtr + 1 : "";
+}
+
+// Adds the effect names to arr, one string per effect
+static void addModeNames(JsonArray arr) {
+  char lineBuffer[256];
+  for (size_t i = 0; i < strip.getModeCount(); i++) {
+    strncpy_P(lineBuffer, strip.getModeData(i), sizeof(lineBuffer)-1);
+    lineBuffer[sizeof(lineBuffer)-1] = '\0'; // terminate string
+    if (lineBuffer[0] == 0) continue;
+    modeStringPart(lineBuffer, true); // cuts lineBuffer after the name
+    arr.add(lineBuffer);              // char* (not const char*): ArduinoJson stores a copy
+  }
+}
+
+#ifdef WLED_JSON_IN_IRAM
+// Returns the effect names as one pre-formatted JSON array, to be added to the JSON document with serialized(), or an empty
+// String if there is not enough memory. Adding each name as a separate string makes ArduinoJson compare it against all strings
+// already in the pool (deduplication), which is slow when the pool is in the IRAM heap (emulated byte access).
+static String modeNamesRaw() {
+  String raw;
+  if (!raw.reserve(strip.getModeCount() * 12)) return String(); // average effect name incl. quotes and comma
+  bool ok = raw.concat('[');
+  char lineBuffer[256];
+  uint8_t escaped[2 * sizeof(lineBuffer) + 2]; // worst case: every char escaped, plus quotes
+  for (size_t i = 0; ok && i < strip.getModeCount(); i++) {
+    strncpy_P(lineBuffer, strip.getModeData(i), sizeof(lineBuffer)-1);
+    lineBuffer[sizeof(lineBuffer)-1] = '\0'; // terminate string
+    if (lineBuffer[0] == 0) continue;
+    size_t n = writeJSONString(escaped, sizeof(escaped), modeStringPart(lineBuffer, true));
+    if (raw.length() > 1) ok = raw.concat(',');
+    ok = ok && raw.concat((const char*)escaped, n);
+  }
+  if (!ok || !raw.concat(']')) return String();
+  return raw;
+}
+#endif
+
+// Generate a streamed JSON response for the mode data (names = false) or the effect names (names = true)
 // This uses sendChunked to send the reply in blocks based on how much fit in the outbound
 // packet buffer, minimizing the required state (ie. just the next index to send).  This
 // allows us to send an arbitrarily large response without using any significant amount of
 // memory (so no worries about buffer limits).
-void respondModeData(AsyncWebServerRequest* request) {
+static void respondModeStrings(AsyncWebServerRequest* request, bool names) {
   size_t fx_index = 0;
   request->sendChunked(FPSTR(CONTENT_TYPE_JSON),
-    [fx_index](uint8_t* data, size_t len, size_t) mutable {
+    [fx_index, names](uint8_t* data, size_t len, size_t) mutable {
       size_t bytes_written = 0;
       char lineBuffer[256];
       while (fx_index < strip.getModeCount()) {
         strncpy_P(lineBuffer, strip.getModeData(fx_index), sizeof(lineBuffer)-1); // Copy to stack buffer for strchr
         if (lineBuffer[0] != 0) {
           lineBuffer[sizeof(lineBuffer)-1] = '\0'; // terminate string (only needed if strncpy filled the buffer)
-          const char* dataPtr = strchr(lineBuffer,'@'); // Find '@', if there is one
-          size_t mode_bytes = writeJSONStringElement(data, len, dataPtr ? dataPtr + 1 : "");
+          size_t mode_bytes = writeJSONStringElement(data, len, modeStringPart(lineBuffer, names));
           if (mode_bytes == 0) break;  // didn't fit; break loop and try again next packet
           if (fx_index == 0) *data = '[';
           data += mode_bytes;
@@ -1353,7 +1382,7 @@ class LockedJsonResponse: public AsyncJsonResponse {
 void serveJson(AsyncWebServerRequest* request)
 {
   enum class json_target {
-    all, state, info, state_info, nodes, effects, palettes, networks, config, pins
+    all, state, info, state_info, nodes, palettes, networks, config, pins
   };
   json_target subJson = json_target::all;
 
@@ -1362,9 +1391,9 @@ void serveJson(AsyncWebServerRequest* request)
   else if (url.indexOf("info")     > 0) subJson = json_target::info;
   else if (url.indexOf("si")       > 0) subJson = json_target::state_info;
   else if (url.indexOf("nodes") > 0) subJson = json_target::nodes;
-  else if (url.indexOf("eff")   > 0) subJson = json_target::effects;
+  else if (url.indexOf("eff")   > 0) { respondModeStrings(request, true); return; }
   else if (url.indexOf("palx")  > 0) subJson = json_target::palettes;
-  else if (url.indexOf("fxda")  > 0) { respondModeData(request); return; }
+  else if (url.indexOf("fxda")  > 0) { respondModeStrings(request, false); return; }
   else if (url.indexOf("net")   > 0) subJson = json_target::networks;
   else if (url.indexOf("cfg")   > 0) subJson = json_target::config;
   else if (url.indexOf("pins")  > 0) subJson = json_target::pins;
@@ -1389,7 +1418,7 @@ void serveJson(AsyncWebServerRequest* request)
   }
   // releaseJSONBufferLock() will be called when "response" is destroyed (from AsyncWebServer)
   // make sure you delete "response" if no "request->send(response);" is made
-  LockedJsonResponse *response = new LockedJsonResponse(pDoc, subJson==json_target::effects); // will clear and convert JsonDocument into JsonArray if necessary
+  LockedJsonResponse *response = new LockedJsonResponse(pDoc, false); // will clear the JsonDocument
 
   JsonVariant lDoc = response->getRoot();
 
@@ -1403,8 +1432,6 @@ void serveJson(AsyncWebServerRequest* request)
       serializeNodes(lDoc); break;
     case json_target::palettes:
       serializePalettes(lDoc, request->hasParam(F("page")) ? max(0L, request->getParam(F("page"))->value().toInt()) : 0); break; // page parameter must not be negative
-    case json_target::effects:
-      serializeModeNames(lDoc); break;
     case json_target::networks:
       serializeNetworks(lDoc); break;
     case json_target::config:
@@ -1419,8 +1446,12 @@ void serveJson(AsyncWebServerRequest* request)
       serializeInfo(info);
       if (subJson == json_target::all)
       {
-        JsonArray effects = lDoc.createNestedArray("effects");
-        serializeModeNames(effects); // remove WLED-SR extensions from effect names
+        #ifdef WLED_JSON_IN_IRAM
+        String raw = modeNamesRaw();
+        if (raw.length()) lDoc["effects"] = serialized(raw);
+        else
+        #endif
+        addModeNames(lDoc.createNestedArray("effects")); // effect names without WLED-SR extensions
         lDoc["palettes"] = serialized((const __FlashStringHelper*)JSON_palette_names);
       }
       //lDoc["m"] = lDoc.memoryUsage(); // JSON buffer usage, for remote debugging
