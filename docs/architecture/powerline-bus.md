@@ -17,15 +17,15 @@ wire. A draft power stage is in the same repository (`docs/hardware/`).
 
 One packet per LED: marker, then 35 bits LSB first (`1 1`, 9-bit address 1..N, R, G, B). The first start bit of the
 first packet of a frame is stretched (70 µs). A frame of 300 LEDs takes about 101 ms.
-Bit timings are the normal LED timing fields (customizable in the LED settings, scaled by the bus speed factor). The
-marker and sync timings scale with `t0h`; their nominal values are in `WLEDpixelBus_Powerline.h`.
+Bit timings come from the type's timing table and are scaled by the bus speed factor. The marker and sync timings scale
+with `t0h` (limited to 5x); their nominal values are in `WLEDpixelBus_Powerline.h`.
 
 ## Implementation
 - `WLEDpixelBus_Powerline.h`: packet layout (pure integer code, no hardware dependency).
 - `RmtHiDriver.cpp`: powerline mode of the high-priority RMT driver. The ISR expands 3 source bytes (R, G, B) per LED
   into 36 RMT items while refilling the channel memory, so no per-frame item buffer is needed.
 - `WLEDpixelBus_RMT.cpp`: builds the marker and sync items and installs the driver in powerline mode.
-- `bus_wrapper.h`: wire order R, G, B; the type is RMT only (no I2S/bit-bang fallback, the stream needs a third symbol). Leave the color order setting at its default (GRB): with that setting a red pixel is sent as bytes R=255, G=0, B=0 (checked on the wire; the RGB setting swaps red and green).
+- `bus_wrapper.h`: `resolveBusConfigLayout()` resets any customized wire layout (channel map, 16 bit, prefix/suffix, inversion) and limits the length to 511 LEDs; wire order R, G, B; the type is RMT only (no I2S/bit-bang fallback, the stream needs a third symbol). Leave the color order setting at its default (GRB): with that setting a red pixel is sent as bytes R=255, G=0, B=0 (checked on the wire; the RGB setting swaps red and green).
 - `ledtypes.jsonc`: entry for the settings UI.
 
 ## Power enable

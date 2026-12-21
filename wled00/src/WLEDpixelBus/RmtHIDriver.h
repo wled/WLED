@@ -28,7 +28,8 @@ namespace RmtHiDriver {
 
   // Install the driver for the powerline protocol (see WLEDpixelBus_Powerline.h): the source buffer holds 3 bytes
   // (R, G, B) per LED, the ISR expands each LED to one packet of RMT items. marker/sync are RMT item words.
-  esp_err_t InstallPowerline(uint8_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t rmtMarker, uint32_t rmtSync, uint32_t reset, uint8_t blocksToUse = 1);
+  // bytesPerPixel is the stride of the source buffer (3 for the RGB packet layout).
+  esp_err_t InstallPowerline(uint8_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t rmtMarker, uint32_t rmtSync, uint32_t reset, uint8_t bytesPerPixel, uint8_t blocksToUse = 1);
 
   // Remove the driver on a specific channel
   esp_err_t Uninstall(uint8_t channel);
