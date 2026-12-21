@@ -90,9 +90,9 @@ uint8_t gammaCorrect(uint8_t value, float gamma);
 <!-- HUMAN_ONLY_START -->
   This ensures repeated strings are stored efficiently in flash memory, reducing RAM usage on both ESP32 and ESP8266 platforms.
   On **ESP32**, `PROGMEM` is a no-op and string literals already reside in flash/rodata, so `F()` yields little RAM benefit but remains harmless (it satisfies `__FlashStringHelper*` overloads that some APIs expect).
+<!-- HUMAN_ONLY_END -->
   All regular string literals are stored in flash on ESP8266 via the esp8266_str_to_flash.py script and `NON32XFER_HANDLER` macro.
   Hottest-path string literals may be explicitly kept in DRAM using the `KEEP_IN_DRAM` list in this script.
-<!-- HUMAN_ONLY_END -->
 
 ```cpp
   DEBUG_PRINTLN("WS client connected.");  // string stays in flash, not RAM on ESP8266

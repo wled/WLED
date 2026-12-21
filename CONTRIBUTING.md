@@ -262,6 +262,7 @@ Don't stress too much about style! When in doubt, just match the style in the fi
 
 Our review bot (coderabbit) has learned lots of detailed guides and hints - it will suggest them automatically when you submit a PR for review.
 If you are curious, these are the detailed guides:
+
 * [C++ Coding](docs/cpp.instructions.md)
 * [WebUi: HTML, JS, CSS](docs/web.instructions.md)
 
@@ -294,7 +295,6 @@ if (a == b)
   doStuff(a);
 }
 ```
-
 
 There should always be a space between a keyword and its condition and between the condition and brace.  
 Within the condition, no space should be between the parenthesis and variables.  
