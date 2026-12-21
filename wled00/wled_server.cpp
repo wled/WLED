@@ -68,21 +68,11 @@ static bool isIp(const String &str) {
   return true;
 }
 
-static bool inSubnet(const IPAddress &ip, const IPAddress &subnet, const IPAddress &mask) {
-  return (((uint32_t)ip & (uint32_t)mask) == ((uint32_t)subnet & (uint32_t)mask));
-}
-
-// same network as WLED: station/Ethernet subnet, or the WLED AP subnet while the AP is active
-bool inSameSubnet(const IPAddress &client) {
-  return inSubnet(client, WLEDNetwork.localIP(), WLEDNetwork.subnetMask())
-      || (apActive && inSubnet(client, IPAddress(4,3,2,0), IPAddress(255,255,255,0)));
-}
-
-static bool inLocalSubnet(const IPAddress &client) {
-  return  inSubnet(client, IPAddress(10,0,0,0),    IPAddress(255,0,0,0))                  // 10.x.x.x
-      ||  inSubnet(client, IPAddress(192,168,0,0), IPAddress(255,255,0,0))                // 192.168.x.x
-      ||  inSubnet(client, IPAddress(172,16,0,0),  IPAddress(255,240,0,0))                // 172.16.x.x
-      ||  inSameSubnet(client);                                                           // same subnet as WLED device or WLED AP
+// client of this request is on the network of the interface it arrived on (or, with allowPrivateRanges, any private address)
+static bool isRequestFromLocalClient(AsyncWebServerRequest *request, bool allowPrivateRanges = false) {
+  const IPAddress client = request->client()->remoteIP();
+  const IPAddress local = request->client()->localIP();
+  return isLocalClient(client, local, allowPrivateRanges);
 }
 
 /*
@@ -110,7 +100,7 @@ static bool inLocalSubnet(const IPAddress &client) {
 // locates "host[:port]" in an Origin or Referer URL, e.g. "http://wled.local:8080/path" -> "wled.local:8080"
 // returns its length (0 if not found) and sets *host to its start within url
 static size_t getUrlHost(const char *url, const char **host) {
-  const char *p = strstr_P(url, PSTR("://"));
+  const char *p = strstr_P(url, "://");
   if (!p) return 0;
   *host = p + 3;
   return strcspn(*host, "/?#");
@@ -137,11 +127,11 @@ static bool hasLocalHostSuffix(const char *host, size_t len) {
 
 // true for host names / addresses that cannot belong to a public website: private, loopback and link-local IPs,
 // names with a local-only suffix (see localHostSuffixes) and single-label names (e.g. "wled").
-// host is not null-terminated and may include a port.
-static bool isLocalHost(const char *host, size_t len) {
+// host is not null-terminated and may include a port. local is the address the request arrived on.
+static bool isLocalHost(const char *host, size_t len, const IPAddress &local) {
   if (len == 0) return false;
   if (host[0] == '[') { // IPv6 literal (browsers send it in compressed lowercase form), prep for eventual IPv6 support
-    if (len >= 5 && strncmp_P(host, PSTR("[::1]"), 5) == 0) return true; // loopback
+    if (len >= 5 && strncmp_P(host, "[::1]", 5) == 0) return true; // loopback
     char *end;
     unsigned long hextet = strtoul(host + 1, &end, 16); // first 16 bits of the address
     if (*end != ':' || end - host > 5) return false;
@@ -159,9 +149,8 @@ static bool isLocalHost(const char *host, size_t len) {
   buf[len] = '\0';
   IPAddress ip;
   if (strspn(buf, "0123456789.") != len || !ip.fromString(buf)) return false; // only IPv4 literals
-  return inLocalSubnet(ip)
-      || inSubnet(ip, IPAddress(127,0,0,0),   IPAddress(255,0,0,0))    // loopback
-      || inSubnet(ip, IPAddress(169,254,0,0), IPAddress(255,255,0,0)); // link-local
+  return isLocalClient(ip, local, true) // private, link-local, or same subnet as the receiving interface
+      || ip[0] == 127;                   // loopback
 }
 
 // Check whether a request to a sensitive endpoint may be a cross-site request forgery.
@@ -170,7 +159,7 @@ static bool isLocalHost(const char *host, size_t len) {
 bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence) {
   // same-origin, same-site or none (user-initiated navigation, e.g. typed URL or bookmark); only sent to secure origins
   const AsyncWebHeader *fetchSite = request->getHeader(F("Sec-Fetch-Site"));
-  if (fetchSite && strcmp_P(fetchSite->value().c_str(), PSTR("cross-site")) != 0) return true;
+  if (fetchSite && strcmp_P(fetchSite->value().c_str(), "cross-site") != 0) return true;
   const AsyncWebHeader *src = request->getHeader(F("Origin"));
   if (!src) src = request->getHeader(F("Referer"));
   if (!src) {
@@ -182,10 +171,10 @@ bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence) {
       const AsyncWebHeader *host = request->getHeader(F("Host"));
       bool isIpAddress = srcHost[0] == '[' || strspn(srcHost, "0123456789.:") == srcLen; // IPv4[:port] or [IPv6]
       if (isIpAddress && host && host->value().length() == srcLen && strncasecmp(srcHost, host->value().c_str(), srcLen) == 0) return true; // same origin by (public) IP address; host names must be local (DNS rebinding)
-      if (isLocalHost(srcHost, srcLen)) return true; // other service on the local network
+      if (isLocalHost(srcHost, srcLen, request->client()->localIP())) return true; // other service on the local network
     }
   }
-  DEBUG_PRINTF_P(PSTR("Block possible CSRF to %s from %s\n"), request->url().c_str(), src ? src->value().c_str() : "(no origin)");
+  DEBUG_PRINTF_P("Block possible CSRF to %s from %s\n", request->url().c_str(), src ? src->value().c_str() : "(no origin)");
   return false;
 }
 
@@ -194,7 +183,7 @@ bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence) {
  */
 
 static void generateEtag(char *etag, uint16_t eTagSuffix) {
-  sprintf_P(etag, PSTR("%u-%02x-%04x"), WEB_BUILD_TIME, cacheInvalidate, eTagSuffix);
+  sprintf_P(etag, "%u-%02x-%04x", WEB_BUILD_TIME, cacheInvalidate, eTagSuffix);
 }
 
 static void setStaticContentCacheHeaders(AsyncWebServerResponse *response, int code, uint16_t eTagSuffix = 0) {
@@ -205,13 +194,13 @@ static void setStaticContentCacheHeaders(AsyncWebServerResponse *response, int c
   #ifndef WLED_DEBUG
   // this header name is misleading, "no-cache" will not disable cache,
   // it just revalidates on every load using the "If-None-Match" header with the last ETag value
-  response->addHeader(FPSTR(s_cache_control), F("no-cache"));
+  response->addHeader(FPSTR(s_cache_control), "no-cache");
   #else
-  response->addHeader(FPSTR(s_cache_control), F("no-store,max-age=0"));  // prevent caching if debug build
+  response->addHeader(FPSTR(s_cache_control), "no-store,max-age=0");  // prevent caching if debug build
   #endif
   char etag[32];
   generateEtag(etag, eTagSuffix);
-  response->addHeader(F("ETag"), etag);
+  response->addHeader("ETag", etag);
 }
 
 static bool handleIfNoneMatchCacheHeader(AsyncWebServerRequest *request, int code, uint16_t eTagSuffix = 0) {
@@ -249,7 +238,7 @@ static void handleStaticContent(AsyncWebServerRequest *request, const String &pa
   if (path != "" && handleFileRead(request, path)) return;
   if (handleIfNoneMatchCacheHeader(request, code, eTagSuffix)) return;
   AsyncWebServerResponse *response = request->beginResponse_P(code, contentType, content, len);
-  if (gzip) response->addHeader(FPSTR(s_content_enc), F("gzip"));
+  if (gzip) response->addHeader(FPSTR(s_content_enc), "gzip");
   setStaticContentCacheHeaders(response, code, eTagSuffix);
   request->send(response);
 }
@@ -258,20 +247,20 @@ static void handleStaticContent(AsyncWebServerRequest *request, const String &pa
 static String dmxProcessor(const String& var)
 {
   String mapJS;
-  if (var == F("DMXVARS")) {
-    mapJS += F("\nCN=");
+  if (var == "DMXVARS") {
+    mapJS += "\nCN=";
     mapJS += String(DMXChannels);
-    mapJS += F(";\nCS=");
+    mapJS += ";\nCS=";
     mapJS += String(DMXStart);
-    mapJS += F(";\nCG=");
+    mapJS += ";\nCG=";
     mapJS += String(DMXGap);
-    mapJS += F(";\nLC=");
+    mapJS += ";\nLC=";
     mapJS += String(strip.getLengthTotal());
-    mapJS += F(";\nvar CH=[");
+    mapJS += ";\nvar CH=[";
     for (int i=0; i<15; i++) {
       mapJS += String(DMXFixtureMap[i]) + ',';
     }
-    mapJS += F("0];");
+    mapJS += "0];";
   }
   return mapJS;
 }
@@ -281,29 +270,29 @@ static String msgProcessor(const String& var)
 {
   if (var == "MSG") {
     String messageBody = messageHead;
-    messageBody += F("</h2>");
+    messageBody += "</h2>";
     messageBody += messageSub;
     uint32_t optt = optionType;
 
     if (optt < 60) //redirect to settings after optionType seconds
     {
-      messageBody += F("<script>setTimeout(RS,");
+      messageBody += "<script>setTimeout(RS,";
       messageBody += String(optt*1000);
-      messageBody += F(")</script>");
+      messageBody += ")</script>";
     } else if (optt < 120) //redirect back after optionType-60 seconds, unused
     {
       //messageBody += "<script>setTimeout(B," + String((optt-60)*1000) + ")</script>";
     } else if (optt < 180) //reload parent after optionType-120 seconds
     {
-      messageBody += F("<script>setTimeout(RP,");
+      messageBody += "<script>setTimeout(RP,";
       messageBody += String((optt-120)*1000);
-      messageBody += F(")</script>");
+      messageBody += ")</script>";
     } else if (optt == 253)
     {
-      messageBody += F("<br><br><form action=/settings><button class=\"bt\" type=submit>Back</button></form>"); //button to settings
+      messageBody += "<br><br><form action=/settings><button class=\"bt\" type=submit>Back</button></form>"; //button to settings
     } else if (optt == 254)
     {
-      messageBody += F("<br><br><button type=\"button\" class=\"bt\" onclick=\"B()\">Back</button>");
+      messageBody += "<br><br><button type=\"button\" class=\"bt\" onclick=\"B()\">Back</button>";
     }
     return messageBody;
   }
@@ -331,7 +320,7 @@ static void handleUpload(AsyncWebServerRequest *request, const String& filename,
     }
 
     request->_tempFile = WLED_FS.open(finalname, "w");
-    DEBUG_PRINTF_P(PSTR("Uploading %s\n"), finalname.c_str());
+    DEBUG_PRINTF_P("Uploading %s\n", finalname.c_str());
     if (finalname.equals(FPSTR(getPresetsFileName()))) presetsModifiedTime = toki.second();
   }
   if (len) {
@@ -339,12 +328,12 @@ static void handleUpload(AsyncWebServerRequest *request, const String& filename,
   }
   if (isFinal) {
     request->_tempFile.close();
-    if (filename.indexOf(F("cfg.json")) >= 0) { // check for filename with or without slash
+    if (filename.indexOf("cfg.json") >= 0) { // check for filename with or without slash
       doReboot = true;
-      request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("Config restore ok.\nRebooting..."));
+      request->send(200, FPSTR(CONTENT_TYPE_PLAIN), "Config restore ok.\nRebooting...");
     } else {
-      if (filename.indexOf(F("palette")) >= 0 && filename.indexOf(F(".json")) >= 0) loadCustomPalettes();
-      request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("File Uploaded!"));
+      if (filename.indexOf("palette") >= 0 && filename.indexOf(".json") >= 0) loadCustomPalettes();
+      request->send(200, FPSTR(CONTENT_TYPE_PLAIN), "File Uploaded!");
     }
     cacheInvalidate++;
     updateFSInfo(); // refresh memory usage info
@@ -356,7 +345,7 @@ static const char _edit_htm[] PROGMEM = "/edit.htm";
 static void createEditHandler() {
   if (editHandler != nullptr) server.removeHandler(editHandler);
 
-  editHandler = &server.on(F("/edit"), static_cast<WebRequestMethod>(HTTP_GET), [](AsyncWebServerRequest *request) {
+  editHandler = &server.on("/edit", static_cast<WebRequestMethod>(HTTP_GET), [](AsyncWebServerRequest *request) {
     // PIN check for GET/DELETE, for POST it is done in handleUpload()
     if (!correctPIN) {
       serveMessage(request, 401, FPSTR(s_accessdenied), FPSTR(s_unlock_cfg), 254);
@@ -378,7 +367,7 @@ static void createEditHandler() {
       bool first = true;
       AsyncResponseStream* response = request->beginResponseStream(FPSTR(CONTENT_TYPE_JSON));
       response->addHeader(FPSTR(s_cache_control), FPSTR(s_no_store));
-      response->addHeader(FPSTR(s_expires), F("0"));
+      response->addHeader(FPSTR(s_expires), "0");
       response->write('[');
 
       File rootdir = WLED_FS.open("/", "r");
@@ -391,9 +380,9 @@ static void createEditHandler() {
         }
         if (!first) response->write(',');
         first = false;
-        response->print(F("{\"name\":\""));
+        response->print("{\"name\":\"");
         printEscapedString(*response, name.c_str());
-        response->printf_P(PSTR("\",\"type\":\"file\",\"size\":%u}"), rootfile.size());
+        response->printf_P("\",\"type\":\"file\",\"size\":%u}", rootfile.size());
         rootfile = rootdir.openNextFile();
       }
       rootfile.close();
@@ -406,7 +395,7 @@ static void createEditHandler() {
     String path = request->arg(FPSTR(s_path)); // remaining functions expect a path
 
     if (path.length() == 0) {
-      request->send(400, FPSTR(CONTENT_TYPE_PLAIN), F("Missing path"));
+      request->send(400, FPSTR(CONTENT_TYPE_PLAIN), "Missing path");
       return;
     }
 
@@ -440,15 +429,15 @@ static void createEditHandler() {
         return;
       }
       if (!WLED_FS.remove(path))
-        request->send(500, FPSTR(CONTENT_TYPE_PLAIN), F("Delete failed"));
+        request->send(500, FPSTR(CONTENT_TYPE_PLAIN), "Delete failed");
       else
-        request->send(200, FPSTR(CONTENT_TYPE_PLAIN), F("File deleted"));
+        request->send(200, FPSTR(CONTENT_TYPE_PLAIN), "File deleted");
       updateFSInfo(); // refresh memory usage info
       return;
     }
 
     // unrecognized func
-    request->send(400, FPSTR(CONTENT_TYPE_PLAIN), F("Invalid function"));
+    request->send(400, FPSTR(CONTENT_TYPE_PLAIN), "Invalid function");
   });
 }
 
@@ -458,10 +447,10 @@ static bool captivePortal(AsyncWebServerRequest *request)
   if (!request->hasHeader(F("Host"))) return false;
 
   String hostH = request->getHeader(F("Host"))->value();
-  if (!isIp(hostH) && hostH.indexOf(F("wled.me")) < 0 && hostH.indexOf(cmDNS) < 0 && hostH.indexOf(':') < 0) {
-    DEBUG_PRINTLN(F("Captive portal"));
+  if (!isIp(hostH) && hostH.indexOf("wled.me") < 0 && hostH.indexOf(cmDNS) < 0 && hostH.indexOf(':') < 0) {
+    DEBUG_PRINTLN("Captive portal");
     AsyncWebServerResponse *response = request->beginResponse(302);
-    response->addHeader(F("Location"), F("http://4.3.2.1"));
+    response->addHeader("Location", "http://4.3.2.1");
     request->send(response);
     return true;
   }
@@ -471,18 +460,18 @@ static bool captivePortal(AsyncWebServerRequest *request)
 void initServer()
 {
   //CORS compatiblity
-  DefaultHeaders::Instance().addHeader(F("Access-Control-Allow-Origin"), "*");
-  DefaultHeaders::Instance().addHeader(F("Access-Control-Allow-Methods"), "*");
-  DefaultHeaders::Instance().addHeader(F("Access-Control-Allow-Headers"), "*");
+  DefaultHeaders::Instance().addHeader("Access-Control-Allow-Origin", "*");
+  DefaultHeaders::Instance().addHeader("Access-Control-Allow-Methods", "*");
+  DefaultHeaders::Instance().addHeader("Access-Control-Allow-Headers", "*");
 
 #ifdef WLED_ENABLE_WEBSOCKETS
   #ifndef WLED_DISABLE_2D 
-  server.on(F("/liveview2D"), HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/liveview2D", HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, "", 200, FPSTR(CONTENT_TYPE_HTML), PAGE_liveviewws2D, PAGE_liveviewws2D_length);
   });
   #endif
 #endif
-  server.on(F("/liveview"), HTTP_GET, [](AsyncWebServerRequest *request) {
+  server.on("/liveview", HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, "", 200, FPSTR(CONTENT_TYPE_HTML), PAGE_liveview, PAGE_liveview_length);
   });
 
@@ -505,7 +494,7 @@ void initServer()
 #endif
 
   //settings page
-  server.on(F("/settings"), HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/settings", HTTP_GET, [](AsyncWebServerRequest *request){
     serveSettings(request);
   });
 
@@ -517,7 +506,7 @@ void initServer()
 
   static const char _favicon_ico[] PROGMEM = "/favicon.ico";
   server.on(_favicon_ico, HTTP_GET, [](AsyncWebServerRequest *request) {
-    handleStaticContent(request, FPSTR(_favicon_ico), 200, F("image/x-icon"), favicon, favicon_length, false);
+    handleStaticContent(request, FPSTR(_favicon_ico), 200, "image/x-icon", favicon, favicon_length, false);
   });
 
   static const char _skin_css[] PROGMEM = "/skin.css";
@@ -527,16 +516,16 @@ void initServer()
     request->send(response);
   });
 
-  server.on(F("/welcome"), HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/welcome", HTTP_GET, [](AsyncWebServerRequest *request){
     serveSettings(request);
   });
 
-  server.on(F("/reset"), HTTP_GET, [](AsyncWebServerRequest *request){
-    serveMessage(request, 200, FPSTR(s_rebooting), F("Please wait ~10 seconds."), 131);
+  server.on("/reset", HTTP_GET, [](AsyncWebServerRequest *request){
+    serveMessage(request, 200, FPSTR(s_rebooting), "Please wait ~10 seconds.", 131);
     doReboot = true;
   });
 
-  server.on(F("/settings"), HTTP_POST, [](AsyncWebServerRequest *request){
+  server.on("/settings", HTTP_POST, [](AsyncWebServerRequest *request){
     serveSettings(request, true);
   });
 
@@ -564,7 +553,7 @@ void initServer()
     if (root.containsKey("pin") && isTrustedSource(request)) checkSettingsPIN(root["pin"].as<const char*>());
 
     const String& url = request->url();
-    isConfig = url.indexOf(F("cfg")) > -1;
+    isConfig = url.indexOf("cfg") > -1;
     if (!isConfig) {
       /*
       #ifdef WLED_DEBUG
@@ -574,8 +563,8 @@ void initServer()
       #endif
       */
       #ifdef WLED_ENABLE_PRESET_CSRF_BLOCK
-      const char *win = root[F("win")] | "";
-      if ((!root[F("psave")].isNull() || !root[F("pdel")].isNull() || strstr_P(win, PSTR("PS="))) && !isTrustedSource(request)) {
+      const char *win = root["win"] | "";
+      if ((!root["psave"].isNull() || !root["pdel"].isNull() || strstr_P(win, "PS=")) && !isTrustedSource(request)) {
         releaseJSONBufferLock();
         serveJsonError(request, 403, ERR_DENIED); // cross-site preset save/delete blocked
         return;
@@ -611,19 +600,19 @@ void initServer()
         configNeedsWrite = true; //Save new settings to FS
       }
     }
-    request->send(200, CONTENT_TYPE_JSON, F("{\"success\":true}"));
+    request->send(200, CONTENT_TYPE_JSON, "{\"success\":true}");
   }, JSON_BUFFER_SIZE);
   server.addHandler(handler);
 
-  server.on(F("/version"), HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/version", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, FPSTR(CONTENT_TYPE_PLAIN), (String)VERSION);
   });
 
-  server.on(F("/uptime"), HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/uptime", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, FPSTR(CONTENT_TYPE_PLAIN), (String)millis());
   });
 
-  server.on(F("/freeheap"), HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/freeheap", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send(200, FPSTR(CONTENT_TYPE_PLAIN), (String)getFreeHeapSize());
   });
 
@@ -633,11 +622,11 @@ void initServer()
   });
 #endif
 
-  server.on(F("/teapot"), HTTP_GET, [](AsyncWebServerRequest *request){
-    serveMessage(request, 418, F("418. I'm a teapot."), F("(Tangible Embedded Advanced Project Of Twinkling)"), 254);
+  server.on("/teapot", HTTP_GET, [](AsyncWebServerRequest *request){
+    serveMessage(request, 418, "418. I'm a teapot.", "(Tangible Embedded Advanced Project Of Twinkling)", 254);
   });
 
-  server.on(F("/upload"), HTTP_POST, [](AsyncWebServerRequest *request) {},
+  server.on("/upload", HTTP_POST, [](AsyncWebServerRequest *request) {},
         [](AsyncWebServerRequest *request, const String& filename, size_t index, uint8_t *data,
                       size_t len, bool isFinal) {handleUpload(request, filename, index, data, len, isFinal);}
   );
@@ -661,14 +650,14 @@ void initServer()
         request->deferResponse();
       } else if (ota_result.first == OTAResultStatus::Ready) {
         if (ota_result.second.length() > 0) {
-          serveMessage(request, 500, F("Update failed!"), ota_result.second, 254);
+          serveMessage(request, 500, "Update failed!", ota_result.second, 254);
         } else {
-          serveMessage(request, 200, F("Update successful!"), FPSTR(s_rebooting), 131);
+          serveMessage(request, 200, "Update successful!", FPSTR(s_rebooting), 131);
         }
       }
     } else {
       // No context structure - something's gone horribly wrong
-      serveMessage(request, 500, F("Update failed!"), F("Internal server fault"), 254);
+      serveMessage(request, 500, "Update failed!", "Internal server fault", 254);
     }
   },[](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool isFinal){
     if (index == 0) { 
@@ -678,10 +667,9 @@ void initServer()
       }
 
       // Privilege checks
-      IPAddress client  = request->client()->remoteIP();
-      if (((otaSameSubnet && !inSameSubnet(client)) && !strlen(settingsPIN)) || (!otaSameSubnet && !inLocalSubnet(client))) {        
-        DEBUG_PRINTLN(F("Attempted OTA update from different/non-local subnet!"));
-        serveMessage(request, 401, FPSTR(s_accessdenied), F("Client is not on local subnet."), 254);
+      if (((otaSameSubnet && !isRequestFromLocalClient(request)) && !strlen(settingsPIN)) || (!otaSameSubnet && !isRequestFromLocalClient(request, true))) {
+        DEBUG_PRINTLN("Attempted OTA update from different/non-local subnet!");
+        serveMessage(request, 401, FPSTR(s_accessdenied), "Client is not on local subnet.", 254);
         setOTAReplied(request);
         return;
       }
@@ -706,7 +694,7 @@ void initServer()
   });
 #else
   const auto notSupported = [](AsyncWebServerRequest *request){
-    serveMessage(request, 501, FPSTR(s_notimplemented), F("This build does not support OTA update."), 254);
+    serveMessage(request, 501, FPSTR(s_notimplemented), "This build does not support OTA update.", 254);
   };
   server.on(_update, HTTP_GET, notSupported);
   server.on(_update, HTTP_POST, notSupported, [](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool isFinal){});
@@ -714,27 +702,31 @@ void initServer()
 
 #if defined(ARDUINO_ARCH_ESP32) && !defined(WLED_DISABLE_OTA)
   // ESP32 bootloader update endpoint
-  server.on(F("/updatebootloader"), HTTP_POST, [](AsyncWebServerRequest *request){
+  server.on("/updatebootloader", HTTP_POST, [](AsyncWebServerRequest *request){
     if (request->_tempObject) {
       auto bootloader_result = getBootloaderOTAResult(request);
       if (bootloader_result.first) {
         if (bootloader_result.second.length() > 0) {
-          serveMessage(request, 500, F("Bootloader update failed!"), bootloader_result.second, 254);
+          serveMessage(request, 500, "Bootloader update failed!", bootloader_result.second, 254);
         } else {
-          serveMessage(request, 200, F("Bootloader updated successfully!"), FPSTR(s_rebooting), 131);
+          serveMessage(request, 200, "Bootloader updated successfully!", FPSTR(s_rebooting), 131);
         }
       }
     } else {
       // No context structure - something's gone horribly wrong
-      serveMessage(request, 500, F("Bootloader update failed!"), F("Internal server fault"), 254);
+      serveMessage(request, 500, "Bootloader update failed!", "Internal server fault", 254);
     }
   },[](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool isFinal){
     if (index == 0) {
+      // Allocate the context structure
+      if (!initBootloaderOTA(request)) {
+        return; // Error will be dealt with after upload in response handler, above
+      }
+
       // Privilege checks
-      IPAddress client = request->client()->remoteIP();
-      if (((otaSameSubnet && !inSameSubnet(client)) && !strlen(settingsPIN)) || (!otaSameSubnet && !inLocalSubnet(client))) {
-        DEBUG_PRINTLN(F("Attempted bootloader update from different/non-local subnet!"));
-        serveMessage(request, 401, FPSTR(s_accessdenied), F("Client is not on local subnet."), 254);
+      if (((otaSameSubnet && !isRequestFromLocalClient(request)) && !strlen(settingsPIN)) || (!otaSameSubnet && !isRequestFromLocalClient(request, true))) {
+        DEBUG_PRINTLN("Attempted bootloader update from different/non-local subnet!");
+        serveMessage(request, 401, FPSTR(s_accessdenied), "Client is not on local subnet.", 254);
         setBootloaderOTAReplied(request);
         return;
       }
@@ -753,11 +745,6 @@ void initServer()
         setBootloaderOTAReplied(request);
         return;
       }
-
-      // Allocate the context structure
-      if (!initBootloaderOTA(request)) {
-        return; // Error will be dealt with after upload in response handler, above
-      }
     }
 
     handleBootloaderOTAData(request, index, data, len, isFinal);
@@ -765,15 +752,15 @@ void initServer()
 #endif
 
 #ifdef WLED_ENABLE_DMX
-  server.on(F("/dmxmap"), HTTP_GET, [](AsyncWebServerRequest *request){
+  server.on("/dmxmap", HTTP_GET, [](AsyncWebServerRequest *request){
     request->send_P(200, FPSTR(CONTENT_TYPE_HTML), PAGE_dmxmap, dmxProcessor);
   });
 #endif
 
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (captivePortal(request)) return;
-    if (!showWelcomePage || request->hasArg(F("sliders"))) {
-      handleStaticContent(request, F("/index.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length);
+    if (!showWelcomePage || request->hasArg("sliders")) {
+      handleStaticContent(request, "/index.htm", 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length);
     } else {
       serveSettings(request);
     }
@@ -802,9 +789,9 @@ void initServer()
   #else
   server.on("/pixelforge.htm", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(200, "text/html",
-      F("<!DOCTYPE html><html><head><title>PixelForge</title></head>"
+      "<!DOCTYPE html><html><head><title>PixelForge</title></head>"
       "<style>body{background:#000;color:#fff;font-family:sans-serif;display:flex;justify-content:center;}</style>"
-      "<body><h2>Sorry, PixelForge is not supported in this build.</h2></body></html>")
+      "<body><h2>Sorry, PixelForge is not supported in this build.</h2></body></html>"
     );
   });
   #endif
@@ -821,14 +808,14 @@ void initServer()
 
   //called when the url is not defined here, ajax-in; get-settings
   server.onNotFound([](AsyncWebServerRequest *request){
-    DEBUG_PRINTF_P(PSTR("Not-Found HTTP call: %s\n"), request->url().c_str());
+    DEBUG_PRINTF_P("Not-Found HTTP call: %s\n", request->url().c_str());
     if (captivePortal(request)) return;
 
     //make API CORS compatible
     if (request->method() == HTTP_OPTIONS)
     {
       AsyncWebServerResponse *response = request->beginResponse(200);
-      response->addHeader(F("Access-Control-Max-Age"), F("7200"));
+      response->addHeader("Access-Control-Max-Age", "7200");
       request->send(response);
       return;
     }
@@ -855,11 +842,11 @@ void serveMessage(AsyncWebServerRequest* request, uint16_t code, const String& h
 void serveJsonError(AsyncWebServerRequest* request, uint16_t code, uint16_t error)
 {
     AsyncJsonResponse *response = new AsyncJsonResponse(64);
-    if (error < ERR_NOT_IMPL) response->addHeader(F("Retry-After"), F("1"));
+    if (error < ERR_NOT_IMPL) response->addHeader("Retry-After", "1");
     response->setContentType(CONTENT_TYPE_JSON);
     response->setCode(code);
     JsonObject obj = response->getRoot();
-    obj[F("error")] = error;
+    obj["error"] = error;
     response->setLength();
     request->send(response);
 }
@@ -873,21 +860,21 @@ void serveSettingsJS(AsyncWebServerRequest* request)
   }
   byte subPage = request->arg(F("p")).toInt();
   if (subPage > SUBPAGE_LAST) {
-    request->send_P(501, FPSTR(CONTENT_TYPE_JAVASCRIPT), PSTR("alert('Settings for this request are not implemented.');"));
+    request->send_P(501, FPSTR(CONTENT_TYPE_JAVASCRIPT), "alert('Settings for this request are not implemented.');");
     return;
   }
   if (subPage > 0 && !correctPIN && strlen(settingsPIN)>0) {
-    request->send_P(401, FPSTR(CONTENT_TYPE_JAVASCRIPT), PSTR("alert('PIN incorrect.');"));
+    request->send_P(401, FPSTR(CONTENT_TYPE_JAVASCRIPT), "alert('PIN incorrect.');");
     return;
   }
   
   AsyncResponseStream *response = request->beginResponseStream(FPSTR(CONTENT_TYPE_JAVASCRIPT));
   response->addHeader(FPSTR(s_cache_control), FPSTR(s_no_store));
-  response->addHeader(FPSTR(s_expires), F("0"));
+  response->addHeader(FPSTR(s_expires), "0");
 
-  response->print(F("function GetV(){var d=document;"));
+  response->print("function GetV(){var d=document;");
   getSettingsJS(subPage, *response);
-  response->print(F("}"));
+  response->print("}");
   request->send(response);
 }
 
@@ -897,14 +884,14 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
   const String& url = request->url();
 
   if (url.indexOf("sett") >= 0) {
-    if      (url.indexOf(F(".js"))  > 0) subPage = SUBPAGE_JS;
-    else if (url.indexOf(F(".css")) > 0) subPage = SUBPAGE_CSS;
-    else if (url.indexOf(F("wifi")) > 0) subPage = SUBPAGE_WIFI;
-    else if (url.indexOf(F("leds")) > 0) subPage = SUBPAGE_LEDS;
-    else if (url.indexOf(F("ui"))   > 0) subPage = SUBPAGE_UI;
+    if      (url.indexOf(".js")  > 0) subPage = SUBPAGE_JS;
+    else if (url.indexOf(".css") > 0) subPage = SUBPAGE_CSS;
+    else if (url.indexOf("wifi") > 0) subPage = SUBPAGE_WIFI;
+    else if (url.indexOf("leds") > 0) subPage = SUBPAGE_LEDS;
+    else if (url.indexOf("ui")   > 0) subPage = SUBPAGE_UI;
     else if (url.indexOf(  "sync")  > 0) subPage = SUBPAGE_SYNC;
     else if (url.indexOf(  "time")  > 0) subPage = SUBPAGE_TIME;
-    else if (url.indexOf(F("sec"))  > 0) subPage = SUBPAGE_SEC;
+    else if (url.indexOf("sec")  > 0) subPage = SUBPAGE_SEC;
 #ifdef WLED_ENABLE_DMX
     else if (url.indexOf(  "dmx")   > 0) subPage = SUBPAGE_DMX;
 #endif
@@ -912,8 +899,8 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #ifndef WLED_DISABLE_2D
     else if (url.indexOf(  "2D")    > 0) subPage = SUBPAGE_2D;
 #endif
-    else if (url.indexOf(F("pins")) > 0) subPage = SUBPAGE_PINS;
-    else if (url.indexOf(F("lock")) > 0) subPage = SUBPAGE_LOCK;
+    else if (url.indexOf("pins") > 0) subPage = SUBPAGE_PINS;
+    else if (url.indexOf("lock") > 0) subPage = SUBPAGE_LOCK;
   }
   else if (url.indexOf("/update") >= 0) subPage = SUBPAGE_UPDATE; // update page, for PIN check
   //else if (url.indexOf("/edit")   >= 0) subPage = 10;
@@ -932,8 +919,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
   }
 
   if (post) { //settings/set POST request, saving
-    IPAddress client = request->client()->remoteIP();
-    if (!inLocalSubnet(client)) { // includes same subnet check
+    if (!isRequestFromLocalClient(request, true)) { // includes same subnet check
       serveMessage(request, 401, FPSTR(s_accessdenied), FPSTR(s_redirecting), 123);
       return;
     }
@@ -947,23 +933,23 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
     char s2[45] = "";
 
     switch (subPage) {
-      case SUBPAGE_WIFI   : strcpy_P(s, PSTR("WiFi")); strcpy_P(s2, PSTR("Please connect to the new IP (if changed)")); break;
-      case SUBPAGE_LEDS   : strcpy_P(s, PSTR("LED")); break;
-      case SUBPAGE_UI     : strcpy_P(s, PSTR("UI")); break;
-      case SUBPAGE_SYNC   : strcpy_P(s, PSTR("Sync")); break;
-      case SUBPAGE_TIME   : strcpy_P(s, PSTR("Time")); break;
-      case SUBPAGE_SEC    : strcpy_P(s, PSTR("Security")); if (doReboot) strcpy_P(s2, PSTR("Rebooting, please wait ~10 seconds...")); break;
+      case SUBPAGE_WIFI   : strcpy_P(s, "WiFi"); strcpy_P(s2, "Please connect to the new IP (if changed)"); break;
+      case SUBPAGE_LEDS   : strcpy_P(s, "LED"); break;
+      case SUBPAGE_UI     : strcpy_P(s, "UI"); break;
+      case SUBPAGE_SYNC   : strcpy_P(s, "Sync"); break;
+      case SUBPAGE_TIME   : strcpy_P(s, "Time"); break;
+      case SUBPAGE_SEC    : strcpy_P(s, "Security"); if (doReboot) strcpy_P(s2, "Rebooting, please wait ~10 seconds..."); break;
 #ifdef WLED_ENABLE_DMX
-      case SUBPAGE_DMX    : strcpy_P(s, PSTR("DMX")); break;
+      case SUBPAGE_DMX    : strcpy_P(s, "DMX"); break;
 #endif
-      case SUBPAGE_UM     : strcpy_P(s, PSTR("Usermods")); break;
+      case SUBPAGE_UM     : strcpy_P(s, "Usermods"); break;
 #ifndef WLED_DISABLE_2D
-      case SUBPAGE_2D     : strcpy_P(s, PSTR("2D")); break;
+      case SUBPAGE_2D     : strcpy(s, "2D"); break;
 #endif
-      case SUBPAGE_PINREQ : strcpy_P(s, correctPIN ? PSTR("PIN accepted") : PSTR("PIN rejected")); break;
+      case SUBPAGE_PINREQ : strcpy_P(s, correctPIN ? "PIN accepted" : "PIN rejected"); break;
     }
 
-    if (subPage != SUBPAGE_PINREQ) strcat_P(s, PSTR(" settings saved."));
+    if (subPage != SUBPAGE_PINREQ) strcat_P(s, " settings saved.");
 
     if (subPage == SUBPAGE_PINREQ && correctPIN) {
       subPage = originalSubPage; // on correct PIN load settings page the user intended
@@ -995,12 +981,12 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #ifndef WLED_DISABLE_OTA
     case SUBPAGE_UPDATE  :  content = PAGE_update;        len = PAGE_update_length;
       #ifdef ARDUINO_ARCH_ESP32
-      if (request->hasArg(F("revert")) && inLocalSubnet(request->client()->remoteIP()) && isTrustedSource(request, true) && Update.canRollBack()) {
+      if (request->hasArg("revert") && isRequestFromLocalClient(request, true) && isTrustedSource(request, true) && Update.canRollBack()) {
         doReboot = Update.rollBack();
         if (doReboot) {
-          serveMessage(request, 200, F("Reverted to previous version!"), FPSTR(s_rebooting), 133);
+          serveMessage(request, 200, "Reverted to previous version!", FPSTR(s_rebooting), 133);
         } else {
-          serveMessage(request, 500, F("Rollback failed!"), F("Please reboot and retry."), 254);
+          serveMessage(request, 500, "Rollback failed!", "Please reboot and retry.", 254);
         }
         return;
       }
@@ -1013,7 +999,7 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
     case SUBPAGE_PINS    :  content = PAGE_settings_pininfo; len = PAGE_settings_pininfo_length; break;
     case SUBPAGE_LOCK    : {
       correctPIN = !strlen(settingsPIN); // lock if a pin is set
-      serveMessage(request, 200, strlen(settingsPIN) > 0 ? PSTR("Settings locked") : PSTR("No PIN set"), FPSTR(s_redirecting), 1);
+      serveMessage(request, 200, strlen(settingsPIN) > 0 ? "Settings locked" : "No PIN set", FPSTR(s_redirecting), 1);
       return;
     }
     case SUBPAGE_PINREQ  :  content = PAGE_settings_pin;  len = PAGE_settings_pin_length; code = 401;                 break;
