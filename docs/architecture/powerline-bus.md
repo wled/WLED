@@ -24,7 +24,7 @@ marker and sync timings scale with `t0h`; their nominal values are in `WLEDpixel
 - `RmtHiDriver.cpp`: powerline mode of the high-priority RMT driver. The ISR expands 3 source bytes (R, G, B) per LED
   into 36 RMT items while refilling the channel memory, so no per-frame item buffer is needed.
 - `WLEDpixelBus_RMT.cpp`: builds the marker and sync items and installs the driver in powerline mode.
-- `bus_wrapper.h`: wire order R, G, B; the type is RMT only (no I2S/bit-bang fallback, the stream needs a third symbol).
+- `bus_wrapper.h`: wire order R, G, B; the type is RMT only (no I2S/bit-bang fallback, the stream needs a third symbol). Leave the color order setting at its default (GRB): with that setting a red pixel is sent as bytes R=255, G=0, B=0 (checked on the wire; the RGB setting swaps red and green).
 - `ledtypes.jsonc`: entry for the settings UI.
 
 ## Power enable
