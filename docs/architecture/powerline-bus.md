@@ -1,7 +1,8 @@
 # Powerline RGB bus (`TYPE_POWERLINE_RGB`)
 
-Output driver for 2-wire 24 V LED strings that receive their data on the supply wire. Status: **experimental, untested
-on real LEDs**. The signal format comes from oscilloscope captures of a working controller, see
+Output driver for 2-wire 24 V LED strings that receive their data on the supply wire. Status: **experimental**. Checked on an ESP32 driving
+two 300-LED RGB strings through a power stage, with the line captured on an oscilloscope (packets, sync, enable timing). Only
+RGB strings were tested. The signal format comes from oscilloscope captures of a working controller, see
 <https://github.com/ItsRebaseTime/23-Volts-of-Gray> (`docs/protocol.md`).
 
 ## What the firmware produces
