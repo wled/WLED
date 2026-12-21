@@ -594,6 +594,12 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define NTP_PACKET_SIZE 48       // size of NTP receive buffer
 #define NTP_MIN_PACKET_SIZE 48   // min expected size - NTP v4 allows for "extended information" appended to the standard fields
 
+// ESP8266: the global pixel buffer needs 4 bytes per LED. Only use it if it can go to the IRAM heap
+// (PIO_FRAMEWORK_ARDUINO_MMU_CACHE16_IRAM48_SECHEAP_SHARED), otherwise blend segments directly into the bus buffers.
+#if defined(ESP8266) && !defined(MMU_IRAM_HEAP) && !defined(WLED_DISABLE_GLOBAL_PIXELBUFFER)
+  #define WLED_DISABLE_GLOBAL_PIXELBUFFER
+#endif
+
 //maximum number of rendered LEDs - this does not have to match max. physical LEDs, e.g. if there are virtual busses
 #ifndef MAX_LEDS
   #ifdef ESP8266
