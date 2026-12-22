@@ -228,7 +228,9 @@ inline void resolveBusConfigLayout(BusConfig& bc) {
     // The powerline packet is fixed (3 bytes R, G, B at fixed bit positions, no prefix/suffix, no inversion):
     // drop any customized wire layout so the driver and the buffer layout cannot disagree
     bc.properties = WLEDpixelBus::BusProperties();
-    if (bc.count > WLEDpixelBus::Powerline::MAX_ADDRESS) bc.count = WLEDpixelBus::Powerline::MAX_ADDRESS; // the 9 bit address field cannot address more LEDs
+    // the 9 bit address field cannot address more LEDs: the skipped leading pixels occupy addresses too
+    if (bc.skipAmount > WLEDpixelBus::Powerline::MAX_ADDRESS - 1) bc.skipAmount = WLEDpixelBus::Powerline::MAX_ADDRESS - 1;
+    if ((unsigned)bc.count + bc.skipAmount > WLEDpixelBus::Powerline::MAX_ADDRESS) bc.count = WLEDpixelBus::Powerline::MAX_ADDRESS - bc.skipAmount;
   }
   // AI: end
   rejectUnsupportedCustomPrefix(bc.properties, bc.type);
@@ -404,6 +406,9 @@ class PixelBusAllocator {
 // One-wire buses require properties (built from the resolved LED type). Clocked 2-pin buses ignore them.
 static WLEDpixelBus::PixelBus* create(uint8_t busType, uint8_t* pins, uint16_t len, uint8_t colorOrder, uint8_t driverType = BUSDRV_RMT, uint8_t busSpeedFactor = 100, uint16_t frequencykHz = 0, const WLEDpixelBus::BusProperties* properties = nullptr) {
     if (!busTypeIsDigital(busType)) return nullptr;
+    #if defined(ESP8266) || defined(CONFIG_IDF_TARGET_ESP32C61)
+    if (busType == TYPE_POWERLINE_RGB) return nullptr; // the powerline protocol needs the RMT driver, never fall back to UART/BitBang
+    #endif
 
     // Clocked chips are not part of the one-wire property path and do not share the parallel-type lock.
     if (busTypeIs2Pin(busType)) {

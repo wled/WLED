@@ -34,6 +34,8 @@ Use the existing relay pin (LED settings): it is switched on before the first fr
 a short time after the strip is turned off.
 
 ## Limits and open points
-- ESP32 targets with the RMT high-priority driver only. At most 511 LEDs per output (9-bit address); the known strings use 300.
+- ESP32 targets with the RMT high-priority driver only. At most 511 LEDs per output (9-bit address); the known strings use 300. The settings page limits the length field to 511 (`"mxl"` in `ledtypes.jsonc`), and the firmware also caps length plus skipped LEDs at 511 in `resolveBusConfigLayout()`. On targets without RMT the bus factory refuses the type.
+- WLED starts the next frame only when all buses are idle, so a 300 LED powerline output (about 101 ms per frame) also limits the frame rate of other outputs on the same controller.
 - An unexplained extra packet (address field 31, bytes `AA 5A A9`) that the original sends in every other frame is not sent.
-- It is not known whether the LEDs need continuous refreshing or how tolerant they are to the sync length.
+- The LEDs need continuous refreshing: they do not hold their color. With only changed LEDs sent (frames with a subset of addresses, with and without the stretched sync) the LEDs dimmed and blinked unless a full frame followed within roughly 100 ms, so partial updates do not raise the frame rate.
+- Bus speed factor (`bsf`), tested on one 2x300 RGB string, 24 V, 300 LEDs per output, with the sync pulse kept at 70 µs: 100 is clean (10 fps), 92 is clean (11 fps), 85 shows red/green glitches (12 fps), 70 leaves the LEDs dark (14 fps). The tolerance margin is small and was only checked on one string by eye, so the default stays 100. With the sync scaled by `bsf` as implemented here, only 70 was tried (LEDs did not update); the shorter sync at 85 and 92 is untested.

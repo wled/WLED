@@ -521,7 +521,7 @@
 				// do we have a led count field
 				if (nm=="LC") {
 					if (!isHub75(t)) {
-						let maxLeds = isAna(t) ? 1 : (isDig(t) ? maxPB : 16384);
+						let maxLeds = isAna(t) ? 1 : (isDig(t) ? Math.min(maxPB, gT(t).mxl || maxPB) : 16384);
 						LC.max = maxLeds; // set max value
 					} else {
 						LC.min = undefined;
