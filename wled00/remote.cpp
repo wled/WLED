@@ -2,7 +2,7 @@
 #ifndef WLED_DISABLE_ESPNOW
 
 // Sanity check: -P4 does not support esp-now
-#if defined(ARDUINO_ARCH_ESP32) && (ESP_IDF_VERSION_MAJOR > 4)
+#if defined(ARDUINO_ARCH_ESP32)
   #if CONFIG_ESP_WIFI_REMOTE_ENABLED
     #error "ESP-NOW is not supported on your MCU. Only SoCs with native Wi-Fi support have ESP-NOW."
   #endif
@@ -53,10 +53,10 @@ static int brightnessBeforeNightMode = NIGHT_MODE_DEACTIVATED;
 static int16_t ESPNowButton = -1; // set in callback if new button value is received
 
 // Pulled from the IR Remote logic but reduced to 10 steps with a constant of 3
-static const byte brightnessSteps[] = {
+static const byte brightnessSteps[] PROGMEM = {
   6, 9, 14, 22, 33, 50, 75, 113, 170, 255
 };
-static const size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(byte);
+constexpr size_t numBrightnessSteps = sizeof(brightnessSteps) / sizeof(byte);
 
 inline bool nightModeActive() {
   return brightnessBeforeNightMode != NIGHT_MODE_DEACTIVATED;
@@ -82,8 +82,9 @@ static void brightnessUp() {
   if (nightModeActive()) return;
   // dumb incremental search is efficient enough for so few items
   for (unsigned index = 0; index < numBrightnessSteps; ++index) {
-    if (brightnessSteps[index] > bri) {
-      bri = brightnessSteps[index];
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step > bri) {
+      bri = step;
       break;
     }
   }
@@ -95,8 +96,9 @@ static void brightnessDown() {
   if (nightModeActive()) return;
   // dumb incremental search is efficient enough for so few items
   for (int index = numBrightnessSteps - 1; index >= 0; --index) {
-    if (brightnessSteps[index] < bri) {
-      bri = brightnessSteps[index];
+    uint8_t step = pgm_read_byte(&brightnessSteps[index]);
+    if (step < bri) {
+      bri = step;
       break;
     }
   }
@@ -132,13 +134,13 @@ static bool remoteJson(int button)
 
   if (!requestJSONBufferLock(JSON_LOCK_REMOTE)) return false;
 
-  sprintf_P(objKey, PSTR("\"%d\":"), button);
+  sprintf(objKey, "\"%d\":", button);
 
   unsigned long start = millis();
   while (strip.isUpdating() && millis()-start < ESPNOW_BUSWAIT_TIMEOUT) yield(); // wait for strip to finish updating, accessing FS during sendout causes glitches
 
   // attempt to read command from remote.json
-  readObjectFromFile(PSTR("/remote.json"), objKey, pDoc);
+  readObjectFromFile("/remote.json", objKey, pDoc);
   JsonObject fdo = pDoc->as<JsonObject>();
   if (fdo.isNull()) {
     // the received button does not exist
@@ -152,15 +154,15 @@ static bool remoteJson(int button)
 
   if (jsonCmdObj.isNull())  // we could also use: fdo["cmd"].is<String>()
   {
-    if (cmdStr.startsWith("!")) {
+    if (cmdStr[0] == '!') {
       // call limited set of C functions
-      if (cmdStr.startsWith(F("!incBri"))) {
+      if (cmdStr.startsWith("!incBri")) {
         brightnessUp();
         parsed = true;
-      } else if (cmdStr.startsWith(F("!decBri"))) {
+      } else if (cmdStr.startsWith("!decBri")) {
         brightnessDown();
         parsed = true;
-      } else if (cmdStr.startsWith(F("!presetF"))) { //!presetFallback
+      } else if (cmdStr.startsWith("!presetF")) { //!presetFallback
         uint8_t p1 = fdo["PL"] | 1;
         uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
         uint8_t p3 = fdo["FP"] | 0;
@@ -172,9 +174,9 @@ static bool remoteJson(int button)
       String apireq = "win"; apireq += '&';                        // reduce flash string usage
       //if (cmdStr.indexOf("~") || fdo["rpt"]) lastValidCode = code; // repeatable action
       if (!cmdStr.startsWith(apireq)) cmdStr = apireq + cmdStr;    // if no "win&" prefix
-      if (!irApplyToAllSelected && cmdStr.indexOf(F("SS="))<0) {
+      if (!irApplyToAllSelected && cmdStr.indexOf("SS=")<0) {
         char tmp[10];
-        sprintf_P(tmp, PSTR("&SS=%d"), strip.getMainSegmentId());
+        sprintf_P(tmp, "&SS=%d", strip.getMainSegmentId());
         cmdStr += tmp;
       }
       fdo.clear();                                                 // clear JSON buffer (it is no longer needed)
@@ -196,7 +198,7 @@ void handleWiZdata(uint8_t *incomingData, size_t len) {
   message_structure_t *incoming = reinterpret_cast<message_structure_t *>(incomingData);
 
   if (len != sizeof(message_structure_t)) {
-    DEBUG_PRINTF_P(PSTR("Unknown incoming ESP Now message received of length %u\n"), len);
+    DEBUG_PRINTF_P("Unknown incoming ESP Now message received of length %u\n", len);
     return;
   }
 
@@ -205,11 +207,11 @@ void handleWiZdata(uint8_t *incomingData, size_t len) {
     return;
   }
 
-  DEBUG_PRINT(F("Incoming ESP Now Packet ["));
+  DEBUG_PRINT("Incoming ESP Now Packet [");
   DEBUG_PRINT(cur_seq);
-  DEBUG_PRINT(F("] from sender ["));
+  DEBUG_PRINT("] from sender [");
   DEBUG_PRINT(last_signal_src);
-  DEBUG_PRINT(F("] button: "));
+  DEBUG_PRINT("] button: ");
   DEBUG_PRINTLN(incoming->button);
 
   ESPNowButton = incoming->button; // save state, do not process in callback (can cause glitches)
