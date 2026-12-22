@@ -79,7 +79,7 @@ bool needRedraw = true;
 String knownSsid = "";
 IPAddress knownIp;
 uint8_t knownBrightness = 0;
-uint8_t knownMode = 0;
+uint16_t knownMode = 0;
 uint8_t knownPalette = 0;
 uint8_t tftcharwidth = 19;  // Number of chars that fit on screen with text size set to 2
 
