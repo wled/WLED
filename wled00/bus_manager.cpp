@@ -503,6 +503,8 @@ void BusPwm::setPixelColor(unsigned pix, uint32_t c) {
     case TYPE_ANALOG_3CH: //standard dumb RGB
       _data[0] = r; _data[1] = g; _data[2] = b;
       break;
+    default: // unknown type - should not happen
+      memset(_data, 0, OUTPUT_MAX_PINS * sizeof(_data[0])); //  // all black is a safe bet
   }
 }
 

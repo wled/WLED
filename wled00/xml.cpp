@@ -376,7 +376,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
       char ma[4] = "MA"; ma[2] = offset+s; ma[3] = 0; //max per-port PSU current
       char hs[4] = "HS"; hs[2] = offset+s; hs[3] = 0; //hostname (for network types, custom text for others)
       settingsScript.print("addLEDs(1);");
-      uint8_t pins[OUTPUT_MAX_PINS] = { 255 };
+      uint8_t pins[OUTPUT_MAX_PINS] = { 255,255,255,255,255 };
       int nPins = min(size_t(OUTPUT_MAX_PINS), bus->getPins(pins)); // do not read more pins than BusConfig allows
       for (int i = 0; i < nPins; i++) {
         lp[1] = '0'+i;
