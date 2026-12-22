@@ -56,6 +56,14 @@ make_unique(Args&&... args)
   #define DEBUGBUS_PRINTF_P(x...)
 #endif
 
+// helpers
+#ifndef MIN
+#define MIN(a,b) ((a)<(b)?(a):(b))
+#endif
+#ifndef MAX
+#define MAX(a,b) ((a)>(b)?(a):(b))
+#endif
+
 //colors.cpp
 uint16_t approximateKelvinFromRGB(uint32_t rgb);
 
@@ -197,7 +205,7 @@ class Bus {
     static constexpr bool  isHub75(uint8_t type)      { return (type >= TYPE_HUB75MATRIX_MIN && type <= TYPE_HUB75MATRIX_MAX); }
     static constexpr bool  is16bit(uint8_t type)      { return type == TYPE_UCS8903 || type == TYPE_UCS8904 || type == TYPE_SM16825; }
     static constexpr bool  mustRefresh(uint8_t type)  { return type == TYPE_TM1814; }
-    static constexpr int   numPWMPins(uint8_t type)   { return max(1, min(OUTPUT_MAX_PINS, (type - 40))); } // never report more pins than BusConfig can handle
+    static constexpr int   numPWMPins(uint8_t type)   { return MAX(1, MIN(OUTPUT_MAX_PINS, (type - 40))); } // never report more pins than BusConfig can handle
 
     static inline int16_t  getCCT()                   { return _cct; }
     static inline void     setGlobalAWMode(uint8_t m) { if (m < 5) _gAWM = m; else _gAWM = AW_GLOBAL_DISABLED; }
