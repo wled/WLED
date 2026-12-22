@@ -661,6 +661,9 @@ void BusPwm::show() {
       duty[1] = (unsigned)calcChannelDuty(g);
       duty[2] = (unsigned)calcChannelDuty(b);
       break;
+    default: // unknown type - should not happen
+      memset(duty, 0,  numPins * sizeof(duty[0])); // all black is a safe bet
+      break;
   }
 
   for (unsigned i = 0; i < numPins; i++) {
