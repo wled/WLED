@@ -90,24 +90,20 @@ uint8_t cos8_t(uint8_t theta) {
 }
 
 float sin_approx(float theta) {
-  uint16_t scaled_theta = (int)(theta * (float)(0xFFFF / M_TWOPI)); // note: do not cast negative float to uint! cast to int first (undefined on C3)
-  int32_t result = sin16_t(scaled_theta);
-  float sin = float(result) / 0x7FFF;
-  return sin;
+  uint16_t scaled_theta = (int)(theta * (65536.0f / (float)M_TWOPI));
+  return (float)sin16_t(scaled_theta) * (1.0f / 32767.0f);
 }
 
 float cos_approx(float theta) {
-  uint16_t scaled_theta = (int)(theta * (float)(0xFFFF / M_TWOPI)); // note: do not cast negative float to uint! cast to int first (undefined on C3)
-  int32_t result = sin16_t(scaled_theta + 0x4000);
-  float cos = float(result) / 0x7FFF;
-  return cos;
+  uint16_t scaled_theta = (int)(theta * (65536.0f / (float)M_TWOPI));
+  return (float)sin16_t(scaled_theta + 0x4000) * (1.0f / 32767.0f);
 }
 
 float tan_approx(float x) {
-  float c = cos_approx(x);
-  if (c==0.0f) return 0;
-  float res = sin_approx(x) / c;
-  return res;
+  uint16_t scaled_theta = (int)(x * (65536.0f / (float)M_TWOPI));
+  int32_t c = sin16_t(scaled_theta + 0x4000);
+  if (c == 0) return 0.0f;
+  return (float)sin16_t(scaled_theta) / (float)c;
 }
 
 #define ATAN2_CONST_A 0.1963f
