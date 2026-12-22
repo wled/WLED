@@ -1345,8 +1345,9 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
     }
   }
 
-  pos = req.indexOf("RB");
-  if (pos > 0) doReboot = true;
+  // reboot only on an exact "RB" parameter ("&RB", "&RB=..." or "&RB&"), not on "RB" anywhere in the request
+  pos = req.indexOf("&RB");
+  if (pos > 0 && (pos + 3 == (int)req.length() || req[pos+3] == '&' || req[pos+3] == '=')) doReboot = true;
 
   // clock mode, 0: normal, 1: countdown
   pos = req.indexOf("NM=");
