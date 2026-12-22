@@ -3513,7 +3513,7 @@ void candle(bool multi)
   if (multi && SEGLEN > 1) {
     //allocate segment data
     unsigned dataSize = sizeof(uint32_t) + max(1, (int)SEGLEN -1) *3;
-    if (!SEGENV.allocateData(dataSize)) candle(false); //allocation failed
+    if (!SEGENV.allocateData(dataSize)) { candle(false); return; } //allocation failed: single candle uses only the 4-byte timestamp
   } else {
     unsigned dataSize = sizeof(uint32_t); // for last call timestamp
     if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
