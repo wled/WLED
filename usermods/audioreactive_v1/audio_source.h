@@ -502,8 +502,8 @@ class ES7210Source : public I2SSource {
         return;
       }
 
-      if ((i2sckPin < 0) || (mclkPin < 0)) {
-        DEBUGSR_PRINTF("\nAR: invalid ES7210 I2S pin: SCK=%d, MCLK=%d\n", i2sckPin, mclkPin);
+      if ((i2swsPin < 0) || (i2ssdPin < 0) || (i2sckPin < 0) || (mclkPin < 0)) {
+        DEBUGSR_PRINTF("\nAR: invalid ES7210 I2S pins: WS=%d, SD=%d, SCK=%d, MCLK=%d\n", i2swsPin, i2ssdPin, i2sckPin, mclkPin);
         return;
       }
 
