@@ -1302,6 +1302,35 @@ class CoreS3DisplayUsermod : public Usermod {
     return ( presetBootOperationState != PRESET_BOOT_OP_IDLE );
   }
 
+  // Recheck the displayed ID on disk because same-second writes can leave the cache stale.
+  bool tryQueueNewPreset() {
+    if ( presetSaveCandidateId == 0 || presetSaveCandidateId > 250 ) return false;
+
+    JSONBufferGuard jsonGuard(JSON_LOCK_PRESET_NAME);
+    if ( !jsonGuard || presetNeedsSaving() ) return false;
+
+    // An ID lookup also returns false on read errors. Filter the root object so
+    // only a successful read with a missing key can authorize a new save.
+    char key[4]; // "1" through "250"
+    snprintf( key, sizeof(key), "%u", (unsigned)presetSaveCandidateId );
+    StaticJsonDocument<JSON_OBJECT_SIZE(1) + sizeof(key)> filter;
+    if ( filter.createNestedObject(key).isNull() ) return false; // Keep the key without its contents.
+
+    if ( !readObjectFromFile( getPresetsFileName(), nullptr, pDoc, &filter ) ||
+         pDoc->overflowed() || !pDoc->is<JsonObject>() ) return false;
+
+    if ( pDoc->containsKey(key) ) {
+      jsonGuard.release();
+      startPresetCacheRebuild();
+      return false;
+    }
+
+    // Keep the JSON lock through queueing. WLED performs the actual write later.
+    if ( presetNeedsSaving() ) return false;
+    savePreset( presetSaveCandidateId, presetSaveCandidateName.c_str() );
+    return presetNeedsSaving();
+  }
+
   bool requestNewPresetSave() {
     presetSaveOperationIsOverwrite = false;
 
@@ -1317,9 +1346,7 @@ class CoreS3DisplayUsermod : public Usermod {
       return false;
     }
 
-    savePreset( presetSaveCandidateId, presetSaveCandidateName.c_str() );
-
-    if ( !presetNeedsSaving() ) {
+    if ( !tryQueueNewPreset() ) {
       presetSaveOperationState = PRESET_SAVE_OP_FAILED;
 
       presetSaveResultStartMs = millis();
