@@ -110,26 +110,37 @@ float tan_approx(float x) {
   return res;
 }
 
-#define ATAN2_CONST_A 0.1963f
-#define ATAN2_CONST_B 0.9817f
-
-// atan2_t approximation, with the idea from https://gist.github.com/volkansalma/2972237?permalink_comment_id=3872525#gistcomment-3872525
+// Single-precision float atan2_t
 float atan2_t(float y, float x) {
-	float abs_y = fabs(y);
-  float abs_x = fabs(x);
-  float r = (abs_x - abs_y) / (abs_y + abs_x + 1e-10f); // avoid division by zero by adding a small nubmer
-  float angle;
-  if(x < 0) {
-    r = -r;
-    angle = (float)M_PI_2 + (float)M_PI_4;
-  }
-  else
-    angle = (float)M_PI_2 - (float)M_PI_4;
+  float ax = fabsf(x);
+  float ay = fabsf(y);
+  bool swap = (ay > ax);
+  float a = (swap ? ax : ay) / ((swap ? ay : ax) + 1e-10f);
+  float s = a * a;
+  float r = ((0.079331f * s - 0.288679f) * s + 0.995354f) * a;
+  if (swap)     r = (float)M_PI_2 - r;
+  if (x < 0.0f) r = (float)M_PI - r;
+  return (y < 0.0f) ? -r : r;
+}
 
-  float add = (ATAN2_CONST_A * (r * r) - ATAN2_CONST_B) * r;
-	angle += add;
-  angle = y < 0.0f ? -angle : angle;
-	return angle;
+// Pure 32-bit integer atan2 returning 0..65535 (0..360 deg), max error 0.055 deg, exact at 45 deg
+uint16_t atan2_16(int32_t y, int32_t x) {
+  uint32_t ax = (x < 0) ? (uint32_t)(-x) : (uint32_t)x;
+  uint32_t ay = (y < 0) ? (uint32_t)(-y) : (uint32_t)y;
+  if ((ax | ay) == 0u) return 0u;
+  bool swap = (ay > ax);
+  uint32_t a = swap ? ax : ay;
+  uint32_t b = swap ? ay : ax;
+  while (b > 0xFFFFu) { a >>= 1; b >>= 1; }
+  uint32_t u   = (a << 15) / b;
+  int32_t  u2  = (int32_t)((u * u) >> 15);
+  int32_t  acc = ((1620 * u2) >> 15) - 5996;
+  acc          = ((acc  * u2) >> 15) + 20760;
+  uint32_t ang = ((u * (uint32_t)acc) + 32768u) >> 16;
+  if (swap)  ang = 16384u - ang;
+  if (x < 0) ang = 32768u - ang;
+  if (y < 0) ang = (65536u - ang) & 0xFFFFu;
+  return (uint16_t)ang;
 }
 
 //https://stackoverflow.com/questions/3380628
@@ -223,24 +234,31 @@ float fmod_t(float num, float denom) {
 
 // bit-wise integer square root calculation (exact)
 uint32_t sqrt32_bw(uint32_t x) {
-  uint32_t res = 0;
-  uint32_t bit;
-  uint32_t num = x; // use 32bit for faster calculation
-
-  if(num < 1 << 10)  bit = 1 << 10; // speed optimization for small numbers < 32^2
-  else if (num < 1 << 20) bit = 1 << 20; // speed optimization for medium numbers < 1024^2
-  else bit = 1 << 30; // start with highest power of 4 <= 2^32
-
-  while (bit > num) bit >>= 2; // reduce iterations
-
-  while (bit != 0) {
-    if (num >= res + bit) {
-      num -= res + bit;
-      res = (res >> 1) + bit;
-    } else {
-      res >>= 1;
-    }
-    bit >>= 2;
-  }
-  return res;
+  if (x <= 1u) return x;
+  uint32_t m;
+  int lz;
+#if defined(__riscv) && !defined(__riscv_zbb)
+  m = x; lz = 0;
+  if (!(m & 0xFFFF0000u)) { m <<= 16; lz += 16; }
+  if (!(m & 0xFF000000u)) { m <<= 8;  lz += 8;  }
+  if (!(m & 0xF0000000u)) { m <<= 4;  lz += 4;  }
+  if (!(m & 0xC0000000u)) { m <<= 2;  lz += 2;  }
+  if (!(m & 0x80000000u)) { m <<= 1;  lz += 1;  }
+#else
+  lz = __builtin_clz(x); // 1-cycle NSAU on Xtensa (8266/ESP32/S2/S3) or clz on Zbb (P4)
+  m = x << lz;
+#endif
+  int32_t t = (int32_t)((m >> 15) & 0xFFFFu);
+  int32_t acc = 921;
+  acc = ((acc * t) >> 16) - 4221;
+  acc = ((acc * t) >> 16) + 10332;
+  acc = ((acc * t) >> 16) - 22912;
+  acc = ((acc * t) >> 18) + 23166;
+  uint32_t r = (uint32_t)(((acc * t) >> 16) + 46341);
+  if (lz & 1) r = (r * 46341u + 24576u) >> 16;
+  r >>= (lz >> 1);
+  uint32_t sq = r * r;
+  if (sq > x) r--;
+  else if (x - sq > (r << 1)) r++;
+  return r;
 }
