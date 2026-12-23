@@ -144,6 +144,8 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   if (elem["n"]) {
     // name field exists
     const char * name = elem["n"].as<const char*>();
+    // name is not covered by differs(), but it is visible state (scrolling text, GIF filename)
+    if (strncmp(name ? name : "", seg.name ? seg.name : "", WLED_MAX_SEGNAME_LEN)) stateChanged = true;
     seg.setName(name); // will resolve empty and null correctly
   } else if (start != seg.start || stop != seg.stop) {
     // clearing or setting segment without name field
