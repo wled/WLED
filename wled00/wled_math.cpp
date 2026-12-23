@@ -62,7 +62,7 @@ float tan_t(float x) {
 // 16-bit quarter-wave 7th-degree odd minimax polynomial sine approximation
 // input is 16bit unsigned (0-65535 -> 0..2*pi), output is 16bit signed (-32767 to +32767)
 // optimized integer implementation by @dedehai
-// Note: max error is 0.01% compared to float, 2x faster than sinf() on ESP32, 70x faster on ESP8266
+// Note: max error is 1.09LSB compared to sinf() and a lot faster: 70x (C3), 50x (ESP8266), 5x (ESP32)
 int16_t sin16_t(uint16_t theta) {
   const bool neg = (theta & 0x8000u) != 0;
   uint32_t q = theta & 0x7FFFu;
@@ -79,10 +79,15 @@ int16_t cos16_t(uint16_t theta) {
   return sin16_t(theta + 0x4000); //cos(x) = sin(x+pi/2)
 }
 
+// 8-bit version of Nick Capens fast sine (parabola based A + B x + C x\^2)
+// optimized integer implementation by @dedehai (2x faster than calling sin16_t and more accurate)
 uint8_t sin8_t(uint8_t theta) {
-  int32_t sin16 = sin16_t((uint16_t)theta * 257); // 255 * 257 = 0xFFFF
-  sin16 += 0x7FFF + 128; //shift result to range 0-0xFFFF, +128 for rounding
-  return min(sin16, int32_t(0xFFFF)) >> 8; // min performs saturation, and prevents overflow
+  uint32_t x = theta & 0x7Fu;
+  uint32_t p = x * (128u - x);
+  int32_t  v = (int32_t)(p * (101749u + (p << 3) - p));
+  int32_t  sign = (int32_t)(int8_t)theta >> 7; // 0 if <128, -1 if >=128 (slli+srai on RV32)
+  v = (v ^ sign) - sign;                       // branchless negate (xor+sub)
+  return (uint8_t)((uint32_t)(0x20000000 + v) >> 22);
 }
 
 uint8_t cos8_t(uint8_t theta) {
