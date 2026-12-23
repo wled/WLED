@@ -271,8 +271,9 @@ void handleDMXData(uint16_t uni, uint16_t dmxChannels, uint8_t* e131_data, uint8
           // Modify address for Art-Net data
           if (mde == REALTIME_MODE_ARTNET && dataOffset > 0)
             dataOffset--;
-          // Skip out of universe addresses
-          if (dataOffset > dmxChannels - dmxEffectChannels + 1)
+          // Skip out of universe addresses: reads dmxEffectChannels bytes from dataOffset; E1.31 data starts with the DMX start code, Art-Net data does not
+          const unsigned dataLen = dmxChannels + (mde == REALTIME_MODE_ARTNET ? 0 : 1);
+          if (dataLen < dmxEffectChannels + dataOffset)
             return;
 
           if (e131_data[dataOffset+1] < strip.getModeCount())
