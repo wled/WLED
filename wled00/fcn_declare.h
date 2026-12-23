@@ -368,6 +368,7 @@ void fillStr2MAC(uint8_t *mac, const char *str);
 int  findWiFi(bool doScan = false);
 bool isWiFiConfigured();
 void WiFiEvent(WiFiEvent_t event);
+bool isLocalClient(const IPAddress& srcIP, const IPAddress& destIP, bool allowPrivateRanges = false);
 
 //um_manager.cpp
 typedef enum UM_Data_Types {
@@ -489,6 +490,7 @@ void userLoop();
 #define inoise8 perlin8   // fastled legacy alias
 #define inoise16 perlin16 // fastled legacy alias
 #define hex2int(a) (((a)>='0' && (a)<='9') ? (a)-'0' : ((a)>='A' && (a)<='F') ? (a)-'A'+10 : ((a)>='a' && (a)<='f') ? (a)-'a'+10 : 0)
+String htmlEscape(const String& input);                               // returns an escaped HTML String
 uint8_t parseHexBytes(const char* hex, uint8_t* out, uint8_t maxLen); // returns number of bytes written to out
 void formatHexBytes(const uint8_t* data, uint8_t len, char* out);     // out must hold len*2+1 chars
 [[gnu::pure]] int getNumVal(const String &req, uint16_t pos);
@@ -662,7 +664,6 @@ void initServer();
 void serveMessage(AsyncWebServerRequest* request, uint16_t code, const String& headl, const String& subl="", byte optionT=255);
 void serveJsonError(AsyncWebServerRequest* request, uint16_t code, uint16_t error);
 bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence = false); // CSRF check for sensitive endpoints
-bool inSameSubnet(const IPAddress &client); // client is on the same network as WLED (station/Ethernet subnet or WLED AP)
 void serveSettings(AsyncWebServerRequest* request, bool post = false);
 void serveSettingsJS(AsyncWebServerRequest* request);
 
