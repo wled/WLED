@@ -1,6 +1,7 @@
 #include "wled.h"
 #include <WiFi.h>
 #include <M5GFX.h>
+#include <mbedtls/sha256.h>
 
 #include "M5StackDisplayHardwareBackend.h"
 #include "M5StackDisplayUI.h"
@@ -366,6 +367,15 @@ class CoreS3DisplayUsermod : public Usermod {
 
   static constexpr unsigned long PRESET_SAVE_HOLD_MS = 1000;
   static constexpr unsigned long PRESET_SAVE_RESULT_HOLD_MS = 900;
+
+  // Only the destination explicitly selected for overwrite or delete is confirmed.
+  struct PresetFingerprint {
+    uint8_t id = 0;
+    uint8_t digest[32];
+  };
+  PresetFingerprint selectedPreset;
+  enum class PresetCheck : uint8_t { Match, Changed, Unavailable };
+  PresetCheck presetTargetCheck = PresetCheck::Match;
 
   // =========================================================
   // Existing Preset overwrite selection
@@ -921,29 +931,20 @@ class CoreS3DisplayUsermod : public Usermod {
       preparePresetSaveCandidate();
       drawPresetSaveScreen();
     }
-    else if ( currentPage == SCREEN_PRESET && presetSubPage == PRESET_SUBPAGE_OVERWRITE && presetSaveOperationState == PRESET_SAVE_OP_IDLE && displayPowerState == DISPLAY_POWER_ACTIVE && touchState.touchTarget == M5STACK_TOUCH_TARGET_NONE ) {
-      String refreshedName;
-
-      if ( presetOverwriteTargetId == 0 || !getCachedPresetName( presetOverwriteTargetId, refreshedName ) ) {
-        preparePresetOverwriteTarget();
+    else if ( currentPage == SCREEN_PRESET &&
+              ( presetSubPage == PRESET_SUBPAGE_OVERWRITE || presetSubPage == PRESET_SUBPAGE_DELETE ) &&
+              !isPresetSaveBusy() && !isPresetDeleteBusy() ) {
+      // A refresh must never silently select a replacement, even during a hold.
+      JSONBufferGuard guard(JSON_LOCK_PRESET_LOAD);
+      const PresetCheck check = verifyPresetTarget( guard, presetSubPage );
+      guard.release();
+      if ( check != PresetCheck::Match ) {
+        cancelPresetTarget( presetSubPage, check, false );
       }
-      else {
-        presetOverwriteTargetName = refreshedName;
+      else if ( displayPowerState == DISPLAY_POWER_ACTIVE && touchState.touchTarget == M5STACK_TOUCH_TARGET_NONE ) {
+        if ( presetSubPage == PRESET_SUBPAGE_OVERWRITE ) drawPresetOverwriteScreen();
+        else drawPresetDeleteScreen();
       }
-
-      drawPresetOverwriteScreen();
-    }
-    else if ( currentPage == SCREEN_PRESET && presetSubPage == PRESET_SUBPAGE_DELETE && presetDeleteOperationState == PRESET_DELETE_OP_IDLE && displayPowerState == DISPLAY_POWER_ACTIVE && touchState.touchTarget == M5STACK_TOUCH_TARGET_NONE ) {
-      String refreshedName;
-
-      if ( presetDeleteTargetId == 0 || !getCachedPresetName( presetDeleteTargetId, refreshedName ) ) {
-        preparePresetDeleteTarget();
-      }
-      else {
-        presetDeleteTargetName = refreshedName;
-      }
-
-      drawPresetDeleteScreen();
     }
     else if ( currentPage == SCREEN_PRESET && presetSubPage == PRESET_SUBPAGE_BOOT && presetBootOperationState == PRESET_BOOT_OP_IDLE && displayPowerState == DISPLAY_POWER_ACTIVE && touchState.touchTarget == M5STACK_TOUCH_TARGET_NONE ) {
       if ( presetBootTargetId > 0 ) {
@@ -1115,6 +1116,76 @@ class CoreS3DisplayUsermod : public Usermod {
 
     return true;
   }
+
+  // Read the complete stored destination, including changes that leave its name intact.
+  PresetCheck readPresetFingerprint( const JSONBufferGuard& guard, PresetSubPage page, PresetFingerprint& result ) {
+    if ( !guard || presetNeedsSaving() ) return PresetCheck::Unavailable;
+
+    const bool overwrite = page == PRESET_SUBPAGE_OVERWRITE;
+    const uint8_t id = overwrite ? presetOverwriteTargetId : presetDeleteTargetId;
+    const String& name = overwrite ? presetOverwriteTargetName : presetDeleteTargetName;
+    if ( id == 0 || id > 250 || findPresetCacheIndex( id ) < 0 || !name.length() ) return PresetCheck::Unavailable;
+
+    if ( !readObjectFromFileUsingId( getPresetsFileName(), id, pDoc ) || pDoc->overflowed() ) return PresetCheck::Unavailable;
+    const JsonObjectConst preset = pDoc->as<JsonObjectConst>();
+    const char* storedName = preset["n"].as<const char*>();
+    if ( !storedName || !storedName[0] ) return PresetCheck::Unavailable;
+    if ( name != storedName ) return PresetCheck::Changed;
+
+    // MessagePack preserves value types and avoids rounding floats to JSON text.
+    const size_t size = measureMsgPack( preset );
+    if ( !size ) return PresetCheck::Unavailable;
+    auto* data = static_cast<uint8_t*>(p_malloc( size ));
+    if ( !data ) return PresetCheck::Unavailable;
+    const bool ok = serializeMsgPack( preset, data, size ) == size &&
+                    mbedtls_sha256( data, size, result.digest, 0 ) == 0;
+    p_free( data );
+    if ( !ok || presetNeedsSaving() ) return PresetCheck::Unavailable;
+
+    result.id = id;
+    return PresetCheck::Match;
+  }
+
+  // Reuse the result screen and its wait-for-release logic before allowing a new selection.
+  void cancelPresetTarget( PresetSubPage page, PresetCheck reason, bool refresh ) {
+    selectedPreset.id = 0;
+    presetTargetCheck = reason;
+    if ( refresh && !presetCacheBuilding ) startPresetCacheRebuild();
+
+    if ( page == PRESET_SUBPAGE_OVERWRITE ) {
+      presetSaveOperationIsOverwrite = true;
+      presetSaveOperationState = PRESET_SAVE_OP_FAILED;
+      presetSaveResultStartMs = millis();
+      if ( displayPowerState == DISPLAY_POWER_ACTIVE ) drawPresetSaveOperationStatus();
+    }
+    else {
+      presetDeleteOperationState = PRESET_DELETE_OP_FAILED;
+      presetDeleteResultStartMs = millis();
+      if ( displayPowerState == DISPLAY_POWER_ACTIVE ) drawPresetDeleteOperationStatus();
+    }
+  }
+
+  // Only opening the selector or explicitly stepping to a target creates a new baseline.
+  void capturePresetTarget( PresetSubPage page ) {
+    selectedPreset.id = 0;
+    JSONBufferGuard guard(JSON_LOCK_PRESET_LOAD);
+    presetTargetCheck = readPresetFingerprint( guard, page, selectedPreset );
+    guard.release();
+    if ( presetTargetCheck != PresetCheck::Match ) cancelPresetTarget( page, presetTargetCheck, true );
+  }
+
+  // Keep the caller's lock across this comparison and the delete or overwrite request.
+  PresetCheck verifyPresetTarget( const JSONBufferGuard& guard, PresetSubPage page ) {
+    if ( !selectedPreset.id ) return PresetCheck::Unavailable;
+    PresetFingerprint current;
+    const PresetCheck check = readPresetFingerprint( guard, page, current );
+    if ( check != PresetCheck::Match ) return check;
+    if ( current.id != selectedPreset.id || memcmp( current.digest, selectedPreset.digest, sizeof(current.digest) ) != 0 ) {
+      return PresetCheck::Changed;
+    }
+    return PresetCheck::Match;
+  }
+
   bool preparePresetOverwriteTarget() {
     presetOverwriteTargetId = 0;
 
@@ -1136,6 +1207,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
     presetOverwriteTargetName = presetCache[ targetIndex ].name;
 
+    capturePresetTarget( PRESET_SUBPAGE_OVERWRITE );
     return true;
   }
 
@@ -1148,7 +1220,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
     uint8_t targetId = findAdjacentPreset( presetOverwriteTargetId, direction, &targetName );
 
-    if ( targetId == 0 ) {
+    if ( targetId == 0 || targetId == presetOverwriteTargetId ) {
       return false;
     }
 
@@ -1156,6 +1228,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
     presetOverwriteTargetName = targetName;
 
+    capturePresetTarget( PRESET_SUBPAGE_OVERWRITE );
     return true;
   }
   bool preparePresetDeleteTarget() {
@@ -1179,6 +1252,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
     presetDeleteTargetName = presetCache[ targetIndex ].name;
 
+    capturePresetTarget( PRESET_SUBPAGE_DELETE );
     return true;
   }
 
@@ -1191,7 +1265,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
     uint8_t targetId = findAdjacentPreset( presetDeleteTargetId, direction, &targetName );
 
-    if ( targetId == 0 ) {
+    if ( targetId == 0 || targetId == presetDeleteTargetId ) {
       return false;
     }
 
@@ -1199,6 +1273,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
     presetDeleteTargetName = targetName;
 
+    capturePresetTarget( PRESET_SUBPAGE_DELETE );
     return true;
   }
   bool preparePresetBootTarget() {
@@ -1390,9 +1465,20 @@ class CoreS3DisplayUsermod : public Usermod {
       return false;
     }
 
-    savePreset( presetSaveCandidateId, presetSaveCandidateName.c_str() );
+    JSONBufferGuard guard(JSON_LOCK_PRESET_LOAD);
+    const PresetCheck check = verifyPresetTarget( guard, PRESET_SUBPAGE_OVERWRITE );
+    if ( check != PresetCheck::Match ) {
+      guard.release();
+      cancelPresetTarget( PRESET_SUBPAGE_OVERWRITE, check, true );
+      return false;
+    }
 
-    if ( !presetNeedsSaving() ) {
+    // WLED queues the write here and takes its own lock later in handlePresets().
+    savePreset( presetSaveCandidateId, presetSaveCandidateName.c_str() );
+    const bool queued = presetNeedsSaving();
+    guard.release();
+
+    if ( !queued ) {
       presetSaveOperationState = PRESET_SAVE_OP_FAILED;
 
       presetSaveResultStartMs = millis();
@@ -1430,10 +1516,19 @@ class CoreS3DisplayUsermod : public Usermod {
       return false;
     }
 
+    JSONBufferGuard guard(JSON_LOCK_PRESET_LOAD);
+    const PresetCheck check = verifyPresetTarget( guard, PRESET_SUBPAGE_DELETE );
+    if ( check != PresetCheck::Match ) {
+      guard.release();
+      cancelPresetTarget( PRESET_SUBPAGE_DELETE, check, true );
+      return false;
+    }
+
     presetDeleteWasCurrentPreset = ( currentPreset == presetDeleteTargetId );
     presetDeleteWasBootPreset = ( bootPreset == presetDeleteTargetId );
 
     deletePreset( presetDeleteTargetId );
+    guard.release();
 
     if ( !presetCacheBuilding ) {
       startPresetCacheRebuild();
@@ -4861,6 +4956,7 @@ class CoreS3DisplayUsermod : public Usermod {
   }
 
   void drawPresetScreen() {
+    selectedPreset.id = 0;
     syncPresetNavigationCursorFromCurrentPreset();
 
     normalizePresetNavigationCursor();
@@ -5041,6 +5137,7 @@ class CoreS3DisplayUsermod : public Usermod {
   }
 
   void drawPresetManageScreen() {
+    selectedPreset.id = 0;
     display.fillScreen( TFT_BLACK );
 
     currentPage = SCREEN_PRESET;
@@ -5122,6 +5219,17 @@ class CoreS3DisplayUsermod : public Usermod {
   // hidden from the user.
   // =========================================================
 
+  // A failed check cancels the command before any write is requested.
+  void drawPresetTargetCanceled() {
+    display.setTextColor( TFT_RED, TFT_BLACK );
+    display.setTextSize( 2 );
+    display.drawString( presetTargetCheck == PresetCheck::Changed ? "PRESET CHANGED" : "CHECK FAILED", screenWidth / 2, 108 );
+    display.setTextColor( TFT_WHITE, TFT_BLACK );
+    display.setTextSize( 1 );
+    display.drawString( "Operation canceled", screenWidth / 2, 150 );
+    display.drawString( "Please select again", screenWidth / 2, 180 );
+  }
+
   void drawPresetSaveOperationStatus() {
     if ( currentPage != SCREEN_PRESET || ( presetSubPage != PRESET_SUBPAGE_SAVE && presetSubPage != PRESET_SUBPAGE_OVERWRITE ) ) {
       return;
@@ -5200,6 +5308,11 @@ class CoreS3DisplayUsermod : public Usermod {
     }
 
     if ( presetSaveOperationState == PRESET_SAVE_OP_FAILED ) {
+      if ( presetSaveOperationIsOverwrite && presetTargetCheck != PresetCheck::Match ) {
+        drawPresetTargetCanceled();
+        return;
+      }
+
       display.setTextColor( TFT_RED, TFT_BLACK );
 
       display.setTextSize( 2 );
@@ -5482,6 +5595,11 @@ class CoreS3DisplayUsermod : public Usermod {
     }
 
     if ( presetDeleteOperationState == PRESET_DELETE_OP_FAILED ) {
+      if ( presetTargetCheck != PresetCheck::Match ) {
+        drawPresetTargetCanceled();
+        return;
+      }
+
       display.setTextColor( TFT_RED, TFT_BLACK );
 
       display.setTextSize( 2 );
