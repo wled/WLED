@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #ifndef BusWrapper_h
 #define BusWrapper_h
 
@@ -35,45 +35,49 @@ enum LegacyField : uint8_t { LF_R, LF_G, LF_B, LF_W, LF_CW, LF_PAD };
 
 struct LegacyLayout {
   uint8_t n;            // wire bytes per pixel
-  LegacyField f[6];     // color order (WLEDpixelBus has up to 6 colors, TYPE_FW1906 uses all 6 in hardware)
+  LegacyField f[6];     // legacy color order fields (TYPE_FW1906 uses all 6 in hardware)
 };
 
 // LED Type wire layout as instantiated by the legacy NPB wrapper (except diverging ESP8266 corner casses that were probably bugs).
-inline const LegacyLayout& getLegacyChannelLayout(uint8_t busType) {
-  static const LegacyLayout grb     = {3, {LF_G, LF_R, LF_B,  LF_PAD, LF_PAD, LF_PAD}}; // WS2812/13, WS2811_400KHZ, LPD8806, LPD6803, TM1914, APA106
-  static const LegacyLayout grbw    = {4, {LF_G, LF_R, LF_B,  LF_W,   LF_PAD, LF_PAD}}; // SK6812_RGBW
-  static const LegacyLayout grbwwcw = {5, {LF_G, LF_R, LF_B,  LF_W,   LF_CW,  LF_PAD}}; // WS2805 (NeoGrbwwFeature)
-  static const LegacyLayout brg     = {3, {LF_B, LF_R, LF_G,  LF_PAD, LF_PAD, LF_PAD}}; // TM1829 (NeoBrgFeature)
-  static const LegacyLayout rgb     = {3, {LF_R, LF_G, LF_B,  LF_PAD, LF_PAD, LF_PAD}}; // UCS8903 (16-bit)
-  static const LegacyLayout rgbw    = {4, {LF_R, LF_G, LF_B,  LF_W,   LF_PAD, LF_PAD}}; // UCS8904 (16-bit)
-  static const LegacyLayout wrgb    = {4, {LF_W, LF_R, LF_G,  LF_B,   LF_PAD, LF_PAD}}; // TM1814/TM1815 (NeoWrgbTm1814Feature)
-  static const LegacyLayout grbcwx  = {6, {LF_G, LF_R, LF_B,  LF_CW,  LF_W,   LF_PAD}}; // FW1906 (NeoGrbcwxFeature, 6th byte unused)
-  static const LegacyLayout rgbcww  = {5, {LF_R, LF_G, LF_B,  LF_CW,  LF_W,   LF_PAD}}; // SM16825 (NeoRgbcwSm16825eFeature, 16-bit)
-  static const LegacyLayout rbg     = {3, {LF_R, LF_B, LF_G,  LF_PAD, LF_PAD, LF_PAD}}; // WS2801 (NeoRbgFeature)
-  static const LegacyLayout bgr     = {3, {LF_B, LF_G, LF_R,  LF_PAD, LF_PAD, LF_PAD}}; // APA102 (DotStarBgrFeature), P9813 (P9813BgrFeature)
+inline LegacyLayout getLegacyChannelLayout(uint8_t busType) {
+  static const LegacyLayout grb     PROGMEM = {3, {LF_G, LF_R, LF_B,  LF_PAD, LF_PAD, LF_PAD}}; // WS2812/13, WS2811_400KHZ, LPD8806, LPD6803, TM1914, APA106
+  static const LegacyLayout grbw    PROGMEM = {4, {LF_G, LF_R, LF_B,  LF_W,   LF_PAD, LF_PAD}}; // SK6812_RGBW
+  static const LegacyLayout grbwwcw PROGMEM = {5, {LF_G, LF_R, LF_B,  LF_W,   LF_CW,  LF_PAD}}; // WS2805 (NeoGrbwwFeature)
+  static const LegacyLayout brg     PROGMEM = {3, {LF_B, LF_R, LF_G,  LF_PAD, LF_PAD, LF_PAD}}; // TM1829 (NeoBrgFeature)
+  static const LegacyLayout rgb     PROGMEM = {3, {LF_R, LF_G, LF_B,  LF_PAD, LF_PAD, LF_PAD}}; // UCS8903 (16-bit)
+  static const LegacyLayout rgbw    PROGMEM = {4, {LF_R, LF_G, LF_B,  LF_W,   LF_PAD, LF_PAD}}; // UCS8904 (16-bit)
+  static const LegacyLayout wrgb    PROGMEM = {4, {LF_W, LF_R, LF_G,  LF_B,   LF_PAD, LF_PAD}}; // TM1814/TM1815 (NeoWrgbTm1814Feature)
+  static const LegacyLayout grbcwx  PROGMEM = {6, {LF_G, LF_R, LF_B,  LF_CW,  LF_W,   LF_PAD}}; // FW1906 (NeoGrbcwxFeature, 6th byte unused)
+  static const LegacyLayout rgbcww  PROGMEM = {5, {LF_R, LF_G, LF_B,  LF_CW,  LF_W,   LF_PAD}}; // SM16825 (NeoRgbcwSm16825eFeature, 16-bit)
+  static const LegacyLayout rbg     PROGMEM = {3, {LF_R, LF_B, LF_G,  LF_PAD, LF_PAD, LF_PAD}}; // WS2801 (NeoRbgFeature)
+  static const LegacyLayout bgr     PROGMEM = {3, {LF_B, LF_G, LF_R,  LF_PAD, LF_PAD, LF_PAD}}; // APA102 (DotStarBgrFeature), P9813 (P9813BgrFeature)
+  const LegacyLayout* src;
   switch (busType) {
-    case TYPE_TM1829:                 return brg;
-    case TYPE_UCS8903:                return rgb;
-    case TYPE_UCS8904:                return rgbw;
-    case TYPE_TM1814: // fallthrough
-    case TYPE_TM1815:                 return wrgb;
-    case TYPE_FW1906:                 return grbcwx;
-    case TYPE_WS2805:                 return grbwwcw;
-    case TYPE_SM16825:                return rgbcww;
-    case TYPE_WS2801:                 return rbg;
+    case TYPE_TM1829:                 src = &brg;     break;
+    case TYPE_UCS8903:                src = &rgb;     break;
+    case TYPE_UCS8904:                src = &rgbw;    break;
+    case TYPE_TM1814:                 src = &wrgb;    break;
+    case TYPE_FW1906:                 src = &grbcwx;  break;
+    case TYPE_WS2805:                 src = &grbwwcw; break;
+    case TYPE_SM16825:                src = &rgbcww;  break;
+    case TYPE_WS2801:                 src = &rbg;     break;
     case TYPE_APA102: // fallthrough
-    case TYPE_P9813:                  return bgr;
+    case TYPE_P9813:                  src = &bgr;     break;
     default: // all other one-wire chips used GRB-based NPB features
-      if (busTypeHasCCT(busType))   return grbwwcw;
-      if (busTypeHasWhite(busType)) return grbw;
-      return grb;
+      if (busTypeHasCCT(busType))        src = &grbwwcw;
+      else if (busTypeHasWhite(busType)) src = &grbw;
+      else                               src = &grb;
+      break;
   }
+  LegacyLayout out;
+  memcpy_P(&out, src, sizeof(out));
+  return out;
 }
 
 // Compose a legacy wire layout with color order into a WLEDpixelBus channel map (which puts colors on the wire in the order of channelMap[], see color encoders)
 inline uint8_t legacyColorOrderToChannelMap(uint8_t busType, uint8_t colorOrder, uint8_t* channelMap) {
   // permutations of how "colorOrder" was applied, 0 is "GRB", i.e. no permuation but the underlying bus layout was GRB for common types (but not all see getLegacyChannelLayout())
-  static constexpr uint8_t kLegacyPerm[6][3] = {
+  static const uint8_t kLegacyPerm[6][3] PROGMEM = {
     {LF_R, LF_G, LF_B}, // 0 = "GRB" (default)
     {LF_G, LF_R, LF_B}, // 1 = "RGB"
     {LF_R, LF_B, LF_G}, // 2 = "BRG"
@@ -81,13 +85,13 @@ inline uint8_t legacyColorOrderToChannelMap(uint8_t busType, uint8_t colorOrder,
     {LF_G, LF_B, LF_R}, // 4 = "BGR"
     {LF_B, LF_G, LF_R}, // 5 = "GBR"
   };
-  const LegacyLayout& layout = getLegacyChannelLayout(busType);
+  LegacyLayout layout = getLegacyChannelLayout(busType);
 
   // Logical content carried by each field after the permutation + white swap.
   uint8_t content[LF_PAD + 1];
-  const uint8_t perm = colorOrder & 0x0F;
+  uint8_t perm = colorOrder & 0x0F;
   const uint8_t* p = kLegacyPerm[perm <= COL_ORDER_MAX ? perm : 0];
-  content[LF_R] = p[0]; content[LF_G] = p[1]; content[LF_B] = p[2];
+  content[LF_R] = pgm_read_byte(&p[0]); content[LF_G] = pgm_read_byte(&p[1]); content[LF_B] = pgm_read_byte(&p[2]);
   content[LF_W] = LF_W; content[LF_CW] = LF_CW; content[LF_PAD] = LF_PAD;
 
   const bool isCct = layout.n >= 5; // 5+ channel layouts carry WW/CW
@@ -181,58 +185,72 @@ inline void translateLegacyColorOrder(uint32_t &c, CctPixel& cct, uint8_t source
   }
 }
 
-// Resolve the wire channel layout for a bus type + color order. No-op for custom (user-entered) layouts.
+// Resolve the wire channel layout for a bus type + color order. No-op when channel layout is already populated (from config or custom UI).
 // Handles the fixed-map types WS2812_1CH_X3 / WS2812_WWA for config backwards compatibilty (they could now be handled as custom bus layouts)
-inline void resolveChannelLayout(BusChannelLayout& ch, uint8_t busType, uint8_t colorOrder) {
-  if (ch.custom) return;
+inline void resolveChannelLayout(WLEDpixelBus::BusProperties& properties, uint8_t busType, uint8_t colorOrder) {
+  if (properties.numChannels > 0) return;
   if (busType == TYPE_WS2812_1CH_X3) {
-    ch.numChannels = 3;
-    ch.channelMap[0] = ch.channelMap[1] = ch.channelMap[2] = WLEDpixelBus::CH_W;
+    properties.numChannels = 3;
+    properties.channelMap[0] = properties.channelMap[1] = properties.channelMap[2] = WLEDpixelBus::CH_W;
   } else if (busType == TYPE_WS2812_WWA) {
-    ch.numChannels = 3;
-    ch.channelMap[0] = WLEDpixelBus::CH_CW;
-    ch.channelMap[1] = WLEDpixelBus::CH_WW;
-    ch.channelMap[2] = WLEDpixelBus::CH_WW; // separate amber channel is not yet supported
+    properties.numChannels = 3;
+    properties.channelMap[0] = WLEDpixelBus::CH_CW;
+    properties.channelMap[1] = WLEDpixelBus::CH_WW;
+    properties.channelMap[2] = WLEDpixelBus::CH_WW; // separate amber channel is not yet supported
   } else {
-    ch.numChannels = legacyColorOrderToChannelMap(busType, colorOrder, ch.channelMap);
+    properties.numChannels = legacyColorOrderToChannelMap(busType, colorOrder, properties.channelMap);
   }
-  ch.invertMask = 0;
-  ch.is16bit = busTypeIs16bit(busType);
-  ch.invertOutput = busType == TYPE_TM1814 || busType == TYPE_TM1815 || busType == TYPE_TM1914 || busType == TYPE_TM1829;
+  properties.invertMask = 0;
+  properties.is16bit = busTypeIs16bit(busType);
+  properties.invertOutput = busType == TYPE_TM1814 || busType == TYPE_TM1914 || busType == TYPE_TM1829;
   const WLEDpixelBus::LedTiming timing = WLEDpixelBus::getLedTiming(busType);
-  ch.t0h = timing.t0h_ns; ch.t0l = timing.t0l_ns;
-  ch.t1h = timing.t1h_ns; ch.t1l = timing.t1l_ns;
-  ch.trst = timing.reset_us;
+  properties.timing = timing;
 }
 
-// Resolve bc.channels from type + colorOrder (no-op when bc.channels.custom).
-// 2-pin (clocked) buses have a fixed wire format, so custom channel maps are cleared for them.
+inline void rejectUnsupportedCustomPrefix(WLEDpixelBus::BusProperties& props, uint8_t busType) {
+  if (busType != TYPE_TM1814 && busType != TYPE_TM1815) return;
+  props.prefixCustom = false;
+  props.prefixLen = 0;
+  memset(props.prefixData, 0, sizeof(props.prefixData));
+}
+
+// Resolve bc.properties from type + colorOrder (no-op when bc.properties.custom).
+// Only single-wire digital buses can be customized: 2-pin (clocked) buses have a fixed wire format, non-digital buses have no wire layout.
 inline void resolveBusConfigLayout(BusConfig& bc) {
-  if (busTypeIs2Pin(bc.type)) bc.channels.custom = false;
-  resolveChannelLayout(bc.channels, bc.type, bc.colorOrder);
+  if (!busTypeIsDigital(bc.type) || busTypeIs2Pin(bc.type)) {
+    bc.properties.custom = false;
+    bc.properties.numChannels = 0;
+  }
+  rejectUnsupportedCustomPrefix(bc.properties, bc.type);
+  resolveChannelLayout(bc.properties, bc.type, bc.colorOrder);
 }
 
 // Type-derived hardware properties: prefix/suffix bytes and output inversion (special chip types only)
 inline void applyTypeFraming(WLEDpixelBus::BusProperties& props, uint8_t busType) {
   if (busType == TYPE_TM1814 || busType == TYPE_TM1815) {
+    rejectUnsupportedCustomPrefix(props, busType);
     props.prefixLen = WLEDpixelBus::TM1814_PREFIX_LEN; // prefix data is calculated per frame and contains brightness scaling
     props.invertOutput = true;
   } else if (busType == TYPE_TM1914) {
-    props.prefixLen = WLEDpixelBus::TM1914_PREFIX_LEN;
-    memcpy(props.prefixData, WLEDpixelBus::TM1914_PREFIX, sizeof(WLEDpixelBus::TM1914_PREFIX));
+    if (!props.prefixCustom) {
+      props.prefixLen = WLEDpixelBus::TM1914_PREFIX_LEN;
+      memcpy(props.prefixData, WLEDpixelBus::TM1914_PREFIX, sizeof(WLEDpixelBus::TM1914_PREFIX));
+    }
     props.invertOutput = true;
   } else if (busType == TYPE_SM16825) {
-    props.suffixLen = WLEDpixelBus::SM16825_SUFFIX_LEN;
-    memcpy(props.suffixData, WLEDpixelBus::SM16825_SUFFIX, sizeof(WLEDpixelBus::SM16825_SUFFIX));
+    if (!props.suffixCustom) {
+      props.suffixLen = WLEDpixelBus::SM16825_SUFFIX_LEN;
+      memcpy(props.suffixData, WLEDpixelBus::SM16825_SUFFIX, sizeof(WLEDpixelBus::SM16825_SUFFIX));
+    }
   }
 }
 
-// Assemble the complete one-wire wire descriptor from a resolved channel layout (this is then used to create the actual bus)
+// Build effective wire properties from the configured properties and chip type.
 // Note: all (or most) of the above legacy handling could be removed if the full bus properties were stored in config (and also handed down from the UI)
-inline WLEDpixelBus::BusProperties makeBusProperties(const BusChannelLayout& layout, uint8_t protocolType) {
-  WLEDpixelBus::BusProperties props;
-  props.numChannels = layout.numChannels <= WLEDpixelBus::MAX_CUSTOM_CHANNELS ? layout.numChannels : WLEDpixelBus::MAX_CUSTOM_CHANNELS;
-  memcpy(props.channelMap, layout.channelMap, sizeof(props.channelMap));
+inline WLEDpixelBus::BusProperties makeWireProperties(const WLEDpixelBus::BusProperties& configured, uint8_t protocolType) {
+  WLEDpixelBus::BusProperties props = configured;
+  if (props.numChannels > WLEDpixelBus::MAX_CUSTOM_CHANNELS)
+    props.numChannels = WLEDpixelBus::MAX_CUSTOM_CHANNELS;
   // convert WW/CW to W if only one is present (WW or CW are only calculated for CCT, a single WW channel is never set)
   bool hasWW = false, hasCW = false;
   for (uint8_t i = 0; i < props.numChannels; i++) {
@@ -245,10 +263,6 @@ inline WLEDpixelBus::BusProperties makeBusProperties(const BusChannelLayout& lay
         props.channelMap[i] = WLEDpixelBus::CH_W;
     }
   }
-  props.invertMask = layout.invertMask;
-  props.is16bit = layout.is16bit;
-  props.invertOutput = layout.invertOutput;
-  props.timing = WLEDpixelBus::LedTiming(layout.t0h, layout.t0l, layout.t1h, layout.t1l, layout.trst);
   applyTypeFraming(props, protocolType);
   return props;
 }

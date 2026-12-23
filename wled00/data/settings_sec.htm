@@ -4,7 +4,7 @@
 	<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
 	<meta charset="utf-8">
 	<title>Security & Update Setup</title>
-	<style> html { visibility: hidden; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
+	<style>html{visibility:hidden;background:#111}</style> <!-- dark canvas, hide unstyled content until loadResources() unhides -->
 	<script>
 		// load common.js with retry on error
 		(function loadFiles() {
@@ -82,8 +82,9 @@
 		<h3>About</h3>
 		<a href="https://github.com/wled-dev/WLED/" target="_blank">WLED</a>&#32;version ##VERSION##<!-- Autoreplaced from package.json --><br><br>
 		<a href="https://kno.wled.ge/about/contributors/" target="_blank">Contributors, dependencies and special thanks</a><br>
-		A huge thank you to everyone who helped me create WLED!<br><br>
-		(c) 2016-2024 Christian Schwinne <br>
+		A huge thank you to everyone who helped create WLED!<br><br>
+		(c) 2016-2026 Christian Schwinne and individual WLED contributors<br>
+		A project by the <a href="https://openhomefoundation.org" target="_blank">Open Home Foundation</a><br>
 		<i>Licensed under the <a href="https://github.com/wled-dev/WLED/blob/main/LICENSE" target="_blank">EUPL v1.2 license</a></i><br><br>
 		Installed version: <span class="sip">WLED ##VERSION##</span>
 	</div>

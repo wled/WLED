@@ -307,7 +307,6 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define FX_MODE_GRAVFREQ               158
 #define FX_MODE_DJLIGHT                159
 #define FX_MODE_2DFUNKYPLANK           160
-//#define FX_MODE_2DCENTERBARS           161
 #define FX_MODE_SHIMMER                161  // gap fill, non SR 1D effect
 #define FX_MODE_2DPULSER               162
 #define FX_MODE_BLURZ                  163
@@ -369,8 +368,10 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define FX_MODE_COLORCLOUDS            218
 #define FX_MODE_SLOW_TRANSITION        219
 #define FX_MODE_2DANALOGCLOCK          220  // new in 16.1
+#define FX_MODE_MORSECODE              221
+#define FX_MODE_XMASTWINKLE            222
 
-#define MODE_COUNT                     221
+#define MODE_COUNT                     223
 
 
 #define TRANSITION_FADE            0x00  // universal
@@ -434,7 +435,7 @@ typedef enum mapping1D2D {
 class WS2812FX;
 class FontManager;
 
-// segment, 76 bytes
+// segment, 96 bytes
 class Segment {
   public:
     friend class FontManager; // Allow FontManager to access protected members
@@ -510,11 +511,11 @@ class Segment {
     static CRGBPalette16 _randomPalette;      // actual random palette
     static CRGBPalette16 _newRandomPalette;   // target random palette
     static uint16_t      _lastPaletteChange;  // last random palette change time (in seconds)
-    static uint16_t      _nextPaletteBlend;   // next due time for random palette morph (in millis())
-    static bool          _modeBlend;          // mode/effect blending semaphore
+    static uint16_t      _lastPaletteBlend;   // last random palette morph step (in millis(), 16 bit)
     // clipping rectangle used for blending
     static uint16_t      _clipStart, _clipStop;
     static uint8_t       _clipStartY, _clipStopY;
+    static bool          _modeBlend;          // mode/effect blending semaphore
 
     // transition data, holds values during transition (76 bytes/28 bytes)
     struct Transition {
@@ -612,11 +613,11 @@ class Segment {
     , _capabilities(0)
     , _t(nullptr)
     {
-      DEBUGFX_PRINTF_P(PSTR("-- Creating segment: %p [%d,%d:%d,%d]\n"), this, (int)start, (int)stop, (int)startY, (int)stopY);
+      DEBUGFX_PRINTF_P("-- Creating segment: %p [%d,%d:%d,%d]\n", this, (int)start, (int)stop, (int)startY, (int)stopY);
       // allocate render buffer (always entire segment), prefer PSRAM if DRAM is running low. Note: impact on FPS with PSRAM buffer is low (<2% with QSPI PSRAM)
       pixels = static_cast<uint32_t*>(allocate_buffer(length() * sizeof(uint32_t), BFRALLOC_PREFER_PSRAM | BFRALLOC_NOBYTEACCESS | BFRALLOC_CLEAR));
       if (!pixels) {
-        DEBUGFX_PRINTLN(F("!!! Not enough RAM for pixel buffer !!!"));
+        DEBUGFX_PRINTLN("!!! Not enough RAM for pixel buffer !!!");
         extern byte errorFlag;
         errorFlag = ERR_NORAM_PX;
         stop = 0; // mark segment as inactive/invalid
@@ -628,10 +629,10 @@ class Segment {
 
     ~Segment() {
       #ifdef WLED_DEBUG
-      DEBUGFX_PRINTF_P(PSTR("-- Destroying segment: %p [%d,%d:%d,%d]"), this, (int)start, (int)stop, (int)startY, (int)stopY);
-      if (name) DEBUGFX_PRINTF_P(PSTR(" %s (%p)"), name, name);
-      if (data) DEBUGFX_PRINTF_P(PSTR(" %u->(%p)"), _dataLen, data);
-      DEBUGFX_PRINTF_P(PSTR(" T[%p]"), _t);
+      DEBUGFX_PRINTF_P("-- Destroying segment: %p [%d,%d:%d,%d]", this, (int)start, (int)stop, (int)startY, (int)stopY);
+      if (name) DEBUGFX_PRINTF_P(" %s (%p)", name, name);
+      if (data) DEBUGFX_PRINTF_P(" %u->(%p)", _dataLen, data);
+      DEBUGFX_PRINTF_P(" T[%p]", _t);
       DEBUGFX_PRINTLN();
       #endif
       clearName();
@@ -887,18 +888,13 @@ class WS2812FX {
       _lastShow(0),
       _lastServiceShow(0)
     {
-      _mode.reserve(_modeCount);     // allocate memory to prevent initial fragmentation (does not increase size())
-      _modeData.reserve(_modeCount); // allocate memory to prevent initial fragmentation (does not increase size())
-      if (_mode.capacity() <= 1 || _modeData.capacity() <= 1) _modeCount = 1; // memory allocation failed only show Solid
-      else setupEffectData();
     }
 
     ~WS2812FX() {
       p_free(_pixels);
       p_free(_pixelCCT); // just in case
       d_free(customMappingTable);
-      _mode.clear();
-      _modeData.clear();
+      _customModes.clear();
       _segments.clear();
 #ifndef WLED_DISABLE_2D
       panel.clear();
@@ -926,6 +922,14 @@ class WS2812FX {
       setTargetFps(unsigned fps),
       setupEffectData(),                          // add default effects to the list; defined in FX.cpp
       waitForIt();                                // wait until frame is over (service() has finished or time for 1 frame has passed)
+
+    inline void waitForBus() {                    // wait for bus output to finish (with timeout)
+    #if defined(ARDUINO_ARCH_ESP32) && (SOC_CPU_CORES_NUM < 2)
+      unsigned long waitStart = millis();
+      const unsigned long maxWait = 200;          // 200ms is enough for most situations and avoids long UI load delays if network outputs are used
+      while (!BusManager::canAllShow() && (millis() - waitStart < maxWait)) delay(1);
+    #endif
+    }
 
     void setRealtimePixelColor(unsigned i, uint32_t c);
     inline void setPixelColor(unsigned n, uint32_t c) const   {
@@ -1013,8 +1017,8 @@ class WS2812FX {
     } // ignores mapping table
     inline uint32_t getLastShow() const             { return _lastShow; }                 // returns millis() timestamp of last strip.show() call
 
-    const char *getModeData(unsigned id = 0) const  { return (id && id < _modeCount) ? _modeData[id] : PSTR("Solid"); }
-    inline const char **getModeDataSrc()            { return &(_modeData[0]); }           // vectors use arrays for underlying data
+    const char *getModeData(unsigned id = 0) const;
+    const char **getModeDataSrc();
 
     Segment&        getSegment(unsigned id);
     inline Segment& getFirstSelectedSeg() { return _segments[getFirstSelectedSegId()]; }  // returns reference to first segment that is "selected"
@@ -1086,9 +1090,15 @@ class WS2812FX {
     bool _hasWhiteChannel ;
     bool _triggered;
 
-    uint8_t                  _modeCount;
-    std::vector<mode_ptr>    _mode;     // SRAM footprint: 4 bytes per element
-    std::vector<const char*> _modeData; // mode (effect) name and its slider control data array
+    struct CustomMode {
+      uint8_t     id;
+      mode_ptr    fcn;
+      const char *data;
+    };
+    mode_ptr getModeFn(unsigned id) const;
+
+    uint8_t                 _modeCount;
+    std::vector<CustomMode> _customModes; // only populated when usermods call addEffect(); built-in modes live in PROGMEM
 
     uint8_t _segment_index;
     uint8_t _mainSegment;

@@ -272,15 +272,15 @@ void loadCustomPalettes() {
   unsigned emptyPaletteGap = 0; // count gaps in palette files to stop looking for more (each exists() call takes ~5ms)
   for (int index = 0; index < WLED_MAX_CUSTOM_PALETTES; index++) {
     char fileName[32];
-    sprintf_P(fileName, PSTR("/palette%d.json"), index);
+    sprintf_P(fileName, "/palette%d.json", index);
     if (WLED_FS.exists(fileName)) {
       // add gray placeholders to preserve palette IDs for subsequent slots (is omitted in UI but shown in cpal.htm)
       for (unsigned g = 0; g < emptyPaletteGap; g++)
         customPalettes.push_back(CRGBPalette16(CRGB(128, 128, 128)));
       emptyPaletteGap = 0;  // reset gap counter if file exists
-      DEBUGFX_PRINTF_P(PSTR("Reading palette from %s\n"), fileName);
+      DEBUGFX_PRINTF_P("Reading palette from %s\n", fileName);
       if (readObjectFromFile(fileName, nullptr, &pDoc)) {
-        JsonArray pal = pDoc[F("palette")];
+        JsonArray pal = pDoc["palette"];
         if (!pal.isNull() && pal.size()>3) { // not an empty palette (at least 2 entries)
           memset(tcp, 255, sizeof(tcp));
           if (pal[0].is<int>() && pal[1].is<const char *>()) {
@@ -292,7 +292,7 @@ void loadCustomPalettes() {
               if (colorFromHexString(rgbw, pal[i+1].as<const char *>())) { // will catch non-string entires
                 tcp[ j ] = (uint8_t) pal[ i ].as<int>(); // index
                 for (size_t c=0; c<3; c++) tcp[j+1+c] = rgbw[c]; // only use RGB component
-                DEBUGFX_PRINTF_P(PSTR("%2u -> %3d [%3d,%3d,%3d]\n"), i, int(tcp[j]), int(tcp[j+1]), int(tcp[j+2]), int(tcp[j+3]));
+                DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[j]), int(tcp[j+1]), int(tcp[j+2]), int(tcp[j+3]));
                 j += 4;
               }
             }
@@ -302,12 +302,12 @@ void loadCustomPalettes() {
             for (size_t i=0; i<palSize && pal[i].as<int>()<256; i+=4) {
               tcp[ i ] = (uint8_t) pal[ i ].as<int>(); // index
               for (size_t c=0; c<3; c++) tcp[i+1+c] = (uint8_t) pal[i+1+c].as<int>();
-              DEBUGFX_PRINTF_P(PSTR("%2u -> %3d [%3d,%3d,%3d]\n"), i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
+              DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
             }
           }
           customPalettes.push_back(targetPalette.loadDynamicGradientPalette(tcp));
         } else {
-          DEBUGFX_PRINTLN(F("Wrong palette format."));
+          DEBUGFX_PRINTLN("Wrong palette format.");
         }
       }
     } else {
@@ -649,31 +649,64 @@ uint16_t approximateKelvinFromRGB(uint32_t rgb) {
   }
 }
 
-// gamma lookup tables used for color correction (filled on 1st use (cfg.cpp & set.cpp))
-uint8_t NeoGammaWLEDMethod::gammaT[256];
-uint8_t NeoGammaWLEDMethod::gammaT_inv[256];
+namespace {
+struct GammaCurve {
+  // generate gamma curves with a "linear toe" for better low end colors
+  static constexpr float SRGB_BLACK = 0.0009f; // lower black level means shorter toe (0 is what WLED 16.0 used, 0.003 = sRGB but it does not look good)
+
+  float g = 1.0f, ginv = 1.0f;
+  float b = 0.0f, c = 0.0f;
+  float c1 = 1.0f;
+  float k = 1.0f, kinv = 1.0f;
+
+  explicit GammaCurve(float gamma) {
+    setup(gamma);
+  }
+
+  // setup constants so the exp. curve & toe generate a continuous function with a continuouse derivative
+  void setup(float gamma) {
+    // note: gamma must be > 0, this is ensured in set.cpp and cfg.cpp
+    g = gamma;
+    ginv = 1.0f / gamma;
+    const float t = powf(SRGB_BLACK, ginv);
+    b = t / (g - t * (g - 1.0f)); // horizontal coordinate of transition point
+    c = b * (g - 1.0f);           // horizontal offset for exponential part
+    c1 = 1.0f + c;                // factor for exponential normalisation (so curve ends at 1.0)
+    k = SRGB_BLACK / b;           // slope for linear toe
+    kinv = b / SRGB_BLACK;        // inverse slope for linear toe
+  }
+
+  float decode(float x) const {
+    return (x <= b) ? x * k : powf((x + c) / c1, g); // decode sRGB to linear RGB
+  }
+
+  float encode(float y) const {
+    return (y <= SRGB_BLACK) ? y * kinv : c1 * powf(y, ginv) - c; // encode sRGB from linear RGB
+  }
+
+  void fillTables(uint8_t *dec, uint8_t *enc) const {
+    for (int i = 0; i < 256; i++) {
+      const float x = (float)i * (1.0f / 255.0f);
+      dec[i] = (uint8_t)(decode(x) * 255.0f + 0.5f);
+      if (enc) enc[i] = (uint8_t)(encode(x) * 255.0f + 0.5f);
+    }
+  }
+};
+}
+
+// gamma lookup tables used for color correction (filled on 1st use (cfg.cpp & set.cpp), updated in BusManager::updateGammaUse())
+uint8_t WLEDGamma::gammaT[256];
+uint8_t WLEDGamma::gammaT_inv[256];
 
 // re-calculates & fills gamma tables
-void NeoGammaWLEDMethod::calcGammaTable(float gamma)
+void WLEDGamma::calcGammaTable(float gamma)
 {
-  float gamma_inv = 1.0f / gamma; // inverse gamma
-  for (size_t i = 1; i < 256; i++) {
-    gammaT[i] = (int)(powf((float)i / 255.0f, gamma) * 255.0f + 0.5f);
-    gammaT_inv[i] = (int)(powf(((float)i - 0.5f) / 255.0f, gamma_inv) * 255.0f + 0.5f);
-    //DEBUG_PRINTF_P(PSTR("gammaT[%d] = %d gammaT_inv[%d] = %d\n"), i, gammaT[i], i, gammaT_inv[i]);
-  }
-  gammaT[0] = 0;
-  gammaT_inv[0] = 0;
+  const GammaCurve curve(gamma);
+  curve.fillTables(gammaT, gammaT_inv);
 }
 
-uint8_t NeoGammaWLEDMethod::Correct(uint8_t value)
+uint32_t WLEDGamma::inverseGamma32(uint32_t color)
 {
-  return gammaT[value]; // gammaT[] uses unity mapping if gammaCorrectCol is false
-}
-
-uint32_t NeoGammaWLEDMethod::inverseGamma32(uint32_t color)
-{
-  if (!gammaCorrectCol) return color;
   uint8_t w = W(color);
   uint8_t r = R(color);
   uint8_t g = G(color);

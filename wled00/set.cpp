@@ -102,17 +102,18 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       multiWiFi.shrink_to_fit(); // release memory
     }
 
-    if (request->hasArg(F("D0"))) {
+    if (request->hasArg("D0")) {
       dnsAddress = IPAddress(request->arg(F("D0")).toInt(),request->arg(F("D1")).toInt(),request->arg(F("D2")).toInt(),request->arg(F("D3")).toInt());
     }
 
     strlcpy(cmDNS, request->arg(F("CM")).c_str(), 33);
+    trimString(cmDNS); // remove leading/trailing spaces (fixes #5999)
 
     apBehavior = request->arg(F("AB")).toInt();
     char oldSSID[33]; strcpy(oldSSID, apSSID);
     strlcpy(apSSID, request->arg(F("AS")).c_str(), 33);
     if ((strcmp(oldSSID, apSSID) != 0) && apActive) forceReconnect = true; // AP SSID changed
-    apHide = request->hasArg(F("AH"));
+    apHide = request->hasArg("AH");
     int passlen = request->arg(F("AP")).length();
     if (passlen == 0 || (passlen > 7 && !isAsterisksOnly(request->arg(F("AP")).c_str(), 65))) {
       strlcpy(apPass, request->arg(F("AP")).c_str(), 65);
@@ -124,17 +125,13 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     #ifdef ARDUINO_ARCH_ESP32
     int tx = request->arg(F("TX")).toInt();
-    #if (ESP_IDF_VERSION_MAJOR > 4)
-      txPower = min(max((int)tx, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
-    #else
-      txPower = min(max((int)tx, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_19_5dBm);
-    #endif
+    txPower = min(max((int)tx, (int)WIFI_POWER_2dBm), (int)WIFI_POWER_21dBm);  // V5 allows WIFI_POWER_21dBm = 84 ... WIFI_POWER_MINUS_1dBm = -4
     #endif
 
-    force802_3g = request->hasArg(F("FG"));
-    noWifiSleep = request->hasArg(F("WS"));
+    force802_3g = request->hasArg("FG");
+    noWifiSleep = request->hasArg("WS");
     #ifdef SOC_WIFI_SUPPORT_5G
-    if (request->hasArg(F("BM"))) {
+    if (request->hasArg("BM")) {
       int bm = request->arg(F("BM")).toInt();
       if (bm >= WIFI_BAND_MODE_2G_ONLY && bm <= WIFI_BAND_MODE_AUTO) {
         if (bm != wifiBandMode) { 
@@ -148,12 +145,12 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     #ifndef WLED_DISABLE_ESPNOW
     bool oldESPNow = enableESPNow;
-    enableESPNow = request->hasArg(F("RE"));
+    enableESPNow = request->hasArg("RE");
     if (oldESPNow != enableESPNow) forceReconnect = true;
     linked_remotes.clear();  // clear old remotes
     for (size_t n = 0; n < 10; n++) {
       char rm[4];
-      snprintf(rm, sizeof(rm), "RM%d", n); // "RM0" to "RM9"
+      snprintf_P(rm, sizeof(rm), "RM%d", n); // "RM0" to "RM9"
       if (request->hasArg(rm)) {
         const String& arg = request->arg(rm);
         if (arg.isEmpty()) continue;
@@ -205,10 +202,10 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     unsigned ablMilliampsMax = request->arg(F("MA")).toInt();
     BusManager::setMilliampsMax(ablMilliampsMax);
 
-    strip.autoSegments = request->hasArg(F("MS"));
-    strip.correctWB = request->hasArg(F("CCT"));
-    strip.cctFromRgb = request->hasArg(F("CR"));
-    cctICused = request->hasArg(F("IC"));
+    strip.autoSegments = request->hasArg("MS");
+    strip.correctWB = request->hasArg("CCT");
+    strip.cctFromRgb = request->hasArg("CR");
+    cctICused = request->hasArg("IC");
     uint8_t cctBlending = request->arg(F("CB")).toInt();
     Bus::setCCTBlend(cctBlending);
     Bus::setGlobalAWMode(request->arg(F("AW")).toInt());
@@ -234,7 +231,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       char ld[4] = "LD"; ld[2] = offset+s; ld[3] = 0; //driver type (RMT=0, I2S=1)
       char hs[4] = "HS"; hs[2] = offset+s; hs[3] = 0; //hostname (for network types, custom text for others)
       if (!request->hasArg(lp)) {
-        DEBUG_PRINTF_P(PSTR("# of buses: %d\n"), s);
+        DEBUG_PRINTF_P("# of buses: %d\n", s);
         break;
       }
       for (int i = 0; i < 5; i++) {
@@ -280,7 +277,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         maMax = 0;
       } else {
         maPerLed = request->arg(la).toInt();
-        maMax = request->arg(ma).toInt() * request->hasArg(F("PPL")); // if PP-ABL is disabled maMax (per bus) must be 0
+        maMax = request->arg(ma).toInt() * request->hasArg("PPL"); // if PP-ABL is disabled maMax (per bus) must be 0
       }
       driverType = request->arg(ld).toInt(); // 0=RMT (default), 1=I2S
       text = request->arg(hs).substring(0,31);
@@ -300,35 +297,48 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       bc.driverType = driverType;
       bc.text = text;
       bc.busSpeedFactor = bsf;
-      // Customized channel map/timing override: parsed for any digital LED type when the "customize" checkbox (CBen) is submitted.
+      // Customized channel map/timing override: when "customize" (CBen) is submitted or the type is TYPE_CUSTOM.
+      // resolveBusConfigLayout() drops the override for types that cannot be customized (non-digital, 2-pin).
       char cben[7] = "CBen"; cben[4] = offset+s; cben[5] = 0;
-      bc.channels.custom = request->hasArg(cben);
-      if (bc.channels.custom) {
+      bc.properties.custom = request->hasArg(cben) || type == TYPE_CUSTOM;
+      if (bc.properties.custom) {
         char cbch[7]  = "CBch";  cbch[4]  = offset+s; cbch[5]  = 0;
-        char cbio[7]  = "CBio";  cbio[4]  = offset+s; cbio[5]  = 0;
+        char cbinv[7] = "CBinv"; cbinv[5] = offset+s; cbinv[6] = 0;
         char cbb[6]   = "CBb";   cbb[3]   = offset+s; cbb[4]   = 0;
         char cbt0h[7] = "CBt0h"; cbt0h[5] = offset+s; cbt0h[6] = 0;
         char cbt0l[7] = "CBt0l"; cbt0l[5] = offset+s; cbt0l[6] = 0;
         char cbt1h[7] = "CBt1h"; cbt1h[5] = offset+s; cbt1h[6] = 0;
         char cbt1l[7] = "CBt1l"; cbt1l[5] = offset+s; cbt1l[6] = 0;
         char cbrst[7] = "CBrst"; cbrst[5] = offset+s; cbrst[6] = 0;
-        bc.channels.numChannels  = (uint8_t)constrain(request->arg(cbch).toInt(), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
-        bc.channels.invertOutput = request->hasArg(cbio);
-        bc.channels.is16bit      = request->hasArg(cbb);
-        bc.channels.t0h  = request->arg(cbt0h).toInt();
-        bc.channels.t0l  = request->arg(cbt0l).toInt();
-        bc.channels.t1h  = request->arg(cbt1h).toInt();
-        bc.channels.t1l  = request->arg(cbt1l).toInt();
-        bc.channels.trst = request->arg(cbrst).toInt();
-        bc.channels.invertMask   = 0;
-        for (uint8_t ci = 0; ci < 6; ci++) {
-          char cbc[7] = "CBc"; cbc[3] = '0'+ci; cbc[4] = offset+s; cbc[5] = 0;
-          char cbi[7] = "CBi"; cbi[3] = '0'+ci; cbi[4] = offset+s; cbi[5] = 0;
-          bc.channels.channelMap[ci] = (uint8_t)constrain(request->arg(cbc).toInt(), 0, 6);
-          if (request->hasArg(cbi)) bc.channels.invertMask |= (1u << ci);
+        char cbpre[7] = "CBpre"; cbpre[5] = offset+s; cbpre[6] = 0;
+        char cbsuf[7] = "CBsuf"; cbsuf[5] = offset+s; cbsuf[6] = 0;
+        bc.properties.numChannels  = (uint8_t)constrain(request->arg(cbch).toInt(), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
+        bc.properties.invertOutput = request->hasArg(cbinv);
+        bc.properties.is16bit      = request->hasArg(cbb);
+        bc.properties.timing = WLEDpixelBus::LedTiming(
+          (uint16_t)request->arg(cbt0h).toInt(),
+          (uint16_t)request->arg(cbt0l).toInt(),
+          (uint16_t)request->arg(cbt1h).toInt(),
+          (uint16_t)request->arg(cbt1l).toInt(),
+          (uint16_t)request->arg(cbrst).toInt()
+        );
+        // AI: below section was generated by an AI
+        bc.properties.invertMask   = 0;
+        memset(bc.properties.channelMap, 0, sizeof(bc.properties.channelMap));
+        for (uint8_t ci = 0; ci < bc.properties.numChannels; ci++) {
+          const char chChar = (ci < 10 ? '0' : 'A' - 10) + ci;
+          char cbc[7] = "CBc"; cbc[3] = chChar; cbc[4] = offset+s; cbc[5] = 0;
+          char cbi[7] = "CBi"; cbi[3] = chChar; cbi[4] = offset+s; cbi[5] = 0;
+          if (request->hasArg(cbc))
+            bc.properties.channelMap[ci] = (uint8_t)constrain(request->arg(cbc).toInt(), WLEDpixelBus::CH_UNUSED, WLEDpixelBus::CH_CW);
+          if (request->hasArg(cbi)) bc.properties.invertMask |= (1u << ci);
         }
+        bc.properties.prefixLen = parseHexBytes(request->arg(cbpre).c_str(), bc.properties.prefixData, WLEDpixelBus::MAX_PREFIX_BYTES);
+        bc.properties.prefixCustom = bc.properties.prefixLen > 0;
+        bc.properties.suffixLen = parseHexBytes(request->arg(cbsuf).c_str(), bc.properties.suffixData, WLEDpixelBus::MAX_SUFFIX_BYTES);
+        bc.properties.suffixCustom = bc.properties.suffixLen > 0;
       }
-      if (bc.channels.numChannels == 0) bc.channels.custom = false; // no channels entered: fall back to type defaults
+      if (bc.properties.numChannels == 0) bc.properties.custom = false; // no channels entered: fall back to type defaults
       resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       busesChanged = true;
     }
@@ -362,7 +372,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     irEnabled = request->arg(F("IT")).toInt();
     initIR();
     #endif
-    irApplyToAllSelected = !request->hasArg(F("MSO"));
+    irApplyToAllSelected = !request->hasArg("MSO");
 
     int hw_rly_pin = request->arg(F("RL")).toInt();
     if (PinManager::allocatePin(hw_rly_pin,true, PinOwner::Relay)) {
@@ -370,11 +380,11 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     } else {
       rlyPin = -1;
     }
-    rlyMde = (bool)request->hasArg(F("RM"));
-    rlyOpenDrain = (bool)request->hasArg(F("RO"));
+    rlyMde = (bool)request->hasArg("RM");
+    rlyOpenDrain = (bool)request->hasArg("RO");
     relayDelay = request->arg(F("RLD")).toInt();
 
-    disablePullUp = (bool)request->hasArg(F("IP"));
+    disablePullUp = (bool)request->hasArg("IP");
     touchThreshold = request->arg(F("TT")).toInt();
     for (int i = 0; i < WLED_MAX_BUTTONS; i++) {
       int offset = i < 10 ? '0' : 'A' - 10;
@@ -386,13 +396,18 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         buttons[i].pin  = hw_btn_pin;
         buttons[i].type = request->arg(be).toInt();
       }
+      #ifdef ESP8266
+      if (buttons[i].type == BTN_TYPE_ANALOG || buttons[i].type == BTN_TYPE_ANALOG_INVERTED) {
+        buttons[i].pin = -1; // ESP8266 has A0 as its only dedicated analog pin, handled without PinManager
+      } else
+      #endif
       if (buttons[i].pin >= 0 && PinManager::allocatePin(buttons[i].pin, false, PinOwner::Button)) {
         #ifdef ARDUINO_ARCH_ESP32
         // ESP32 only: check that button pin is a valid gpio
         if ((buttons[i].type == BTN_TYPE_ANALOG) || (buttons[i].type == BTN_TYPE_ANALOG_INVERTED)) {
           if (digitalPinToAnalogChannel(buttons[i].pin) < 0) {
             // not an ADC analog pin
-            DEBUG_PRINTF_P(PSTR("PIN ALLOC error: GPIO%d for analog button #%d is not an analog pin!\n"), buttons[i].pin, i);
+            DEBUG_PRINTF_P("PIN ALLOC error: GPIO%d for analog button #%d is not an analog pin!\n", buttons[i].pin, i);
             PinManager::deallocatePin(buttons[i].pin, PinOwner::Button);
             buttons[i].type = BTN_TYPE_NONE;
           } else {
@@ -401,7 +416,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         } else if ((buttons[i].type == BTN_TYPE_TOUCH || buttons[i].type == BTN_TYPE_TOUCH_SWITCH)) {
           if (digitalPinToTouchChannel(buttons[i].pin) < 0) {
             // not a touch pin
-            DEBUG_PRINTF_P(PSTR("PIN ALLOC error: GPIO%d for touch button #%d is not an touch pin!\n"), buttons[i].pin, i);
+            DEBUG_PRINTF_P("PIN ALLOC error: GPIO%d for touch button #%d is not an touch pin!\n", buttons[i].pin, i);
             PinManager::deallocatePin(buttons[i].pin, PinOwner::Button);
             buttons[i].type = BTN_TYPE_NONE;
           }
@@ -436,24 +451,24 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     briS = request->arg(F("CA")).toInt();
 
-    turnOnAtBoot = request->hasArg(F("BO"));
+    turnOnAtBoot = request->hasArg("BO");
     t = request->arg(F("BP")).toInt();
     if (t <= 250) bootPreset = t;
-    gammaCorrectBri = request->hasArg(F("GB"));
-    gammaCorrectCol = request->hasArg(F("GC"));
+    gammaCorrectBri = request->hasArg("GB");
+    gammaCorrectCol = request->hasArg("GC");
     gammaCorrectVal = request->arg(F("GV")).toFloat();
     if (gammaCorrectVal < 0.1f || gammaCorrectVal > 3) {
       gammaCorrectVal = 1.0f; // no gamma correction
       gammaCorrectBri = false;
       gammaCorrectCol = false;
     }
-    NeoGammaWLEDMethod::calcGammaTable(gammaCorrectVal); // fill look-up tables
+    BusManager::updateGammaUse(true);
 
     t = request->arg(F("TD")).toInt();
     if (t >= 0) transitionDelayDefault = t;
     t = request->arg(F("TP")).toInt();
     randomPaletteChangeTime = MIN(255,MAX(1,t));
-    useHarmonicRandomPalette = request->hasArg(F("TH"));
+    useHarmonicRandomPalette = request->hasArg("TH");
 
     nightlightTargetBri = request->arg(F("TB")).toInt();
     t = request->arg(F("TL")).toInt();
@@ -472,10 +487,10 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
   //UI
   case SUBPAGE_UI: {
     strlcpy(serverDescription, request->arg(F("DS")).c_str(), 33);
-    simplifiedUI = request->hasArg(F("SU"));
-    DEBUG_PRINTLN(F("Enumerating ledmaps"));
+    simplifiedUI = request->hasArg("SU");
+    DEBUG_PRINTLN("Enumerating ledmaps");
     enumerateLedmaps();
-    DEBUG_PRINTLN(F("Loading custom palettes"));
+    DEBUG_PRINTLN("Loading custom palettes");
     loadCustomPalettes(); // (re)load all custom palettes
   } break;
 
@@ -487,37 +502,37 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     if (t > 0) udpPort2 = t;
 
     #ifndef WLED_DISABLE_ESPNOW
-    useESPNowSync = request->hasArg(F("EN"));
+    useESPNowSync = request->hasArg("EN");
     #endif
 
     syncGroups = request->arg(F("GS")).toInt();
     receiveGroups = request->arg(F("GR")).toInt();
 
-    receiveNotificationBrightness = request->hasArg(F("RB"));
-    receiveNotificationColor = request->hasArg(F("RC"));
-    receiveNotificationEffects = request->hasArg(F("RX"));
-    receiveNotificationPalette = request->hasArg(F("RP"));
-    receiveSegmentOptions = request->hasArg(F("SO"));
-    receiveSegmentBounds = request->hasArg(F("SG"));
-    sendNotifications = request->hasArg(F("SS"));
-    notifyDirect = request->hasArg(F("SD"));
-    notifyButton = request->hasArg(F("SB"));
-    notifyAlexa = request->hasArg(F("SA"));
-    notifyHue = request->hasArg(F("SH"));
+    receiveNotificationBrightness = request->hasArg("RB");
+    receiveNotificationColor = request->hasArg("RC");
+    receiveNotificationEffects = request->hasArg("RX");
+    receiveNotificationPalette = request->hasArg("RP");
+    receiveSegmentOptions = request->hasArg("SO");
+    receiveSegmentBounds = request->hasArg("SG");
+    sendNotifications = request->hasArg("SS");
+    notifyDirect = request->hasArg("SD");
+    notifyButton = request->hasArg("SB");
+    notifyAlexa = request->hasArg("SA");
+    notifyHue = request->hasArg("SH");
 
     t = request->arg(F("UR")).toInt();
     if ((t>=0) && (t<30)) udpNumRetries = t;
 
 
-    nodeListEnabled = request->hasArg(F("NL"));
+    nodeListEnabled = request->hasArg("NL");
     if (!nodeListEnabled) Nodes.clear();
-    nodeBroadcastEnabled = request->hasArg(F("NB"));
+    nodeBroadcastEnabled = request->hasArg("NB");
 
-    receiveDirect = request->hasArg(F("RD")); // UDP realtime
-    useMainSegmentOnly = request->hasArg(F("MO"));
-    realtimeRespectLedMaps = request->hasArg(F("RLM"));
-    e131SkipOutOfSequence = request->hasArg(F("ES"));
-    e131Multicast = request->hasArg(F("EM"));
+    receiveDirect = request->hasArg("RD"); // UDP realtime
+    useMainSegmentOnly = request->hasArg("MO");
+    realtimeRespectLedMaps = request->hasArg("RLM");
+    e131SkipOutOfSequence = request->hasArg("ES");
+    e131Multicast = request->hasArg("EM");
     t = request->arg(F("EP")).toInt();
     if (t > 0) e131Port = t;
     t = request->arg(F("EU")).toInt();
@@ -533,8 +548,8 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     DMXInstantBri = request->hasArg(F("DB"));
     t = request->arg(F("ET")).toInt();
     if (t > 99  && t <= 65000) realtimeTimeoutMs = t;
-    arlsForceMaxBri = request->hasArg(F("FB"));
-    arlsDisableGammaCorrection = request->hasArg(F("RG"));
+    arlsForceMaxBri = request->hasArg("FB");
+    arlsDisableGammaCorrection = request->hasArg("RG");
     t = request->arg(F("WO")).toInt();
     if (t >= -255  && t <= 255) arlsOffset = t;
 
@@ -547,14 +562,15 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 #endif
 
     #ifndef WLED_DISABLE_ALEXA
-    alexaEnabled = request->hasArg(F("AL"));
+    alexaEnabled = request->hasArg("AL");
     strlcpy(alexaInvocationName, request->arg(F("AI")).c_str(), 33);
+    trimString(alexaInvocationName);
     t = request->arg(F("AP")).toInt();
     if (t >= 0 && t <= 9) alexaNumPresets = t;
     #endif
 
     #ifndef WLED_DISABLE_MQTT
-    mqttEnabled = request->hasArg(F("MQ"));
+    mqttEnabled = request->hasArg("MQ");
     strlcpy(mqttServer, request->arg(F("MS")).c_str(), MQTT_MAX_SERVER_LEN+1);
     t = request->arg(F("MQPORT")).toInt();
     if (t > 0) mqttPort = t;
@@ -563,8 +579,8 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     strlcpy(mqttClientID, request->arg(F("MQCID")).c_str(), 41);
     strlcpy(mqttDeviceTopic, request->arg(F("MD")).c_str(), MQTT_MAX_TOPIC_LEN+1);
     strlcpy(mqttGroupTopic, request->arg(F("MG")).c_str(), MQTT_MAX_TOPIC_LEN+1);
-    buttonPublishMqtt = request->hasArg(F("BM"));
-    retainMqttMsg = request->hasArg(F("RT"));
+    buttonPublishMqtt = request->hasArg("BM");
+    retainMqttMsg = request->hasArg("RT");
     #endif
 
     #ifndef WLED_DISABLE_HUESYNC
@@ -579,10 +595,10 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     t = request->arg(F("HI")).toInt();
     if (t > 50) huePollIntervalMs = t;
 
-    hueApplyOnOff = request->hasArg(F("HO"));
-    hueApplyBri = request->hasArg(F("HB"));
-    hueApplyColor = request->hasArg(F("HC"));
-    huePollingEnabled = request->hasArg(F("HP"));
+    hueApplyOnOff = request->hasArg("HO");
+    hueApplyBri = request->hasArg("HB");
+    hueApplyColor = request->hasArg("HC");
+    huePollingEnabled = request->hasArg("HP");
     hueStoreAllowed = true;
     reconnectHue();
     #endif
@@ -594,9 +610,9 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
   //TIME
   case SUBPAGE_TIME: {
-    ntpEnabled = request->hasArg(F("NT"));
+    ntpEnabled = request->hasArg("NT");
     strlcpy(ntpServerName, request->arg(F("NS")).c_str(), 33);
-    useAMPM = !request->hasArg(F("CF"));
+    useAMPM = !request->hasArg("CF");
     currentTimezone = request->arg(F("TZ")).toInt();
     utcOffsetSecs = request->arg(F("UO")).toInt();
 
@@ -609,16 +625,16 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     // force a sunrise/sunset re-calculation
     calculateSunriseAndSunset();
 
-    overlayCurrent = request->hasArg(F("OL")) ? 1 : 0;
+    overlayCurrent = request->hasArg("OL") ? 1 : 0;
 
     overlayMin = request->arg(F("O1")).toInt();
     overlayMax = request->arg(F("O2")).toInt();
     analogClock12pixel = request->arg(F("OM")).toInt();
-    analogClock5MinuteMarks = request->hasArg(F("O5"));
-    analogClockSecondsTrail = request->hasArg(F("OS"));
-    analogClockSolidBlack = request->hasArg(F("OB"));
+    analogClock5MinuteMarks = request->hasArg("O5");
+    analogClockSecondsTrail = request->hasArg("OS");
+    analogClockSolidBlack = request->hasArg("OB");
 
-    countdownMode = request->hasArg(F("CE"));
+    countdownMode = request->hasArg("CE");
     countdownYear = request->arg(F("CY")).toInt();
     countdownMonth = request->arg(F("CI")).toInt();
     countdownDay = request->arg(F("CD")).toInt();
@@ -687,28 +703,16 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
   //SECURITY
   case SUBPAGE_SEC: {
-    if (request->hasArg(F("RS"))) //complete factory reset
+    if (request->hasArg("RS")) //complete factory reset
     {
       WLED_FS.format();
-      serveMessage(request, 200, F("All Settings erased."), F("Connect to WLED-AP to setup again"),255);
+      serveMessage(request, 200, "All Settings erased.", "Connect to WLED-AP to setup again",255);
       doReboot = true; // may reboot immediately on dual-core system (race condition) which is desireable in this case
     }
 
-    if (request->hasArg(F("PIN"))) {
-      const char *pin = request->arg(F("PIN")).c_str();
-      unsigned pinLen = strlen(pin);
-      if (pinLen == 4 || pinLen == 0) {
-        unsigned numZeros = 0;
-        for (unsigned i = 0; i < pinLen; i++) numZeros += (pin[i] == '0');
-        if (numZeros < pinLen || pinLen == 0) { // ignore 0000 input (placeholder)
-          strlcpy(settingsPIN, pin, 5);
-        }
-        settingsPIN[4] = 0;
-      }
-    }
-
+    // Check OTA password validation FIRST before processing any other changes
     bool pwdCorrect = !otaLock; //always allow access if ota not locked
-    if (request->hasArg(F("OP")))
+    if (request->hasArg("OP"))
     {
       if (otaLock && strcmp(otaPass,request->arg(F("OP")).c_str()) == 0)
       {
@@ -721,14 +725,44 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       }
     }
 
+    // Check if any OTA-related settings are being changed
+    bool otaSettingsChanged = (request->hasArg("NO") != otaLock) ||
+                               (request->hasArg("OW") != wifiLock) ||
+                               #ifndef WLED_DISABLE_OTA
+                               (request->hasArg("AO") != aOtaEnabled) ||
+                               #endif
+                               (request->hasArg("SU") != otaSameSubnet);
+
+    // If OTA is locked and password is incorrect AND user tried to change OTA settings, return error immediately
+    // This must be checked BEFORE any other operations to avoid partial saves
+    if (otaLock && !pwdCorrect && otaSettingsChanged) {
+      serveMessage(request, 401, "Error", "Password incorrect", 254);
+      return;
+    }
+
+    // Now process other settings changes
+    if (request->hasArg("PIN")) {
+      const char *pin = request->arg(F("PIN")).c_str();
+      unsigned pinLen = strlen(pin);
+      if (pinLen == 4 || pinLen == 0) {
+        unsigned numZeros = 0;
+        for (unsigned i = 0; i < pinLen; i++) numZeros += (pin[i] == '0');
+        if (numZeros < pinLen || pinLen == 0) { // ignore 0000 input (placeholder)
+          strlcpy(settingsPIN, pin, 5);
+        }
+        settingsPIN[4] = 0;
+      }
+    }
+
     if (pwdCorrect) //allow changes if correct pwd or no ota active
     {
-      otaLock = request->hasArg(F("NO"));
-      wifiLock = request->hasArg(F("OW"));
+      otaLock = request->hasArg("NO");
+      wifiLock = request->hasArg("OW");
       #ifndef WLED_DISABLE_OTA
-      aOtaEnabled = request->hasArg(F("AO"));
+      aOtaEnabled = request->hasArg("AO");
       #endif
-      otaSameSubnet = request->hasArg(F("SU"));
+      // enabling is always allowed, disabling only from the same network
+      if (request->hasArg("SU") || isLocalClient(request->client()->remoteIP(), request->client()->localIP())) otaSameSubnet = request->hasArg("SU");
     }
   } break;
 
@@ -784,7 +818,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         //Wire.begin(i2c_sda, i2c_scl);
       } else {
         // there is no Wire.end()
-        DEBUG_PRINTLN(F("Could not allocate I2C pins."));
+        DEBUG_PRINTLN("Could not allocate I2C pins.");
         i2c_sda = -1;
         i2c_scl = -1;
       }
@@ -816,7 +850,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         #endif
       } else {
         //SPI.end();
-        DEBUG_PRINTLN(F("Could not allocate SPI pins."));
+        DEBUG_PRINTLN("Could not allocate SPI pins.");
         spi_mosi = -1;
         spi_miso = -1;
         spi_sclk = -1;
@@ -846,7 +880,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       // if the resulting name still contains ":" this means nested object
       JsonObject subObj;
       int umSubObj = name.indexOf(":");
-      DEBUG_PRINTF_P(PSTR("(%d):"),umSubObj);
+      DEBUG_PRINTF_P("(%d):",umSubObj);
       if (umSubObj>0) {
         subObj = mod[name.substring(0,umSubObj)];
         if (subObj.isNull())
@@ -868,7 +902,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         else                         ar.add(value.toInt());    // we may have an int
         if (newArray) j=0;
         else          j++;
-        DEBUG_PRINTF_P(PSTR("[%d] = %s\n"), j, value.c_str());
+        DEBUG_PRINTF_P("[%d] = %s\n", j, value.c_str());
       } else {
         // we are using a hidden field with the same name as our parameter (!before the actual parameter!)
         // to describe the type of parameter (text,float,int), for boolean parameters the first field contains "off"
@@ -887,11 +921,11 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
           } else if (type == "int")      subObj[name] = value.toInt();
           else                           subObj[name] = value;  // text fields
         }
-        DEBUG_PRINTF_P(PSTR(" = %s\n"), value.c_str());
+        DEBUG_PRINTF_P(" = %s\n", value.c_str());
       }
     }
     UsermodManager::readFromConfig(um);  // force change of usermod parameters
-    DEBUG_PRINTLN(F("Done re-init UsermodManager::"));
+    DEBUG_PRINTLN("Done re-init UsermodManager::");
     releaseJSONBufferLock();
   } break;
 
@@ -906,7 +940,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       for (unsigned i=0; i<panels; i++) {
         WS2812FX::Panel p;
         char pO[8] = { '\0' };
-        snprintf_P(pO, 7, PSTR("P%d"), i);       // WLED_MAX_PANELS is less than 100 so pO will always only be 4 characters or less
+        snprintf_P(pO, 7, "P%d", i);       // WLED_MAX_PANELS is less than 100 so pO will always only be 4 characters or less
         pO[7] = '\0';
         unsigned l = strlen(pO);
         // create P0B, P1B, ..., P63B, etc for other PxxX
@@ -939,7 +973,7 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
   lastEditTime = millis();
   // do not save if factory reset or LED settings (which are saved after LED re-init)
   configNeedsWrite = subPage != SUBPAGE_LEDS && !(subPage == SUBPAGE_SEC && doReboot);
-  if (subPage == SUBPAGE_UM) doReboot = request->hasArg(F("RBT")); // prevent race condition on dual core system (set reboot here, after configNeedsWrite has been set)
+  if (subPage == SUBPAGE_UM) doReboot = request->hasArg("RBT"); // prevent race condition on dual core system (set reboot here, after configNeedsWrite has been set)
   #ifndef WLED_DISABLE_ALEXA
   if (subPage == SUBPAGE_SYNC) alexaInit();
   #endif
@@ -952,10 +986,10 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   if (!(req.indexOf("win") >= 0)) return false;
 
   int pos = 0;
-  DEBUG_PRINTF_P(PSTR("API req: %s\n"), req.c_str());
+  DEBUG_PRINTF_P("API req: %s\n", req.c_str());
 
   //segment select (sets main segment)
-  pos = req.indexOf(F("SM="));
+  pos = req.indexOf("SM=");
   if (pos > 0 && !realtimeMode) {
     strip.setMainSegmentId(getNumVal(req, pos));
   }
@@ -964,7 +998,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
 
   bool singleSegment = false;
 
-  pos = req.indexOf(F("SS="));
+  pos = req.indexOf("SS=");
   if (pos > 0) {
     unsigned t = getNumVal(req, pos);
     if (t < strip.getSegmentsNum()) {
@@ -974,7 +1008,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   }
 
   Segment& selseg = strip.getSegment(selectedSeg);
-  pos = req.indexOf(F("SV=")); //segment selected
+  pos = req.indexOf("SV="); //segment selected
   if (pos > 0) {
     unsigned t = getNumVal(req, pos);
     if (t == 2) for (unsigned i = 0; i < strip.getSegmentsNum(); i++) strip.getSegment(i).selected = false; // unselect other segments
@@ -1003,19 +1037,19 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   uint16_t stopY   = selseg.stopY;
   uint8_t  grpI    = selseg.grouping;
   uint16_t spcI    = selseg.spacing;
-  pos = req.indexOf(F("&S=")); //segment start
+  pos = req.indexOf("&S="); //segment start
   if (pos > 0) {
     startI = std::abs(getNumVal(req, pos));
   }
-  pos = req.indexOf(F("S2=")); //segment stop
+  pos = req.indexOf("S2="); //segment stop
   if (pos > 0) {
     stopI = std::abs(getNumVal(req, pos));
   }
-  pos = req.indexOf(F("GP=")); //segment grouping
+  pos = req.indexOf("GP="); //segment grouping
   if (pos > 0) {
     grpI = std::max(1,getNumVal(req, pos));
   }
-  pos = req.indexOf(F("SP=")); //segment spacing
+  pos = req.indexOf("SP="); //segment spacing
   if (pos > 0) {
     spcI = std::max(0,getNumVal(req, pos));
   }
@@ -1023,13 +1057,13 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   selseg.setGeometry(startI, stopI, grpI, spcI, UINT16_MAX, startY, stopY, selseg.map1D2D);
   strip.resume();
 
-  pos = req.indexOf(F("RV=")); //Segment reverse
+  pos = req.indexOf("RV="); //Segment reverse
   if (pos > 0) selseg.reverse = req.charAt(pos+3) != '0';
 
-  pos = req.indexOf(F("MI=")); //Segment mirror
+  pos = req.indexOf("MI="); //Segment mirror
   if (pos > 0) selseg.mirror = req.charAt(pos+3) != '0';
 
-  pos = req.indexOf(F("SB=")); //Segment brightness/opacity
+  pos = req.indexOf("SB="); //Segment brightness/opacity
   if (pos > 0) {
     byte segbri = getNumVal(req, pos);
     selseg.setOption(SEG_OPTION_ON, segbri); // use transition
@@ -1038,7 +1072,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
     }
   }
 
-  pos = req.indexOf(F("SW=")); //segment power
+  pos = req.indexOf("SW="); //segment power
   if (pos > 0) {
     switch (getNumVal(req, pos)) {
       case 0:  selseg.setOption(SEG_OPTION_ON, false);      break; // use transition
@@ -1047,13 +1081,16 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
     }
   }
 
-  pos = req.indexOf(F("PS=")); //saves current in preset
+  pos = req.indexOf("PS="); //saves current in preset
+  #ifdef WLED_ENABLE_PRESET_CSRF_BLOCK
+  if (pos > 0 && request && !isTrustedSource(request, request->method() == HTTP_GET)) pos = -1; // cross-site preset save blocked
+  #endif
   if (pos > 0) savePreset(getNumVal(req, pos));
 
-  pos = req.indexOf(F("P1=")); //sets first preset for cycle
+  pos = req.indexOf("P1="); //sets first preset for cycle
   if (pos > 0) presetCycMin = getNumVal(req, pos);
 
-  pos = req.indexOf(F("P2=")); //sets last preset for cycle
+  pos = req.indexOf("P2="); //sets last preset for cycle
   if (pos > 0) presetCycMax = getNumVal(req, pos);
 
   //apply preset
@@ -1061,7 +1098,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
     applyPreset(presetCycCurr);
   }
 
-  pos = req.indexOf(F("NP")); //advances to next preset in a playlist
+  pos = req.indexOf("NP"); //advances to next preset in a playlist
   if (pos > 0) doAdvancePlaylist = true;
 
   //set brightness
@@ -1081,7 +1118,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
 
   #ifdef WLED_ENABLE_LOXONE
   //lox parser
-  pos = req.indexOf(F("LX=")); // Lox primary color
+  pos = req.indexOf("LX="); // Lox primary color
   if (pos > 0) {
     int lxValue = getNumVal(req, pos);
     if (parseLx(lxValue, colIn)) {
@@ -1090,7 +1127,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
       col0Changed = true;
     }
   }
-  pos = req.indexOf(F("LY=")); // Lox secondary color
+  pos = req.indexOf("LY="); // Lox secondary color
   if (pos > 0) {
     int lxValue = getNumVal(req, pos);
     if(parseLx(lxValue, colInSec)) {
@@ -1102,39 +1139,39 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   #endif
 
   //set hue
-  pos = req.indexOf(F("HU="));
+  pos = req.indexOf("HU=");
   if (pos > 0) {
     uint16_t temphue = getNumVal(req, pos);
     byte tempsat = 255;
-    pos = req.indexOf(F("SA="));
+    pos = req.indexOf("SA=");
     if (pos > 0) {
       tempsat = getNumVal(req, pos);
     }
-    byte sec = req.indexOf(F("H2"));
+    byte sec = req.indexOf("H2");
     colorHStoRGB(temphue, tempsat, (sec>0) ? colInSec : colIn);
     col0Changed |= (!sec); col1Changed |= sec;
   }
 
   //set white spectrum (kelvin)
-  pos = req.indexOf(F("&K="));
+  pos = req.indexOf("&K=");
   if (pos > 0) {
-    byte sec = req.indexOf(F("K2"));
+    byte sec = req.indexOf("K2");
     colorKtoRGB(getNumVal(req, pos), (sec>0) ? colInSec : colIn);
     col0Changed |= (!sec); col1Changed |= sec;
   }
 
   //set color from HEX or 32bit DEC
-  pos = req.indexOf(F("CL="));
+  pos = req.indexOf("CL=");
   if (pos > 0) {
     colorFromDecOrHexString(colIn, (char*)req.substring(pos + 3).c_str());
     col0Changed = true;
   }
-  pos = req.indexOf(F("C2="));
+  pos = req.indexOf("C2=");
   if (pos > 0) {
     colorFromDecOrHexString(colInSec, (char*)req.substring(pos + 3).c_str());
     col1Changed = true;
   }
-  pos = req.indexOf(F("C3="));
+  pos = req.indexOf("C3=");
   if (pos > 0) {
     byte tmpCol[4];
     colorFromDecOrHexString(tmpCol, (char*)req.substring(pos + 3).c_str());
@@ -1144,7 +1181,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   }
 
   //set to random hue SR=0->1st SR=1->2nd
-  pos = req.indexOf(F("SR"));
+  pos = req.indexOf("SR");
   if (pos > 0) {
     byte sec = getNumVal(req, pos);
     setRandomColor(sec? colInSec : colIn);
@@ -1163,7 +1200,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   }
 
   //swap 2nd & 1st
-  pos = req.indexOf(F("SC"));
+  pos = req.indexOf("SC");
   if (pos > 0) {
     std::swap(col0,col1);
     col0Changed = col1Changed = true;
@@ -1192,7 +1229,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
     Segment& seg = strip.getSegment(i);
     if (i != selectedSeg && (singleSegment || !seg.isActive() || !seg.isSelected())) continue; // skip non main segments if not applying to all
-    if (fxModeChanged)    seg.setMode(effectIn, req.indexOf(F("FXD="))>0);  // apply defaults if FXD= is specified
+    if (fxModeChanged)    seg.setMode(effectIn, req.indexOf("FXD=")>0);  // apply defaults if FXD= is specified
     if (speedChanged)     seg.speed     = speedIn;
     if (intensityChanged) seg.intensity = intensityIn;
     if (paletteChanged)   seg.setPalette(paletteIn);
@@ -1208,31 +1245,31 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   }
 
   //set advanced overlay
-  pos = req.indexOf(F("OL="));
+  pos = req.indexOf("OL=");
   if (pos > 0) {
     overlayCurrent = getNumVal(req, pos);
   }
 
   //apply macro (deprecated, added for compatibility with pre-0.11 automations)
-  pos = req.indexOf(F("&M="));
+  pos = req.indexOf("&M=");
   if (pos > 0) {
     applyPreset(getNumVal(req, pos) + 16);
   }
 
   //toggle send UDP direct notifications
-  pos = req.indexOf(F("SN="));
+  pos = req.indexOf("SN=");
   if (pos > 0) notifyDirect = (req.charAt(pos+3) != '0');
 
   //toggle receive UDP direct notifications
-  pos = req.indexOf(F("RN="));
+  pos = req.indexOf("RN=");
   if (pos > 0) receiveGroups = (req.charAt(pos+3) != '0') ? receiveGroups | 1 : receiveGroups & 0xFE;
 
   //receive live data via UDP/Hyperion
-  pos = req.indexOf(F("RD="));
+  pos = req.indexOf("RD=");
   if (pos > 0) receiveDirect = (req.charAt(pos+3) != '0');
 
   //main toggle on/off (parse before nightlight, #1214)
-  pos = req.indexOf(F("&T="));
+  pos = req.indexOf("&T=");
   if (pos > 0) {
     nightlightActive = false; //always disable nightlight when toggling
     switch (getNumVal(req, pos))
@@ -1245,8 +1282,8 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
 
   //toggle nightlight mode
   bool aNlDef = false;
-  if (req.indexOf(F("&ND")) > 0) aNlDef = true;
-  pos = req.indexOf(F("NL="));
+  if (req.indexOf("&ND") > 0) aNlDef = true;
+  pos = req.indexOf("NL=");
   if (pos > 0)
   {
     if (req.charAt(pos+3) == '0')
@@ -1266,14 +1303,14 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   }
 
   //set nightlight target brightness
-  pos = req.indexOf(F("NT="));
+  pos = req.indexOf("NT=");
   if (pos > 0) {
     nightlightTargetBri = getNumVal(req, pos);
     nightlightActiveOld = false; //re-init
   }
 
   //toggle nightlight fade
-  pos = req.indexOf(F("NF="));
+  pos = req.indexOf("NF=");
   if (pos > 0)
   {
     nightlightMode = getNumVal(req, pos);
@@ -1282,24 +1319,24 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   }
   if (nightlightMode > NL_MODE_SUN) nightlightMode = NL_MODE_SUN;
 
-  pos = req.indexOf(F("TT="));
+  pos = req.indexOf("TT=");
   if (pos > 0) transitionDelay = getNumVal(req, pos);
   strip.setTransition(transitionDelay);
 
   //set time (unix timestamp)
-  pos = req.indexOf(F("ST="));
+  pos = req.indexOf("ST=");
   if (pos > 0) {
     setTimeFromAPI(getNumVal(req, pos));
   }
 
   //set countdown goal (unix timestamp)
-  pos = req.indexOf(F("CT="));
+  pos = req.indexOf("CT=");
   if (pos > 0) {
     countdownTime = getNumVal(req, pos);
     if (countdownTime - toki.second() > 0) countdownOverTriggered = false;
   }
 
-  pos = req.indexOf(F("LO="));
+  pos = req.indexOf("LO=");
   if (pos > 0) {
     realtimeOverride = getNumVal(req, pos);
     if (realtimeOverride > 2) realtimeOverride = REALTIME_OVERRIDE_ALWAYS;
@@ -1309,19 +1346,19 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
     }
   }
 
-  pos = req.indexOf(F("RB"));
+  pos = req.indexOf("&RB");
   if (pos > 0) doReboot = true;
 
   // clock mode, 0: normal, 1: countdown
-  pos = req.indexOf(F("NM="));
+  pos = req.indexOf("NM=");
   if (pos > 0) countdownMode = (req.charAt(pos+3) != '0');
 
-  pos = req.indexOf(F("U0=")); //user var 0
+  pos = req.indexOf("U0="); //user var 0
   if (pos > 0) {
     userVar0 = getNumVal(req, pos);
   }
 
-  pos = req.indexOf(F("U1=")); //user var 1
+  pos = req.indexOf("U1="); //user var 1
   if (pos > 0) {
     userVar1 = getNumVal(req, pos);
   }
@@ -1330,11 +1367,11 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   // global colPri[], effectCurrent, ... are updated in stateChanged()
   if (!apply) return true; // when called by JSON API, do not call colorUpdated() here
 
-  pos = req.indexOf(F("&NN")); //do not send UDP notifications this time
+  pos = req.indexOf("&NN"); //do not send UDP notifications this time
   stateUpdated((pos > 0) ? CALL_MODE_NO_NOTIFY : CALL_MODE_DIRECT_CHANGE);
 
   // internal call, does not send XML response
-  pos = req.indexOf(F("IN"));
+  pos = req.indexOf("IN");
   if ((request != nullptr) && (pos < 1)) {
     auto response = request->beginResponseStream("text/xml");
     XML_response(*response);
