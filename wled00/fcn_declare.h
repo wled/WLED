@@ -636,6 +636,7 @@ float sin_approx(float theta); // uses integer math (converted to float), accura
 float cos_approx(float theta);
 float tan_approx(float x);
 float atan2_t(float y, float x);
+uint16_t atan2_16(int32_t y, int32_t x);
 float acos_t(float x);
 float asin_t(float x);
 template <typename T> T atan_t(T x);
