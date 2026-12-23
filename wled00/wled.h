@@ -7,7 +7,7 @@
  */
 
 // version code in format yymmddb (b = daily build)
-#define VERSION 2607201
+#define VERSION 2612142
 
 //uncomment this if you have a "my_config.h" file you'd like to use
 //#define WLED_USE_MY_CONFIG
@@ -387,6 +387,7 @@ WLED_GLOBAL bool cctICused          _INIT(true);  // CCT IC used (Athom 15W bulb
 WLED_GLOBAL bool cctICused          _INIT(false); // CCT IC used (Athom 15W bulbs)
 #endif
 WLED_GLOBAL bool gammaCorrectCol    _INIT(true);  // use gamma correction on colors
+WLED_GLOBAL bool applyGamma         _INIT(true);  // apply gamma correction to colors if not (temporarily) disabled
 WLED_GLOBAL bool gammaCorrectBri    _INIT(false); // use gamma correction on brightness
 WLED_GLOBAL float gammaCorrectVal   _INIT(2.2f);  // gamma correction value
 
@@ -416,6 +417,7 @@ WLED_GLOBAL bool nodeBroadcastEnabled _INIT(true);
 #ifndef WLED_DISABLE_INFRARED
 WLED_GLOBAL int8_t irPin        _INIT(IRPIN);
 WLED_GLOBAL byte irEnabled      _INIT(IRTYPE); // Infrared receiver
+WLED_GLOBAL uint32_t lastIRCode _INIT(0);      // last IR code received, shown in LED settings
 #endif
 WLED_GLOBAL bool irApplyToAllSelected _INIT(true); //apply IR or ESP-NOW to all selected segments
 
@@ -456,7 +458,7 @@ WLED_GLOBAL bool arlsForceMaxBri _INIT(false);                    // enable to f
   #else
   WLED_GLOBAL int dmxInputPort _INIT(1);  // some MCUs only have two UART units
   #endif
-  WLED_GLOBAL DMXInput dmxInput;
+  WLED_GLOBAL DMXInput *dmxInput _INIT(nullptr);
 #endif
 
 WLED_GLOBAL uint16_t e131Universe _INIT(1);                       // settings for E1.31 (sACN) protocol (only DMX_MODE_MULTIPLE_* can span over consequtive universes)
@@ -703,8 +705,8 @@ WLED_GLOBAL std::vector<Timer> timers;
 WLED_GLOBAL bool doAdvancePlaylist _INIT(false);
 
 //improv
-WLED_GLOBAL byte improvActive _INIT(0); //0: no improv packet received, 1: improv active, 2: provisioning
-WLED_GLOBAL byte improvError _INIT(0);
+WLED_GLOBAL byte improvActive _INIT(IMPROV_INACTIVE);
+WLED_GLOBAL ImprovError improvError _INIT(ImprovError::None);
 
 //playlists
 WLED_GLOBAL int16_t currentPlaylist _INIT(-1);
@@ -728,7 +730,7 @@ WLED_GLOBAL byte interfaceUpdateCallMode _INIT(CALL_MODE_INIT);
 // alexa udp
 WLED_GLOBAL String escapedMac;
 #ifndef WLED_DISABLE_ALEXA
-  WLED_GLOBAL Espalexa espalexa;
+  WLED_GLOBAL Espalexa *espalexa _INIT(nullptr);
   WLED_GLOBAL EspalexaDevice* espalexaDevice;
 #endif
 
@@ -793,6 +795,7 @@ WLED_GLOBAL WiFiUDP ntpUdp;
 WLED_GLOBAL ESPAsyncE131 e131 _INIT_N(((handleE131Packet)));
 WLED_GLOBAL ESPAsyncE131 ddp  _INIT_N(((handleE131Packet)));
 WLED_GLOBAL bool e131NewData _INIT(false);
+WLED_GLOBAL bool e131NewDataPushed _INIT(false); // the pending realtime data is a DDP frame that ended with PUSH
 
 // led fx library object
 WLED_GLOBAL WS2812FX   strip         _INIT(WS2812FX());
@@ -904,14 +907,14 @@ WLED_GLOBAL JsonDocument *pDoc _INIT(&gDoc);
 
 #ifndef WLED_AP_SSID_UNIQUE
   #define WLED_SET_AP_SSID() do { \
-    strcpy_P(apSSID, PSTR(WLED_AP_SSID)); \
+    strcpy_P(apSSID, WLED_AP_SSID); \
   } while(0)
 #else
   #define WLED_SET_AP_SSID() do { \
     snprintf_P(\
       apSSID, \
       sizeof(apSSID)-1, \
-      PSTR("%s-%s"), \
+      "%s-%s", \
       WLED_BRAND, \
       escapedMac.c_str()+6 \
     ); \
@@ -919,7 +922,7 @@ WLED_GLOBAL JsonDocument *pDoc _INIT(&gDoc);
 #endif
 
 //macro to convert F to const
-#define SET_F(x)  (const char*)F(x)
+#define SET_F(x)  (x)
 
 class WLED {
 public:
