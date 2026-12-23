@@ -1045,7 +1045,7 @@ void WLED::handleConnection()
         return;
       }
     }
-    if (scanFirst && !staSearchStopped && elapsed > 18000) {
+    if (scanFirst && !stac && !staSearchStopped && elapsed > 18000) {
       DEBUG_PRINTF_P("Saved WiFi not joined, search paused (@ %lus).\n", nowS);
       WiFi.disconnect();
       staSearchStopped = true;
