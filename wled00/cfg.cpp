@@ -1017,8 +1017,8 @@ void serializeConfig(JsonObject root) {
     ins["start"] = bus->getStart();
     ins["len"]   = bus->getLength();
     JsonArray ins_pin = ins.createNestedArray("pin");
-    uint8_t pins[5];
-    uint8_t nPins = bus->getPins(pins);
+    uint8_t pins[OUTPUT_MAX_PINS] = { 255,255,255,255,255 };
+    uint8_t nPins = min(size_t(OUTPUT_MAX_PINS), bus->getPins(pins)); // do not read more pins than BusConfig allows
     for (int i = 0; i < nPins; i++) ins_pin.add(pins[i]);
     ins["order"]  = bus->getColorOrder();
     ins["rev"]       = bus->isReversed();
