@@ -347,6 +347,12 @@ void SendspinWsServer::on_ws_event(AsyncWebSocket* ws, void* client_ptr, int eve
             }
             const int64_t receive_time = platform_time_us();
             const auto* info = static_cast<const AwsFrameInfo*>(arg);
+            // A TCP segment that ends right after a frame header raises an empty chunk, and the
+            // payload then arrives as another chunk with index 0. Skip the empty one, or the
+            // message would seem to start twice, which closes the connection.
+            if (len == 0 && info->len != 0) {
+                return;
+            }
             // AsyncWebSocket delivers a message as chunks located by (offset index within the
             // frame of info->len bytes, final frame flag). info->num and info->message_opcode
             // are only maintained on the partial-chunk path (AsyncWebSocket.cpp _onData), so a
