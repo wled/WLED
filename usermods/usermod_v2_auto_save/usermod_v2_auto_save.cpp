@@ -1,7 +1,7 @@
 #include "wled.h"
 
 // v2 Usermod to automatically save settings 
-// to configurable preset after a change to any of
+// to configurable preset after a change to any enabled one of
 //
 // * brightness
 // * effect speed
@@ -10,7 +10,7 @@
 // * palette
 //
 // but it will wait for configurable number of seconds, a "settle" 
-// period in case there are other changes (any change will 
+// period in case there are other changes (any enabled change will 
 // extend the "settle" window).
 //
 // It can be configured to load auto saved preset at startup,
@@ -19,6 +19,9 @@
 // By default it will not save the state if an unmodified preset
 // is selected (to not duplicate it). You can change this behaviour
 // by setting autoSaveIgnorePresets=false
+//
+// Each monitored event can be individually enabled or disabled in
+// the usermod settings (all enabled by default).
 //
 // AutoSaveUsermod is standalone, but if FourLineDisplayUsermod 
 // is installed, it will notify the user of the saved changes.
@@ -55,6 +58,13 @@ class AutoSaveUsermod : public Usermod {
 
     bool autoSaveIgnorePresets = true;     // ignore by default to not duplicate presets
 
+    // per-event triggers (all enabled by default to preserve existing behavior)
+    bool autoSaveOnBrightness = true;
+    bool autoSaveOnEffectSpeed = true;
+    bool autoSaveOnEffectIntensity = true;
+    bool autoSaveOnMode = true;
+    bool autoSaveOnPalette = true;
+
     // If we've detected the need to auto save, this will be non zero.
     unsigned long autoSaveAfter = 0;
 
@@ -75,6 +85,11 @@ class AutoSaveUsermod : public Usermod {
     static const char _autoSavePreset[];
     static const char _autoSaveApplyOnBoot[];
     static const char _autoSaveIgnorePresets[];
+    static const char _autoSaveOnBrightness[];
+    static const char _autoSaveOnEffectSpeed[];
+    static const char _autoSaveOnEffectIntensity[];
+    static const char _autoSaveOnMode[];
+    static const char _autoSaveOnPalette[];
 
     void inline saveSettings() {
       char presetNameBuffer[PRESET_NAME_BUFFER_SIZE];
@@ -135,21 +150,26 @@ class AutoSaveUsermod : public Usermod {
       uint8_t currentPalette = strip.getMainSegment().palette;
 
       unsigned long wouldAutoSaveAfter = now + autoSaveAfterSec*1000;
+      // Update each known* value unconditionally so re-enabling a trigger won't save a stale change
       if (knownBrightness != bri) {
         knownBrightness = bri;
-        autoSaveAfter = wouldAutoSaveAfter;
-      } else if (knownEffectSpeed != effectSpeed) {
+        if (autoSaveOnBrightness) autoSaveAfter = wouldAutoSaveAfter;
+      }
+      if (knownEffectSpeed != effectSpeed) {
         knownEffectSpeed = effectSpeed;
-        autoSaveAfter = wouldAutoSaveAfter;
-      } else if (knownEffectIntensity != effectIntensity) {
+        if (autoSaveOnEffectSpeed) autoSaveAfter = wouldAutoSaveAfter;
+      }
+      if (knownEffectIntensity != effectIntensity) {
         knownEffectIntensity = effectIntensity;
-        autoSaveAfter = wouldAutoSaveAfter;
-      } else if (knownMode != currentMode) {
+        if (autoSaveOnEffectIntensity) autoSaveAfter = wouldAutoSaveAfter;
+      }
+      if (knownMode != currentMode) {
         knownMode = currentMode;
-        autoSaveAfter = wouldAutoSaveAfter;
-      } else if (knownPalette != currentPalette) {
+        if (autoSaveOnMode) autoSaveAfter = wouldAutoSaveAfter;
+      }
+      if (knownPalette != currentPalette) {
         knownPalette = currentPalette;
-        autoSaveAfter = wouldAutoSaveAfter;
+        if (autoSaveOnPalette) autoSaveAfter = wouldAutoSaveAfter;
       }
 
       if (autoSaveAfter && now > autoSaveAfter) {
@@ -232,6 +252,11 @@ class AutoSaveUsermod : public Usermod {
       top[FPSTR(_autoSavePreset)]        = autoSavePreset;    // usermodparam
       top[FPSTR(_autoSaveApplyOnBoot)]   = applyAutoSaveOnBoot;
       top[FPSTR(_autoSaveIgnorePresets)] = autoSaveIgnorePresets;
+      top[FPSTR(_autoSaveOnBrightness)]      = autoSaveOnBrightness;
+      top[FPSTR(_autoSaveOnEffectSpeed)]     = autoSaveOnEffectSpeed;
+      top[FPSTR(_autoSaveOnEffectIntensity)] = autoSaveOnEffectIntensity;
+      top[FPSTR(_autoSaveOnMode)]            = autoSaveOnMode;
+      top[FPSTR(_autoSaveOnPalette)]         = autoSaveOnPalette;
       DEBUG_PRINTLN(F("Autosave config saved."));
     }
 
@@ -261,11 +286,16 @@ class AutoSaveUsermod : public Usermod {
       autoSavePreset        = (uint8_t) min(250,max(100,(int)autoSavePreset)); // bounds checking
       applyAutoSaveOnBoot   = top[FPSTR(_autoSaveApplyOnBoot)] | applyAutoSaveOnBoot;
       autoSaveIgnorePresets = top[FPSTR(_autoSaveIgnorePresets)] | autoSaveIgnorePresets;
+      autoSaveOnBrightness      = top[FPSTR(_autoSaveOnBrightness)] | autoSaveOnBrightness;
+      autoSaveOnEffectSpeed     = top[FPSTR(_autoSaveOnEffectSpeed)] | autoSaveOnEffectSpeed;
+      autoSaveOnEffectIntensity = top[FPSTR(_autoSaveOnEffectIntensity)] | autoSaveOnEffectIntensity;
+      autoSaveOnMode            = top[FPSTR(_autoSaveOnMode)] | autoSaveOnMode;
+      autoSaveOnPalette         = top[FPSTR(_autoSaveOnPalette)] | autoSaveOnPalette;
       DEBUG_PRINT(FPSTR(_name));
       DEBUG_PRINTLN(F(" config (re)loaded."));
 
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return true;
+      return !top[FPSTR(_autoSaveOnPalette)].isNull();
   }
 
     /*
@@ -284,6 +314,11 @@ const char AutoSaveUsermod::_autoSaveAfterSec[]      PROGMEM = "autoSaveAfterSec
 const char AutoSaveUsermod::_autoSavePreset[]        PROGMEM = "autoSavePreset";
 const char AutoSaveUsermod::_autoSaveApplyOnBoot[]   PROGMEM = "autoSaveApplyOnBoot";
 const char AutoSaveUsermod::_autoSaveIgnorePresets[] PROGMEM = "autoSaveIgnorePresets";
+const char AutoSaveUsermod::_autoSaveOnBrightness[]      PROGMEM = "autoSaveOnBrightness";
+const char AutoSaveUsermod::_autoSaveOnEffectSpeed[]     PROGMEM = "autoSaveOnEffectSpeed";
+const char AutoSaveUsermod::_autoSaveOnEffectIntensity[] PROGMEM = "autoSaveOnEffectIntensity";
+const char AutoSaveUsermod::_autoSaveOnMode[]            PROGMEM = "autoSaveOnMode";
+const char AutoSaveUsermod::_autoSaveOnPalette[]         PROGMEM = "autoSaveOnPalette";
 
 static AutoSaveUsermod autosave;
 REGISTER_USERMOD(autosave);

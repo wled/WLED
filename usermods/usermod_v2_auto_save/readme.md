@@ -40,7 +40,7 @@ Example to add in platformio_override:
   -D AUTOSAVE_PRESET_NUM=100
   -D USERMOD_AUTO_SAVE_ON_BOOT=true
 
-You can also configure auto-save parameters using Usermods settings page.
+You can also configure auto-save parameters using Usermods settings page, including checkboxes to choose which events (brightness, effect speed, effect intensity, mode, palette) trigger an auto-save (all enabled by default). Changing the effect can also change its speed, intensity and palette, so for brightness-only saving uncheck the other four. A save stores the whole state, including changes to unchecked items.
 
 ### PlatformIO requirements
 
