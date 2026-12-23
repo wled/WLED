@@ -59,30 +59,35 @@ float tan_t(float x) {
 }
 */
 
-// 16-bit, integer based Bhaskara I's sine approximation: 16*x*(pi - x) / (5*pi^2 - 4*x*(pi - x))
-// input is 16bit unsigned (0-65535), output is 16bit signed (-32767 to +32767)
+// 16-bit quarter-wave 7th-degree odd minimax polynomial sine approximation
+// input is 16bit unsigned (0-65535 -> 0..2*pi), output is 16bit signed (-32767 to +32767)
 // optimized integer implementation by @dedehai
+// Note: max error is 1.09LSB compared to sinf() and a lot faster: 70x (C3), 50x (ESP8266), 5x (ESP32)
 int16_t sin16_t(uint16_t theta) {
-  int scale = 1;
-  if (theta > 0x7FFF) {
-    theta = 0xFFFF - theta;
-    scale = -1; // second half of the sine function is negative (pi - 2*pi)
-  }
-  uint32_t precal = theta * (0x7FFF - theta);
-  uint64_t numerator = (uint64_t)precal * (4 * 0x7FFF); // 64bit required
-  int32_t denominator = 1342095361 - precal; // 1342095361 is 5 * 0x7FFF^2 / 4
-  int16_t result = numerator / denominator;
-  return result * scale;
+  const bool neg = (theta & 0x8000u) != 0;
+  uint32_t q = theta & 0x7FFFu;
+  if (q > 0x4000u) q = 0x8000u - q;           // fold to [0, 0x4000] == [0, pi/2]
+  const uint32_t q2 = (q * q) >> 12;          // u^2 in Q16 [0..65536]
+  uint32_t t = 5221u   - ((295u * q2) >> 16);
+  t          = 42332u  - ((t    * q2) >> 16);
+  t          = 102939u - ((t    * q2) >> 16);
+  const int32_t y = (int32_t)((q * t + 16384u) >> 15);
+  return neg ? (int16_t)-y : (int16_t)y;
 }
 
 int16_t cos16_t(uint16_t theta) {
   return sin16_t(theta + 0x4000); //cos(x) = sin(x+pi/2)
 }
 
+// 8-bit version of Nick Capens fast sine (parabola based A + B x + C x\^2)
+// optimized integer implementation by @dedehai (2x faster than calling sin16_t and more accurate)
 uint8_t sin8_t(uint8_t theta) {
-  int32_t sin16 = sin16_t((uint16_t)theta * 257); // 255 * 257 = 0xFFFF
-  sin16 += 0x7FFF + 128; //shift result to range 0-0xFFFF, +128 for rounding
-  return min(sin16, int32_t(0xFFFF)) >> 8; // min performs saturation, and prevents overflow
+  uint32_t x = theta & 0x7Fu;
+  uint32_t p = x * (128u - x);
+  int32_t  v = (int32_t)(p * (101749u + (p << 3) - p));
+  int32_t  sign = (int32_t)(int8_t)theta >> 7; // 0 if <128, -1 if >=128 (slli+srai on RV32)
+  v = (v ^ sign) - sign;                       // branchless negate (xor+sub)
+  return (uint8_t)((uint32_t)(0x20000000 + v) >> 22);
 }
 
 uint8_t cos8_t(uint8_t theta) {
@@ -90,24 +95,20 @@ uint8_t cos8_t(uint8_t theta) {
 }
 
 float sin_approx(float theta) {
-  uint16_t scaled_theta = (int)(theta * (float)(0xFFFF / M_TWOPI)); // note: do not cast negative float to uint! cast to int first (undefined on C3)
-  int32_t result = sin16_t(scaled_theta);
-  float sin = float(result) / 0x7FFF;
-  return sin;
+  uint16_t scaled_theta = (int)(theta * (65536.0f / (float)M_TWOPI));
+  return (float)sin16_t(scaled_theta) * (1.0f / 32767.0f);
 }
 
 float cos_approx(float theta) {
-  uint16_t scaled_theta = (int)(theta * (float)(0xFFFF / M_TWOPI)); // note: do not cast negative float to uint! cast to int first (undefined on C3)
-  int32_t result = sin16_t(scaled_theta + 0x4000);
-  float cos = float(result) / 0x7FFF;
-  return cos;
+  uint16_t scaled_theta = (int)(theta * (65536.0f / (float)M_TWOPI));
+  return (float)sin16_t(scaled_theta + 0x4000) * (1.0f / 32767.0f);
 }
 
 float tan_approx(float x) {
-  float c = cos_approx(x);
-  if (c==0.0f) return 0;
-  float res = sin_approx(x) / c;
-  return res;
+  uint16_t scaled_theta = (int)(x * (65536.0f / (float)M_TWOPI));
+  int32_t c = sin16_t(scaled_theta + 0x4000);
+  if (c == 0) return 0.0f;
+  return (float)sin16_t(scaled_theta) / (float)c;
 }
 
 #define ATAN2_CONST_A 0.1963f
