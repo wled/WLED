@@ -942,7 +942,7 @@ public:
   void beginStrip();
   void handleConnection();
   void initAP(bool resetAP = false);
-  void initConnection(bool keepAP = false); // AI edit
+  void initConnection();
   void initInterfaces();
   #if defined(STATUSLED)
   void handleStatusLED();
