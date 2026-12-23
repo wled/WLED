@@ -353,7 +353,8 @@ class CoreS3DisplayUsermod : public Usermod {
   // =========================================================
 
   enum PresetSaveOperationState : uint8_t {
-    PRESET_SAVE_OP_IDLE = 0, PRESET_SAVE_OP_WAIT_WLED, PRESET_SAVE_OP_WAIT_CACHE, PRESET_SAVE_OP_SUCCESS, PRESET_SAVE_OP_FAILED };
+    PRESET_SAVE_OP_IDLE = 0, PRESET_SAVE_OP_WAIT_WLED, PRESET_SAVE_OP_WAIT_CACHE, PRESET_SAVE_OP_SUCCESS, PRESET_SAVE_OP_FAILED,
+    PRESET_SAVE_OP_REALTIME_BLOCKED };
 
   PresetSaveOperationState presetSaveOperationState = PRESET_SAVE_OP_IDLE;
 
@@ -1377,33 +1378,45 @@ class CoreS3DisplayUsermod : public Usermod {
     return ( presetBootOperationState != PRESET_BOOT_OP_IDLE );
   }
 
+  // Mirror the condition that skips handlePresets() in WLED::loop().
+  bool isPresetSaveBlockedByRealtime() const {
+    return realtimeMode != REALTIME_MODE_INACTIVE &&
+           realtimeOverride == REALTIME_OVERRIDE_NONE && !useMainSegmentOnly;
+  }
+
+  // Both callers hold the JSON lock. Check after the file read, just before queueing.
+  PresetSaveOperationState queuePresetSaveIfAllowed() {
+    if ( presetNeedsSaving() ) return PRESET_SAVE_OP_FAILED;
+    if ( isPresetSaveBlockedByRealtime() ) return PRESET_SAVE_OP_REALTIME_BLOCKED;
+
+    savePreset( presetSaveCandidateId, presetSaveCandidateName.c_str() );
+    return presetNeedsSaving() ? PRESET_SAVE_OP_WAIT_WLED : PRESET_SAVE_OP_FAILED;
+  }
+
   // Recheck the displayed ID on disk because same-second writes can leave the cache stale.
-  bool tryQueueNewPreset() {
-    if ( presetSaveCandidateId == 0 || presetSaveCandidateId > 250 ) return false;
+  PresetSaveOperationState tryQueueNewPreset() {
+    if ( presetSaveCandidateId == 0 || presetSaveCandidateId > 250 ) return PRESET_SAVE_OP_FAILED;
 
     JSONBufferGuard jsonGuard(JSON_LOCK_PRESET_NAME);
-    if ( !jsonGuard || presetNeedsSaving() ) return false;
+    if ( !jsonGuard || presetNeedsSaving() ) return PRESET_SAVE_OP_FAILED;
 
     // An ID lookup also returns false on read errors. Filter the root object so
     // only a successful read with a missing key can authorize a new save.
     char key[4]; // "1" through "250"
     snprintf( key, sizeof(key), "%u", (unsigned)presetSaveCandidateId );
     StaticJsonDocument<JSON_OBJECT_SIZE(1) + sizeof(key)> filter;
-    if ( filter.createNestedObject(key).isNull() ) return false; // Keep the key without its contents.
+    if ( filter.createNestedObject(key).isNull() ) return PRESET_SAVE_OP_FAILED; // Keep the key without its contents.
 
     if ( !readObjectFromFile( getPresetsFileName(), nullptr, pDoc, &filter ) ||
-         pDoc->overflowed() || !pDoc->is<JsonObject>() ) return false;
+         pDoc->overflowed() || !pDoc->is<JsonObject>() ) return PRESET_SAVE_OP_FAILED;
 
     if ( pDoc->containsKey(key) ) {
       jsonGuard.release();
       startPresetCacheRebuild();
-      return false;
+      return PRESET_SAVE_OP_FAILED;
     }
 
-    // Keep the JSON lock through queueing. WLED performs the actual write later.
-    if ( presetNeedsSaving() ) return false;
-    savePreset( presetSaveCandidateId, presetSaveCandidateName.c_str() );
-    return presetNeedsSaving();
+    return queuePresetSaveIfAllowed();
   }
 
   bool requestNewPresetSave() {
@@ -1421,9 +1434,8 @@ class CoreS3DisplayUsermod : public Usermod {
       return false;
     }
 
-    if ( !tryQueueNewPreset() ) {
-      presetSaveOperationState = PRESET_SAVE_OP_FAILED;
-
+    presetSaveOperationState = tryQueueNewPreset();
+    if ( presetSaveOperationState != PRESET_SAVE_OP_WAIT_WLED ) {
       presetSaveResultStartMs = millis();
 
       drawPresetSaveOperationStatus();
@@ -1432,8 +1444,6 @@ class CoreS3DisplayUsermod : public Usermod {
 
       return false;
     }
-
-    presetSaveOperationState = PRESET_SAVE_OP_WAIT_WLED;
 
     presetSaveResultStartMs = 0;
 
@@ -1474,13 +1484,10 @@ class CoreS3DisplayUsermod : public Usermod {
     }
 
     // WLED queues the write here and takes its own lock later in handlePresets().
-    savePreset( presetSaveCandidateId, presetSaveCandidateName.c_str() );
-    const bool queued = presetNeedsSaving();
+    presetSaveOperationState = queuePresetSaveIfAllowed();
     guard.release();
 
-    if ( !queued ) {
-      presetSaveOperationState = PRESET_SAVE_OP_FAILED;
-
+    if ( presetSaveOperationState != PRESET_SAVE_OP_WAIT_WLED ) {
       presetSaveResultStartMs = millis();
 
       drawPresetSaveOperationStatus();
@@ -1489,8 +1496,6 @@ class CoreS3DisplayUsermod : public Usermod {
 
       return false;
     }
-
-    presetSaveOperationState = PRESET_SAVE_OP_WAIT_WLED;
 
     presetSaveResultStartMs = 0;
 
@@ -1652,7 +1657,8 @@ class CoreS3DisplayUsermod : public Usermod {
       return;
     }
 
-    if ( presetSaveOperationState == PRESET_SAVE_OP_SUCCESS || presetSaveOperationState == PRESET_SAVE_OP_FAILED ) {
+    if ( presetSaveOperationState == PRESET_SAVE_OP_SUCCESS || presetSaveOperationState == PRESET_SAVE_OP_FAILED ||
+         presetSaveOperationState == PRESET_SAVE_OP_REALTIME_BLOCKED ) {
       if ( now - presetSaveResultStartMs < PRESET_SAVE_RESULT_HOLD_MS ) {
         return;
       }
@@ -5304,6 +5310,17 @@ class CoreS3DisplayUsermod : public Usermod {
 
       display.drawString( "Preset cache verified", screenWidth / 2, 192 );
 
+      return;
+    }
+
+    if ( presetSaveOperationState == PRESET_SAVE_OP_REALTIME_BLOCKED ) {
+      display.setTextColor( TFT_RED, TFT_BLACK );
+      display.setTextSize( 2 );
+      display.drawString( "REALTIME ACTIVE", screenWidth / 2, 108 );
+      display.setTextColor( TFT_WHITE, TFT_BLACK );
+      display.setTextSize( 1 );
+      display.drawString( "Cannot save", screenWidth / 2, 150 );
+      display.drawString( "Stop realtime input and try again", screenWidth / 2, 180 );
       return;
     }
 
