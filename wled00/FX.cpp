@@ -56,7 +56,7 @@
   float    *fftBin = nullptr;
   um_data_t *um_data = getAudioData();
   volumeSmth    = *(float*)   um_data->u_data[0];
-  volumeRaw     = *(int16_t*)   um_data->u_data[1];
+  volumeRaw     = *(int16_t*) um_data->u_data[1];
   fftResult     =  (uint8_t*) um_data->u_data[2];
   samplePeak    = *(uint8_t*) um_data->u_data[3];
   FFT_MajorPeak = *(float*)   um_data->u_data[4];
@@ -2215,12 +2215,12 @@ void mode_noise16_1() {
   unsigned scale = 320;                                       // the "zoom factor" for the noise
   SEGENV.step += (1 + SEGMENT.speed/16);
 
+  const unsigned shift_x = beatsin8_t(11);                    // the x position of the noise field swings @ 17 bpm
+  const unsigned shift_y = SEGENV.step / 42;                  // the y position becomes slowly incremented
+  const uint32_t real_z = SEGENV.step;                        // the z position becomes quickly incremented
   for (unsigned i = 0; i < SEGLEN; i++) {
-    unsigned shift_x = beatsin8_t(11);                          // the x position of the noise field swings @ 17 bpm
-    unsigned shift_y = SEGENV.step/42;                        // the y position becomes slowly incremented
-    unsigned real_x = (i + shift_x) * scale;                  // the x position of the noise field swings @ 17 bpm
-    unsigned real_y = (i + shift_y) * scale;                  // the y position becomes slowly incremented
-    uint32_t real_z = SEGENV.step;                            // the z position becomes quickly incremented
+    unsigned real_x = (i + shift_x) * scale;
+    unsigned real_y = (i + shift_y) * scale;
     unsigned noise = perlin16(real_x, real_y, real_z) >> 8;   // get the noise data and scale it down
     unsigned index = sin8_t(noise * 3);                         // map LED color based on noise data
 
@@ -4047,10 +4047,14 @@ void mode_plasma(void) {
   unsigned thisPhase = beatsin8_t(6+SEGENV.aux0,-64,64);
   unsigned thatPhase = beatsin8_t(7+SEGENV.aux0,-64,64);
 
-  for (unsigned i = 0; i < SEGLEN; i++) {   // For each of the LED's in the strand, set color &  brightness based on a wave as follows:
-    unsigned colorIndex = cubicwave8((i*(2+ 3*(SEGMENT.speed >> 5))+thisPhase) & 0xFF)/2   // factor=23 // Create a wave and add a phase change and add another wave with its own phase change.
-                              + cos8_t((i*(1+ 2*(SEGMENT.speed >> 5))+thatPhase) & 0xFF)/2;  // factor=15 // Hey, you can even change the frequencies if you wish.
-    unsigned thisBright = qsub8(colorIndex, beatsin8_t(7,0, (128 - (SEGMENT.intensity>>1))));
+  uint8_t brightSub = beatsin8_t(7, 0, (128 - (SEGMENT.intensity >> 1)));
+  unsigned speedShift = SEGMENT.speed >> 5;
+  unsigned freq1 = 2 + 3 * speedShift;
+  unsigned freq2 = 1 + 2 * speedShift;
+  for (unsigned i = 0; i < SEGLEN; i++) {   // For each of the LED's in the strand, set color & brightness based on a wave as follows:
+    unsigned colorIndex = (cubicwave8((i * freq1 + thisPhase) & 0xFF) >> 1)
+                        + (cos8_t((i * freq2 + thatPhase) & 0xFF) >> 1);
+    unsigned thisBright = qsub8(colorIndex, brightSub);
     SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(colorIndex, false, PALETTE_SOLID_WRAP, 0, thisBright));
   }
 }
@@ -4072,28 +4076,22 @@ void mode_percent(void) {
   if (SEGMENT.speed == 255) size = 255;
 
   if (percent <= 100) {
+    uint32_t flatCol = SEGMENT.check1 ? SEGMENT.color_from_palette(map(percent, 0, 100, 0, 255), false, false, 0) : 0;
     for (unsigned i = 0; i < SEGLEN; i++) {
-    	if (i < SEGENV.aux1) {
-        if (SEGMENT.check1)
-          SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(map(percent,0,100,0,255), false, false, 0));
-        else
-          SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0));
-    	}
-    	else {
+      if (i < SEGENV.aux1) {
+        SEGMENT.setPixelColor(i, SEGMENT.check1 ? flatCol : SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0));
+      } else {
         SEGMENT.setPixelColor(i, SEGCOLOR(1));
-    	}
+      }
     }
   } else {
+    uint32_t flatCol = SEGMENT.check1 ? SEGMENT.color_from_palette(map(percent, 100, 200, 255, 0), false, false, 0) : 0;
     for (unsigned i = 0; i < SEGLEN; i++) {
-    	if (i < (SEGLEN - SEGENV.aux1)) {
+      if (i < (SEGLEN - SEGENV.aux1)) {
         SEGMENT.setPixelColor(i, SEGCOLOR(1));
-    	}
-    	else {
-        if (SEGMENT.check1)
-          SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(map(percent,100,200,255,0), false, false, 0));
-        else
-          SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0));
-    	}
+      } else {
+        SEGMENT.setPixelColor(i, SEGMENT.check1 ? flatCol : SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0));
+      }
     }
   }
 
@@ -4219,16 +4217,26 @@ void mode_pacifica()
   // Clear out the LED array to a dim background blue-green
   //SEGMENT.fill(132618);
 
-  unsigned basethreshold = beatsin8_t( 9, 55, 65);
-  unsigned wave = beat8( 7 );
+  const unsigned basethreshold = beatsin8_t(9, 55, 65);
+  unsigned wave = beat8(7);
+  const uint16_t ws1 = beatsin16_t(3, 11 * 256, 14 * 256);
+  const uint16_t ws2 = beatsin16_t(4,  6 * 256,  9 * 256);
+  const uint8_t  br1 = beatsin8_t(10, 70, 130);
+  const uint8_t  br2 = beatsin8_t(17, 40,  80);
+  const uint8_t  br3 = beatsin8_t(9,  10,  38);
+  const uint8_t  br4 = beatsin8_t(8,  10,  28);
+  const uint16_t io1 = (uint16_t)(0 - beat16(301));
+  const uint16_t io2 = beat16(401);
+  const uint16_t io3 = (uint16_t)(0 - beat16(503));
+  const uint16_t io4 = beat16(601);
 
   for (unsigned i = 0; i < SEGLEN; i++) {
     CRGB c = CRGB(2, 6, 10);
     // Render each of four layers, with different scales and speeds, that vary over time
-    c += pacifica_one_layer(i, pacifica_palette_1, sCIStart1, beatsin16_t(3, 11 * 256, 14 * 256), beatsin8_t(10, 70, 130), 0-beat16(301));
-    c += pacifica_one_layer(i, pacifica_palette_2, sCIStart2, beatsin16_t(4,  6 * 256,  9 * 256), beatsin8_t(17, 40,  80),   beat16(401));
-    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart3,                         6 * 256 , beatsin8_t(9, 10,38)   , 0-beat16(503));
-    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart4,                         5 * 256 , beatsin8_t(8, 10,28)   ,   beat16(601));
+    c += pacifica_one_layer(i, pacifica_palette_1, sCIStart1, ws1,     br1, io1);
+    c += pacifica_one_layer(i, pacifica_palette_2, sCIStart2, ws2,     br2, io2);
+    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart3, 6 * 256, br3, io3);
+    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart4, 5 * 256, br4, io4);
 
     // Add extra 'white' to areas where the four layers of light have lined up brightly
     unsigned threshold = scale8( sin8_t( wave), 20) + basethreshold;
@@ -5050,11 +5058,14 @@ static const char _data_FX_MODE_PERLINMOVE[] PROGMEM = "Perlin Move@!,# of pixel
 /////////////////////////
 // Uses beatsin8() + phase shifting. By: Andrew Tuline
 void mode_wavesins(void) {
-
+  uint8_t baseBeat = beat8(SEGMENT.speed);
+  uint8_t low = SEGMENT.custom1;
+  uint8_t range = (uint8_t)(low + SEGMENT.custom2) - low;
+  uint8_t phaseStep = SEGMENT.custom3 << 3; // custom3 is reduced resolution slider
+  uint8_t briBase = strip.now >> 2;
   for (unsigned i = 0; i < SEGLEN; i++) {
-    uint8_t bri = sin8_t(strip.now/4 + i * SEGMENT.intensity);
-    uint8_t index = beatsin8_t(SEGMENT.speed, SEGMENT.custom1, SEGMENT.custom1+SEGMENT.custom2, 0, i * (SEGMENT.custom3<<3)); // custom3 is reduced resolution slider
-    //SEGMENT.setPixelColor(i, ColorFromPalette(SEGPALETTE, index, bri, LINEARBLEND));
+    uint8_t bri = sin8_t(briBase + i * SEGMENT.intensity);
+    uint8_t index = low + scale8(sin8_t(baseBeat + (uint8_t)(i * phaseStep)), range);
     SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(index, false, PALETTE_SOLID_WRAP, 0, bri));
   }
 } // mode_waveins()
@@ -5402,11 +5413,14 @@ void mode_2DColoredBursts() {              // By: ldirko   https://editor.soulma
 
   SEGENV.aux0++;  // hue
   SEGMENT.fadeToBlackBy(40 - SEGMENT.check2 * 8);
+  unsigned spd = SEGMENT.speed >> 4;
+  unsigned x1 = beatsin8_t(2 + spd, 0, cols - 1);
+  unsigned x2 = beatsin8_t(1 + spd, 0, rows - 1);
+  uint8_t baseY1 = beat8(5 + spd);
+  uint8_t baseY2 = beat8(3 + spd);
   for (size_t i = 0; i < numLines; i++) {
-    unsigned x1 = beatsin8_t(2 + SEGMENT.speed/16, 0, (cols - 1));
-    unsigned x2 = beatsin8_t(1 + SEGMENT.speed/16, 0, (rows - 1));
-    unsigned y1 = beatsin8_t(5 + SEGMENT.speed/16, 0, (cols - 1), 0, i * 24);
-    unsigned y2 = beatsin8_t(3 + SEGMENT.speed/16, 0, (rows - 1), 0, i * 48 + 64);
+    unsigned y1 = scale8(sin8_t(baseY1 + (uint8_t)(i * 24)), cols - 1);
+    unsigned y2 = scale8(sin8_t(baseY2 + (uint8_t)(i * 48 + 64)), rows - 1);
     uint32_t color = ColorFromPalette(SEGPALETTE, i * 255 / numLines + (SEGENV.aux0&0xFF), 255, LINEARBLEND);
 
     unsigned xsteps = abs(int(x1) - int(y1)) + 1;
@@ -5442,9 +5456,17 @@ void mode_2Ddna(void) {         // dna originally by by ldirko at https://pasteb
   const int rows = SEG_H;
 
   SEGMENT.fadeToBlackBy(64);
+  uint8_t yBase = beat8(SEGMENT.speed >> 3);
+  uint8_t briBase = beat8(5);
+  uint8_t hueBase = strip.now / 17;
   for (int i = 0; i < cols; i++) {
-    SEGMENT.setPixelColorXY(i, beatsin8_t(SEGMENT.speed/8, 0, rows-1, 0, i*4    ), ColorFromPalette(SEGPALETTE, i*5+strip.now/17, beatsin8_t(5, 55, 255, 0, i*10), LINEARBLEND));
-    SEGMENT.setPixelColorXY(i, beatsin8_t(SEGMENT.speed/8, 0, rows-1, 0, i*4+128), ColorFromPalette(SEGPALETTE, i*5+128+strip.now/17, beatsin8_t(5, 55, 255, 0, i*10+128), LINEARBLEND));
+    uint8_t y1 = scale8(sin8_t(yBase + (uint8_t)(i * 4)), rows - 1);
+    uint8_t y2 = scale8(sin8_t(yBase + (uint8_t)(i * 4 + 128)), rows - 1);
+    uint8_t b1 = 55 + scale8(sin8_t(briBase + (uint8_t)(i * 10)), 200);
+    uint8_t b2 = 55 + scale8(sin8_t(briBase + (uint8_t)(i * 10 + 128)), 200);
+    uint8_t h = (uint8_t)(i * 5) + hueBase;
+    SEGMENT.setPixelColorXY(i, y1, ColorFromPalette(SEGPALETTE, h, b1, LINEARBLEND));
+    SEGMENT.setPixelColorXY(i, y2, ColorFromPalette(SEGPALETTE, h + 128, b2, LINEARBLEND));
   }
   SEGMENT.blur(SEGMENT.intensity / (8 - (SEGMENT.check1 * 2)), SEGMENT.check1);
 } // mode_2Ddna()
@@ -5469,23 +5491,25 @@ void mode_2DDNASpiral() {               // By: ldirko  https://editor.soulmateli
   uint32_t ms = strip.now / 20;
   SEGMENT.fadeToBlackBy(135);
 
+  uint8_t b1 = beat8(speeds);
+  uint8_t b2 = beat8(speeds - 7);
+  uint32_t hueStep = (128U << 8) / (unsigned)rows;
   for (int i = 0; i < rows; i++) {
-    int x  = beatsin8_t(speeds, 0, cols - 1, 0, i * freq) + beatsin8_t(speeds - 7, 0, cols - 1, 0, i * freq + 128);
-    int x1 = beatsin8_t(speeds, 0, cols - 1, 0, 128 + i * freq) + beatsin8_t(speeds - 7, 0, cols - 1, 0, 128 + 64 + i * freq);
-    unsigned hue = (i * 128 / rows) + ms;
     // skip every 4th row every now and then (fade it more)
-    if ((i + ms / 8) & 3) {
+    if (((unsigned)i + (ms >> 3)) & 3) {
       // draw a gradient line between x and x1
-      x = x / 2; x1 = x1 / 2;
+      uint8_t ph = (uint8_t)(i * freq);
+      int x  = (scale8(sin8_t(b1 + ph), cols - 1) + scale8(sin8_t(b2 + ph + 128), cols - 1)) >> 1;
+      int x1 = (scale8(sin8_t(b1 + ph + 128), cols - 1) + scale8(sin8_t(b2 + ph + 192), cols - 1)) >> 1;
+      uint32_t col = ColorFromPalette(SEGPALETTE, ((i * hueStep) >> 8) + ms, 255, LINEARBLEND);
       unsigned steps = abs(x - x1) + 1;
-      bool positive = (x1 >= x);                         // direction of drawing
-      for (size_t k = 1; k <= steps; k++) {
-        unsigned rate = k * 255 / steps;
-        //unsigned dx = lerp8by8(x, x1, rate);
-        unsigned dx = positive? (x + k-1) : (x - k+1);   // behaves the same as "lerp8by8" but does not create holes
-        //SEGMENT.setPixelColorXY(dx, i, ColorFromPalette(SEGPALETTE, hue, 255, LINEARBLEND).nscale8_video(rate));
-        SEGMENT.addPixelColorXY(dx, i, ColorFromPalette(SEGPALETTE, hue, 255, LINEARBLEND)); // use setPixelColorXY for different look
-        SEGMENT.fadePixelColorXY(dx, i, rate);
+      uint32_t rateStep = (255U << 8) / steps;
+      int dir = (x1 >= x) ? 1 : -1;
+      int dx = x;
+      uint32_t rateAcc = rateStep;
+      for (size_t k = 1; k <= steps; k++, dx += dir, rateAcc += rateStep) {
+        SEGMENT.addPixelColorXY(dx, i, col);
+        SEGMENT.fadePixelColorXY(dx, i, rateAcc >> 8);
       }
       SEGMENT.setPixelColorXY(x, i, DARKSLATEGRAY);
       SEGMENT.setPixelColorXY(x1, i, WHITE);
@@ -5509,15 +5533,18 @@ void mode_2DDrift() {              // By: Stepko   https://editor.soulmatelights
   const int rowsCenter = (rows>>1) + (rows%2);
 
   SEGMENT.fadeToBlackBy(128);
-  const float maxDim = MAX(cols, rows)/2;
-  unsigned long t = strip.now / (32 - (SEGMENT.speed>>3));
-  unsigned long t_20 = t/20; // softhack007: pre-calculating this gives about 10% speedup
-  for (float i = 1.0f; i < maxDim; i += 0.25f) {
-    float angle = radians(t * (maxDim - i));
-    int mySin = sin_t(angle) * i;
-    int myCos = cos_t(angle) * i;
-    SEGMENT.setPixelColorXY(colsCenter + mySin, rowsCenter + myCos, ColorFromPalette(SEGPALETTE, (i * 20) + t_20, 255, LINEARBLEND));
-    if (SEGMENT.check1) SEGMENT.setPixelColorXY(colsCenter + myCos, rowsCenter + mySin, ColorFromPalette(SEGPALETTE, (i * 20) + t_20, 255, LINEARBLEND));
+  int maxDim4 = (MAX(cols, rows) >> 1) * 4; // quarter-pixel units (matches float step 0.25f)
+  uint32_t t = strip.now / (32 - (SEGMENT.speed >> 3));
+  uint8_t t_20 = t / 20;
+  // 1 degree in 16-bit phase = 65536 / 360 = 182.044; in quarter-steps = 182.044 / 4 = 45.511 ~= 2913 >> 6
+  uint32_t tPhaseQ6 = t * 2913U;
+  for (int i4 = 4; i4 < maxDim4; i4++) {
+    uint16_t angle = (uint16_t)((tPhaseQ6 * (uint32_t)(maxDim4 - i4)) >> 6);
+    int mySin = ((int32_t)sin16_t(angle) * i4) / (32768 * 4);
+    int myCos = ((int32_t)cos16_t(angle) * i4) / (32768 * 4);
+    uint32_t col = ColorFromPalette(SEGPALETTE, (uint8_t)(i4 * 5) + t_20, 255, LINEARBLEND);
+    SEGMENT.setPixelColorXY(colsCenter + mySin, rowsCenter + myCos, col);
+    if (SEGMENT.check1) SEGMENT.setPixelColorXY(colsCenter + myCos, rowsCenter + mySin, col);
   }
   SEGMENT.blur(SEGMENT.intensity>>(3 - SEGMENT.check2), SEGMENT.check2);
 } // mode_2DDrift()
@@ -5568,10 +5595,11 @@ void mode_2DFrizzles(void) {                 // By: Stepko https://editor.soulma
   const int rows = SEG_H;
 
   SEGMENT.fadeToBlackBy(16 + SEGMENT.check1 * 10);
+  uint32_t col = ColorFromPalette(SEGPALETTE, beatsin8_t(12, 0, 255), 255, LINEARBLEND);
   for (size_t i = 8; i > 0; i--) {
     SEGMENT.addPixelColorXY(beatsin8_t(SEGMENT.speed/8 + i, 0, cols - 1),
                             beatsin8_t(SEGMENT.intensity/8 - i, 0, rows - 1),
-                            ColorFromPalette(SEGPALETTE, beatsin8_t(12, 0, 255), 255, LINEARBLEND));
+                            col);
   }
   SEGMENT.blur(SEGMENT.custom1 >> (3 + SEGMENT.check1), SEGMENT.check1);
 } // mode_2DFrizzles()
@@ -5992,37 +6020,37 @@ void mode_2Dmetaballs(void) {   // Metaballs by Stefan Petrick. Cannot have one 
   int y1 = beatsin8_t(28 * speed, 0, rows-1);
   int baseDist = (max(cols, rows) <= 32) ? 1000 : (max(cols, rows) <= 48) ? 1800: 4800; // use larger distance calibration for big panels
 
+  uint32_t bgColor = SEGMENT.color_from_palette(0, false, PALETTE_SOLID_WRAP, 0);
   for (int y = 0; y < rows; y++) {
+    unsigned dy1 = (unsigned)abs(y - y1), dy1Sq = dy1 * dy1;
+    unsigned dy2 = (unsigned)abs(y - y2), dy2Sq = dy2 * dy2;
+    unsigned dy3 = (unsigned)abs(y - y3), dy3Sq = dy3 * dy3;
     for (int x = 0; x < cols; x++) {
-      // calculate distances of the 3 points from actual pixel
-      // and add them together with weightening
-      unsigned dx = abs(x - x1);
-      unsigned dy = abs(y - y1);
-      unsigned dist = 2 * sqrt32_bw((dx * dx) + (dy * dy));
+      // calculate distances of the 3 points from actual pixel and add them together with weighting
+      unsigned dx = (unsigned)abs(x - x1);
+      unsigned dist = 2 * sqrt32_bw(dx * dx + dy1Sq);
 
-      dx = abs(x - x2);
-      dy = abs(y - y2);
-      dist += sqrt32_bw((dx * dx) + (dy * dy));
+      dx = (unsigned)abs(x - x2);
+      dist += sqrt32_bw(dx * dx + dy2Sq);
 
-      dx = abs(x - x3);
-      dy = abs(y - y3);
-      dist += sqrt32_bw((dx * dx) + (dy * dy));
+      dx = (unsigned)abs(x - x3);
+      dist += sqrt32_bw(dx * dx + dy3Sq);
 
       // inverse result
       int color = dist ? baseDist / dist : 255;
 
-      // map color between thresholds
-      if (color > 0 and color < 60) {
-        SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(map(color * 9, 9, 531, 0, 255), false, PALETTE_SOLID_WRAP, 0));
+      // map color between thresholds: map(color*9, 9, 531, 0, 255) == (color - 1) * 255 / 58
+      if (color > 0 && color < 60) {
+        SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(((unsigned)(color - 1) * 1126U) >> 8, false, PALETTE_SOLID_WRAP, 0));
       } else {
-        SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(0, false, PALETTE_SOLID_WRAP, 0));
+        SEGMENT.setPixelColorXY(x, y, bgColor);
       }
-      // show the 3 points, too
-      SEGMENT.setPixelColorXY(x1, y1, WHITE);
-      SEGMENT.setPixelColorXY(x2, y2, WHITE);
-      SEGMENT.setPixelColorXY(x3, y3, WHITE);
     }
   }
+  // show the 3 points, too
+  SEGMENT.setPixelColorXY(x1, y1, WHITE);
+  SEGMENT.setPixelColorXY(x2, y2, WHITE);
+  SEGMENT.setPixelColorXY(x3, y3, WHITE);
 } // mode_2Dmetaballs()
 static const char _data_FX_MODE_2DMETABALLS[] PROGMEM = "Metaballs@!;;!;2";
 
@@ -6072,12 +6100,15 @@ void mode_2DPlasmaball(void) {                   // By: Stepko https://editor.so
   // cache for inner loop noise, so we avoid calculating the same values for each row
   for (int j = 0; j < rows; j++) noisebuf[j] = perlin8(t, j * noiseInterval, t);
 
+  uint8_t palIdx = beat8(5);
   for (int i = 0; i < cols; i++) {
     unsigned colNoise = perlin8(i * noiseInterval, t, t);
-    int yShift = map(colNoise, 0, 255, 0, rows-1);        // column-driven wobble moves lines vertically
+    unsigned yn = colNoise * (unsigned)(rows - 1);
+    int yShift = (int)((yn + 1U + (yn >> 8)) >> 8);              // exact map(colNoise, 0, 255, 0, rows-1)
+    uint32_t colColor = ColorFromPalette(SEGPALETTE, palIdx, colNoise, LINEARBLEND);
     for (int j = 0; j < rows; j++) {
-      unsigned rowNoise = noisebuf[j];                    // use cached noise - 50% speedup
-      int xShift = map(rowNoise, 0, 255, 0, cols-1);      // row-driven wobble moves lines horizontally
+      unsigned xn = (unsigned)noisebuf[j] * (unsigned)(cols - 1);
+      int xShift = (int)((xn + 1U + (xn >> 8)) >> 8);            // exact map(rowNoise, 0, 255, 0, cols-1)
       // position relative to the panel center (plus wobble)
       int dx = i + xShift - cols;
       int dy = j + yShift - rows;
@@ -6086,7 +6117,7 @@ void mode_2DPlasmaball(void) {                   // By: Stepko https://editor.so
                    (abs(dx + dy + 1) < 2) ||
                    (dx == 0) || (dx == -1) ||
                    (dy == 0) || (dy == -1);
-      if (isLit) SEGMENT.addPixelColorXY(i, j, ColorFromPalette(SEGPALETTE, beat8(5), colNoise, LINEARBLEND)); // optimization: only add non-black pixels 
+      if (isLit) SEGMENT.addPixelColorXY(i, j, colColor);
     }
   }
   SEGMENT.blur(SEGMENT.custom2>>5);
@@ -6277,24 +6308,26 @@ void mode_2Dtartan(void) {          // By: Elliott Kember  https://editor.soulma
     SEGMENT.fill(BLACK);
   }
 
-  uint8_t hue, bri;
-  size_t intensity;
   int offsetX = beatsin16_t(3, -360, 360);
   int offsetY = beatsin16_t(2, -360, 360);
-  int sharpness = SEGMENT.custom3 / 8; // 0-3
-
+  int hueScale = beatsin16_t(10, 1, 10);
+  int sharpness = SEGMENT.custom3 >> 3; // 0-3
   for (int x = 0; x < cols; x++) {
+    uint8_t xHue = (uint8_t)(x * hueScale + offsetY);
+    uint8_t xBri = sin8_t(((x * SEGMENT.speed) >> 1) + offsetX);
+    size_t xInt = xBri;
+    for (int i = 0; i < sharpness; i++) xInt *= xBri;
+    xInt >>= 8 * sharpness;
+    uint32_t xCol = ColorFromPalette(SEGPALETTE, xHue, xInt, LINEARBLEND);
+
     for (int y = 0; y < rows; y++) {
-      hue = x * beatsin16_t(10, 1, 10) + offsetY;
-      intensity = bri = sin8_t(x * SEGMENT.speed/2 + offsetX);
-      for (int i=0; i<sharpness; i++) intensity *= bri;
-      intensity >>= 8*sharpness;
-      SEGMENT.setPixelColorXY(x, y, ColorFromPalette(SEGPALETTE, hue, intensity, LINEARBLEND));
-      hue = y * 3 + offsetX;
-      intensity = bri = sin8_t(y * SEGMENT.intensity/2 + offsetY);
-      for (int i=0; i<sharpness; i++) intensity *= bri;
-      intensity >>= 8*sharpness;
-      SEGMENT.addPixelColorXY(x, y, ColorFromPalette(SEGPALETTE, hue, intensity, LINEARBLEND));
+      uint8_t yHue = (uint8_t)(y * 3 + offsetX);
+      uint8_t yBri = sin8_t(((y * SEGMENT.intensity) >> 1) + offsetY);
+      size_t yInt = yBri;
+      for (int i = 0; i < sharpness; i++) yInt *= yBri;
+      yInt >>= 8 * sharpness;
+      SEGMENT.setPixelColorXY(x, y, xCol);
+      SEGMENT.addPixelColorXY(x, y, ColorFromPalette(SEGPALETTE, yHue, yInt, LINEARBLEND));
     }
   }
 } // mode_2DTartan()
@@ -6814,16 +6847,18 @@ void mode_2Ddriftrose(void) {
   const int cols = SEG_W;
   const int rows = SEG_H;
 
-  const float CX = (cols-cols%2)/2.f - .5f;
-  const float CY = (rows-rows%2)/2.f - .5f;
-  const float L = min(cols, rows) / 2.f;
+  int32_t cxQ8 = ((int32_t)(cols - (cols & 1)) * 128) - 128; // (CX) * 256
+  int32_t cyQ8 = ((int32_t)(rows - (rows & 1)) * 128) - 128; // (CY) * 256
+  uint8_t L2 = (uint8_t)min(cols, rows);                     // L * 2
 
-  SEGMENT.fadeToBlackBy(32+(SEGMENT.speed>>3));
+  SEGMENT.fadeToBlackBy(32 + (SEGMENT.speed >> 3));
   for (size_t i = 1; i < 37; i++) {
-    float angle = radians(i * 10);
-    uint32_t x = (CX + (sin_t(angle) * (beatsin8_t(i, 0, L*2)-L))) * 255.f;
-    uint32_t y = (CY + (cos_t(angle) * (beatsin8_t(i, 0, L*2)-L))) * 255.f;
-    if(SEGMENT.palette == 0) SEGMENT.wu_pixel(x, y, CHSV(i * 10, 255, 255));
+    uint16_t angle = (uint16_t)(i * 1820U + (i >> 1));       // i * 10 deg in 16-bit turns (65536/36 = 1820.44)
+    // r2 = 2 * (beatsin8_t(i, 0, L2) - L2/2) = 2 * beatsin - L2 (in half-pixels)
+    int32_t r2 = ((int32_t)beatsin8_t(i, 0, L2) << 1) - (int32_t)L2;
+    uint32_t x = (uint32_t)(cxQ8 + (((int32_t)sin16_t(angle) * r2) >> 8));
+    uint32_t y = (uint32_t)(cyQ8 + (((int32_t)cos16_t(angle) * r2) >> 8));
+    if (SEGMENT.palette == 0) SEGMENT.wu_pixel(x, y, CHSV(i * 10, 255, 255));
     else SEGMENT.wu_pixel(x, y, ColorFromPalette(SEGPALETTE, i * 10));
   }
   SEGMENT.blur(SEGMENT.intensity >> 4, SEGMENT.check1);
@@ -7016,11 +7051,15 @@ void mode_2DWaverly(void) {
       thisVal /= 32; // reduce intensity of perlin8()
       thisVal *= volumeSmth;
     }
-    int thisMax = map(thisVal, 0, 512, 0, rows);
-
-    for (int j = 0; j < thisMax; j++) {
-      SEGMENT.addPixelColorXY(i, j, ColorFromPalette(SEGPALETTE, map(j, 0, thisMax, 250, 0), 255, LINEARBLEND));
-      SEGMENT.addPixelColorXY((cols - 1) - i, (rows - 1) - j, ColorFromPalette(SEGPALETTE, map(j, 0, thisMax, 250, 0), 255, LINEARBLEND));
+    int thisMax = (int)((thisVal * (unsigned)rows) >> 9);
+    if (thisMax > 0) {
+      uint32_t palStep = (250U << 8) / (unsigned)thisMax;
+      uint32_t palAcc = 250U << 8;
+      for (int j = 0; j < thisMax; j++, palAcc -= palStep) {
+        uint32_t col = ColorFromPalette(SEGPALETTE, palAcc >> 8, 255, LINEARBLEND);
+        SEGMENT.addPixelColorXY(i, j, col);
+        SEGMENT.addPixelColorXY((cols - 1) - i, (rows - 1) - j, col);
+      }
     }
   }
   if (SEGMENT.check3) SEGMENT.blur(16, cols*rows < 100);
@@ -7257,16 +7296,20 @@ void mode_noisefire(void) {                 // Noisefire. By Andrew Tuline.
                                       CRGB::Yellow,     CRGB::Orange,     CRGB::Yellow,  CRGB::Yellow);
 
   um_data_t *um_data = getAudioData();
-  float   volumeSmth   = *(float*)  um_data->u_data[0];
+  float volumeSmth = *(float*)um_data->u_data[0];
 
   if (SEGENV.call == 0) SEGMENT.fill(BLACK);
 
-  for (unsigned i = 0; i < SEGLEN; i++) {
-    unsigned index = perlin8(i*SEGMENT.speed/64,strip.now*SEGMENT.speed/64*SEGLEN/255);  // X location is constant, but we move along the Y at the rate of millis(). By Andrew Tuline.
-    index = (255 - i*256/SEGLEN) * index/(256-SEGMENT.intensity);                       // Now we need to scale index so that it gets blacker as we get close to one of the ends.
-                                                                                        // This is a simple y=mx+b equation that's been scaled. index/128 is another scaling.
+  uint8_t bri = (uint8_t)(volumeSmth * 2.0f);
+  uint32_t yPos = ((strip.now * SEGMENT.speed) >> 6) * SEGLEN / 255;
+  // pre calculate reciprocals to avoid division in the hot loop (ESP8266 optimization)
+  uint32_t lenRecip = SEGLEN ? ((256U << 16) / SEGLEN) : 0;
+  uint32_t intRecip = (1U << 16) / (256U - SEGMENT.intensity);
 
-    SEGMENT.setPixelColor(i, ColorFromPalette(myPal, index, volumeSmth*2, LINEARBLEND)); // Use my own palette.
+  for (unsigned i = 0; i < SEGLEN; i++) {
+    unsigned index = perlin8((i * SEGMENT.speed) >> 6, yPos);           // X location is constant, but we move along the Y at the rate of millis(). By Andrew Tuline.
+    index = ((255U - ((i * lenRecip) >> 16)) * index * intRecip) >> 16; // Now we need to scale index so that it gets blacker as we get close to one of the ends.
+    SEGMENT.setPixelColor(i, ColorFromPalette(myPal, index, bri, LINEARBLEND));
   }
 } // mode_noisefire()
 static const char _data_FX_MODE_NOISEFIRE[] PROGMEM = "Noisefire@!,!;;;01v;m12=2,si=0"; // Circle, Beatsin
