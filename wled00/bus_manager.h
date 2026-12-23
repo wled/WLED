@@ -143,7 +143,7 @@ class Bus {
     inline  bool     isOnOff() const                            { return isOnOff(_type); }
     inline  bool     isPWM() const                              { return isPWM(_type); }
     inline  bool     isVirtual() const                          { return isVirtual(_type); }
-    inline  bool     is16bit() const                            { return getBusProperties().is16bit; }
+    inline  bool     is16bit() const                            { const WLEDpixelBus::BusProperties *p = getBusProperties(); return p && p->is16bit; }
     virtual bool     isPlaceholder() const                      { return false; }
     inline  bool     mustRefresh() const                        { return mustRefresh(_type); }
     inline  void     setReversed(bool reversed)                 { _reversed = reversed; }
@@ -157,7 +157,7 @@ class Bus {
     inline  bool     isOffRefreshRequired() const               { return _needsRefresh; }
     inline  bool     containsPixel(uint16_t pix) const          { return pix >= _start && pix < _start + _len; }
     inline  uint8_t  getBusSpeedFactor() const                  { return _busSpeedFactor; }
-    virtual const WLEDpixelBus::BusProperties& getBusProperties() const; // returns defaults for non-digital buses
+    virtual const WLEDpixelBus::BusProperties* getBusProperties() const { return nullptr; } // nullptr for non-digital buses
 
     // Type traits delegate to the free functions in bus_config.h (single source of truth).
     static constexpr size_t getNumberOfPins(uint8_t type)       { return busTypeGetNumberOfPins(type); }
@@ -253,7 +253,7 @@ class BusDigital : public Bus {
     void begin() override;
     void cleanup();
     uint32_t restoreColorLossy(uint32_t c, uint8_t restoreBri) const;
-    const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
+    const WLEDpixelBus::BusProperties* getBusProperties() const override { return &_properties; }
 
   private:
     uint8_t  _skip;
@@ -370,7 +370,7 @@ class BusPlaceholder : public Bus {
     uint8_t  getDriverType() const override  { return _driverType; }
     const String getCustomText() const override { return _text; }
     bool     isPlaceholder() const override  { return true; }
-    const WLEDpixelBus::BusProperties& getBusProperties() const override { return _properties; }
+    const WLEDpixelBus::BusProperties* getBusProperties() const override { return &_properties; }
 
     size_t   getBusSize() const override   { return sizeof(BusPlaceholder); }
 

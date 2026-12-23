@@ -669,12 +669,11 @@ void mode_twinkle(void) {
     SEGENV.step = it;
   }
 
-  uint16_t PRNG16 = SEGENV.aux1;
+  PRNG twinklePrng(SEGENV.aux1);
 
   for (unsigned i = 0; i < SEGENV.aux0; i++)
   {
-    PRNG16 = (uint16_t)(PRNG16 * 2053) + 13849; // next 'random' number
-    uint32_t p = (uint32_t)SEGLEN * (uint32_t)PRNG16;
+    uint32_t p = (uint32_t)SEGLEN * (uint32_t)twinklePrng.random16();
     unsigned j = p >> 16;
     SEGMENT.setPixelColor(j, SEGMENT.color_from_palette(j, true, PALETTE_SOLID_WRAP, 0));
   }
@@ -1181,25 +1180,24 @@ void mode_running_random(void) {
   if (SEGENV.call == 0) SEGENV.aux0 = hw_random(); // random seed for PRNG on start
 
   unsigned zoneSize = ((255-SEGMENT.intensity) >> 4) +1;
-  uint16_t PRNG16 = SEGENV.aux0;
+  PRNG streamPrng(SEGENV.aux0);
 
   unsigned z = it % zoneSize;
   bool nzone = (!z && (it & 0xFFFF) != SEGENV.aux1);
   for (int i=SEGLEN-1; i >= 0; i--) {
     if (nzone || z >= zoneSize) {
-      unsigned lastrand = PRNG16 >> 8;
+      unsigned lastrand = streamPrng.getSeed() >> 8;
       int16_t diff = 0;
       while (abs(diff) < 42) { // make sure the difference between adjacent colors is big enough
-        PRNG16 = (uint16_t)(PRNG16 * 2053) + 13849; // next zone, next 'random' number
-        diff = (PRNG16 >> 8) - lastrand;
+        diff = (streamPrng.random16() >> 8) - lastrand;
       }
       if (nzone) {
-        SEGENV.aux0 = PRNG16; // save next starting seed
+        SEGENV.aux0 = streamPrng.getSeed(); // save next starting seed
         nzone = false;
       }
       z = 0;
     }
-    SEGMENT.setPixelColor(i, SEGMENT.color_wheel(PRNG16 >> 8));
+    SEGMENT.setPixelColor(i, SEGMENT.color_wheel(streamPrng.getSeed() >> 8));
     z++;
   }
 
@@ -1476,10 +1474,9 @@ typedef struct Flasher {
 
 void mode_fairy() {
   //set every pixel to a 'random' color from palette (using seed so it doesn't change between frames)
-  uint16_t PRNG16 = 5100 + strip.getCurrSegmentId();
+  PRNG fairyPrng(5100 + strip.getCurrSegmentId());
   for (unsigned i = 0; i < SEGLEN; i++) {
-    PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; //next 'random' number
-    SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(PRNG16 >> 8, false, false, 0));
+    SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(fairyPrng.random8(), false, false, 0));
   }
 
   //amount of flasher pixels depending on intensity (0: none, 255: every LED)
@@ -1534,12 +1531,10 @@ void mode_fairy() {
 
     for (unsigned f = firstFlasher; f < firstFlasher + flashersInZone; f++) {
       uint8_t bri = (flasherBri[f - firstFlasher] * globalPeakBri) / 255;
-      PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; //next 'random' number
       unsigned flasherPos = f*flasherDistance;
-      SEGMENT.setPixelColor(flasherPos, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(PRNG16 >> 8, false, false, 0), bri));
+      SEGMENT.setPixelColor(flasherPos, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(fairyPrng.random8(), false, false, 0), bri));
       for (unsigned i = flasherPos+1; i < flasherPos+flasherDistance && i < SEGLEN; i++) {
-        PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; //next 'random' number
-        SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(PRNG16 >> 8, false, false, 0, globalPeakBri));
+        SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(fairyPrng.random8(), false, false, 0, globalPeakBri));
       }
     }
   }
@@ -1556,7 +1551,7 @@ void mode_fairytwinkle() {
   if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
   Flasher* flashers = reinterpret_cast<Flasher*>(SEGENV.data);
   unsigned now16 = strip.now & 0xFFFF;
-  uint16_t PRNG16 = 5100 + strip.getCurrSegmentId();
+  PRNG fairyPrng(5100 + strip.getCurrSegmentId());
 
   unsigned riseFallTime = 400 + (255-SEGMENT.speed)*3;
   unsigned maxDur = riseFallTime/100 + ((255 - SEGMENT.intensity) >> 2) + 13 + ((255 - SEGMENT.intensity) >> 1);
@@ -1584,13 +1579,14 @@ void mode_fairytwinkle() {
     if (stateTime > riseFallTime) stateTime = riseFallTime; //for flasher brightness calculation, fades in first 255 ms of state
     unsigned fadeprog = 255 - ((stateTime * 255) / riseFallTime);
     uint8_t flasherBri = (flashers[f].stateOn) ? 255-gamma8(fadeprog) : gamma8(fadeprog);
-    unsigned lastR = PRNG16;
+    unsigned lastR = fairyPrng.getSeed();
     unsigned diff = 0;
+    uint16_t r = lastR;
     while (diff < 0x4000) { //make sure colors of two adjacent LEDs differ enough
-      PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; //next 'random' number
-      diff = (PRNG16 > lastR) ? PRNG16 - lastR : lastR - PRNG16;
+      r = fairyPrng.random16();
+      diff = (r > lastR) ? r - lastR : lastR - r;
     }
-    SEGMENT.setPixelColor(f, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(PRNG16 >> 8, false, false, 0), flasherBri));
+    SEGMENT.setPixelColor(f, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(r >> 8, false, false, 0), flasherBri));
   }
 }
 static const char _data_FX_MODE_FAIRYTWINKLE[] PROGMEM = "Fairytwinkle@!,!;!,!;!;;m12=0"; //pixels
@@ -2604,7 +2600,8 @@ static CRGBW twinklefox_one_twinkle(uint32_t ms, uint8_t salt, bool cat)
   unsigned fastcycle8 = uint8_t(ticks);
   uint16_t slowcycle16 = (ticks >> 8) + salt;
   slowcycle16 += sin8_t(slowcycle16);
-  slowcycle16 = (slowcycle16 * 2053) + 1384;
+  PRNG twinklePrng(slowcycle16);
+  slowcycle16 = twinklePrng.random16();
   uint8_t slowcycle8 = (slowcycle16 & 0xFF) + (slowcycle16 >> 8);
 
   // Overall twinkle density.
@@ -2661,11 +2658,8 @@ static CRGBW twinklefox_one_twinkle(uint32_t ms, uint8_t salt, bool cat)
 //  whichever is brighter.
 static void twinklefox_base(bool cat)
 {
-  // "PRNG16" is the pseudorandom number generator
-  // It MUST be reset to the same starting value each time
-  // this function is called, so that the sequence of 'random'
-  // numbers that it generates is (paradoxically) stable.
-  uint16_t PRNG16 = 11337;
+  // Reset the PRNG each frame so each pixel keeps stable timing and salt values.
+  PRNG twinklefoxPrng(11337);
 
   // Calculate speed
   if (SEGMENT.speed > 100) SEGENV.aux0 = 3 + ((255 - SEGMENT.speed) >> 3);
@@ -2686,13 +2680,12 @@ static void twinklefox_base(bool cat)
 
   for (unsigned i = 0; i < SEGLEN; i++) {
 
-    PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; // next 'random' number
-    unsigned myclockoffset16= PRNG16; // use that number as clock offset
-    PRNG16 = (uint16_t)(PRNG16 * 2053) + 1384; // next 'random' number
+    unsigned myclockoffset16 = twinklefoxPrng.random16(); // use that number as clock offset
+    uint16_t pixelSeed = twinklefoxPrng.random16();
     // use that number as clock speed adjustment factor (in 8ths, from 8/8ths to 23/8ths)
-    unsigned myspeedmultiplierQ5_3 =  ((((PRNG16 & 0xFF)>>4) + (PRNG16 & 0x0F)) & 0x0F) + 0x08;
+    unsigned myspeedmultiplierQ5_3 =  ((((pixelSeed & 0xFF)>>4) + (pixelSeed & 0x0F)) & 0x0F) + 0x08;
     uint32_t myclock30 = (uint32_t)((strip.now * myspeedmultiplierQ5_3) >> 3) + myclockoffset16;
-    unsigned  myunique8 = PRNG16 >> 8; // get 'salt' value for this pixel
+    unsigned  myunique8 = pixelSeed >> 8; // get 'salt' value for this pixel
 
     // We now have the adjusted 'clock' for this pixel, now we call
     // the function that computes what color the pixel should be based
@@ -3520,7 +3513,7 @@ void candle(bool multi)
   if (multi && SEGLEN > 1) {
     //allocate segment data
     unsigned dataSize = sizeof(uint32_t) + max(1, (int)SEGLEN -1) *3;
-    if (!SEGENV.allocateData(dataSize)) candle(false); //allocation failed
+    if (!SEGENV.allocateData(dataSize)) { candle(false); return; } //allocation failed: single candle uses only the 4-byte timestamp
   } else {
     unsigned dataSize = sizeof(uint32_t); // for last call timestamp
     if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
@@ -4202,21 +4195,19 @@ void mode_pacifica()
 {
   uint32_t nowOld = strip.now;
 
-  CRGBPalette16 pacifica_palette_1 =
+  static const TProgmemRGBPalette16 pacifica_palette_1_p PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,  // note: palettes are gamma inverted using gamma 2.0 to get closer to pre 16.0 looks
       0x00004F, 0x000054, 0x000062, 0x00006F, 0x00007A, 0x000085, 0x47938A, 0x64D08E };
-  CRGBPalette16 pacifica_palette_2 =
+  static const TProgmemRGBPalette16 pacifica_palette_2_p PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,
       0x00004F, 0x000054, 0x000062, 0x00006F, 0x00007A, 0x000085, 0x369B90, 0x4FDC9B };
-  CRGBPalette16 pacifica_palette_3 =
+  static const TProgmemRGBPalette16 pacifica_palette_3_p PROGMEM =
     { 0x00142C, 0x00193B, 0x002247, 0x002551, 0x002C5A, 0x002F63, 0x00346B, 0x003671,
       0x003B78, 0x003F7F, 0x00478E, 0x004D9C, 0x0054A9, 0x005AB4, 0x3F7FDC, 0x5A9CFF };
 
-  if (SEGMENT.palette) {
-    pacifica_palette_1 = SEGPALETTE;
-    pacifica_palette_2 = SEGPALETTE;
-    pacifica_palette_3 = SEGPALETTE;
-  }
+  CRGBPalette16 pacifica_palette_1 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_1_p);
+  CRGBPalette16 pacifica_palette_2 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_2_p);
+  CRGBPalette16 pacifica_palette_3 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_3_p);
 
   // Increment the four "color index start" counters, one for each wave layer.
   // Each is incremented at a different speed, and the speeds vary over time.
@@ -5116,7 +5107,7 @@ static const char _data_FX_MODE_FLOWSTRIPE[] PROGMEM = "Flow Stripe@Hue speed,Ef
 // for example the second char is 'E' at index 2 (binary 10), discard the "1" -> 0 (dot)
 // Finding the Morse code for a character can be done by finding the index using strchr()
 // Tree structure: the char at index i has its "dot" child at 2i and its "dash" child at 2i+1
-static const char morseTree[] =
+static const char morseTree[] PROGMEM =
   "  ETIANMSURWDKGO" "HVF L PJBXCYZQ  " "54 3   2& +    1" "6=/   ( 7   8 90" // note: 16-char block strings are concatenated at compile time
   "            ?   " "     .    @   ' " " -         ! )  " "   ,    :";
 
@@ -5157,7 +5148,7 @@ static void mode_morsecode(void) {
   // Get the text to display
   char text[WLED_MAX_SEGNAME_LEN+1];
   if (SEGMENT.name && *SEGMENT.name) strlcpy(text, SEGMENT.name, sizeof(text));
-  else strcpy_P(text, PSTR("I Love WLED!"));
+  else strcpy_P(text, "I Love WLED!");
 
   // 16-bit hash of text + option flags decides whether to rebuild the pattern
   uint16_t hash = SEGMENT.check2 | (SEGMENT.check3 << 1);
@@ -5178,9 +5169,11 @@ static void mode_morsecode(void) {
         continue;
       }
       if (!isalnum(ch) && !SEGMENT.check2) continue;    // punctuation is optional
-      const char *p = strchr(morseTree, ch);
-      if (!p) continue;                                 // skip characters not in the morseTree
-      uint8_t idx = p - morseTree;                      // index of the character in morseTree = char morse code in binary
+      uint8_t idx = 0;
+      for (uint8_t i = 2; i < sizeof(morseTree) - 1; i++) {
+        if ((char)pgm_read_byte(&morseTree[i]) == ch) { idx = i; break; }
+      }
+      if (!idx) continue;                               // skip characters not in the morseTree
       morse_addchar(*m, idx);
     }
 
@@ -5560,10 +5553,13 @@ void mode_2Dfirenoise(void) {               // firenoise2d. By Andrew Tuline. Ye
   unsigned yscale = SEGMENT.speed*8;
   unsigned indexx = 0;
 
-  CRGBPalette16 pal = SEGMENT.check1 ? SEGPALETTE : CRGBPalette16(CRGB::Black,     CRGB::Black,      CRGB::Black,  CRGB::Black,
-                                                                  CRGB::Red,       CRGB::Red,        CRGB::Red,    CRGB::DarkOrange,
-                                                                  CRGB::DarkOrange,CRGB::DarkOrange, CRGB::Orange, CRGB::Orange,
-                                                                  CRGB::Yellow,    CRGB::Orange,     CRGB::Yellow, CRGB::Yellow);
+  static const TProgmemRGBPalette16 fire_palette_p PROGMEM = {
+    CRGB::Black,      CRGB::Black,      CRGB::Black,  CRGB::Black,
+    CRGB::Red,        CRGB::Red,        CRGB::Red,    CRGB::DarkOrange,
+    CRGB::DarkOrange, CRGB::DarkOrange, CRGB::Orange, CRGB::Orange,
+    CRGB::Yellow,     CRGB::Orange,     CRGB::Yellow, CRGB::Yellow
+  };
+  CRGBPalette16 pal = SEGMENT.check1 ? SEGPALETTE : CRGBPalette16(fire_palette_p);
   for (int j=0; j < cols; j++) {
     for (int i=0; i < rows; i++) {
       indexx = perlin8(j*yscale*rows/255, i*xscale+strip.now/4);                                               // We're moving along our Perlin map.
@@ -6637,9 +6633,9 @@ void mode_2Dscrollingtext(void) {
   if (useAMPM) {
     if (AmPmHour > 11) { AmPmHour -= 12; isitAM = false; }
     if (AmPmHour == 0) { AmPmHour  = 12; }
-    sprintf_P(sec, PSTR(" %2s"), (isitAM ? "AM" : "PM"));
+    strcpy_P(sec, isitAM ? " AM" : " PM");
   } else {
-    sprintf_P(sec, PSTR(":%02d"), second(localTime));
+    sprintf_P(sec, ":%02d", second(localTime));
   }
 
   // prepare text string from segment name
@@ -6647,7 +6643,7 @@ void mode_2Dscrollingtext(void) {
   if (SEGMENT.name) len = strlen(SEGMENT.name); // note: SEGMENT.name is limited to WLED_MAX_SEGNAME_LEN
   if (len == 0) {
     // fallback if empty segment name: display date and time "#MON #DD #YYYY #TIME"
-    sprintf_P(text, PSTR("%s %d, %d %d:%02d%s"), monthShortStr(month(localTime)), day(localTime), year(localTime), AmPmHour, minute(localTime), sec);
+    sprintf_P(text, "%s %d, %d %d:%02d%s", monthShortStr(month(localTime)), day(localTime), year(localTime), AmPmHour, minute(localTime), sec);
     fontManager.cacheNumbers(true); // cache all numbers when using clock to avoid frequent re-caching
   } else {
     size_t i = 0;
@@ -6667,22 +6663,22 @@ void mode_2Dscrollingtext(void) {
 
         // Process token
         char temp[32];
-        if      (!strncmp_P(token,PSTR("#DATE"),5))  sprintf_P(temp, zero?PSTR("%02d.%02d.%04d"):PSTR("%d.%d.%d"),   day(localTime),   month(localTime),  year(localTime));
-        else if (!strncmp_P(token,PSTR("#DDMM"),5))  sprintf_P(temp, zero?PSTR("%02d.%02d")     :PSTR("%d.%d"),      day(localTime),   month(localTime));
-        else if (!strncmp_P(token,PSTR("#MMDD"),5))  sprintf_P(temp, zero?PSTR("%02d/%02d")     :PSTR("%d/%d"),      month(localTime), day(localTime));
-        else if (!strncmp_P(token,PSTR("#TIME"),5))  sprintf_P(temp, zero?PSTR("%02d:%02d%s")   :PSTR("%2d:%02d%s"), AmPmHour,         minute(localTime), sec);
-        else if (!strncmp_P(token,PSTR("#HHMM"),5))  sprintf_P(temp, zero?PSTR("%02d:%02d")     :PSTR("%d:%02d"),    AmPmHour,         minute(localTime));
-        else if (!strncmp_P(token,PSTR("#YYYY"),5))  sprintf_P(temp,          PSTR("%04d")                 ,         year(localTime));
-        else if (!strncmp_P(token,PSTR("#MONL"),5))  sprintf  (temp,          ("%s")                       ,         monthStr(month(localTime)));
-        else if (!strncmp_P(token,PSTR("#DDDD"),5))  sprintf  (temp,          ("%s")                       ,         dayStr(weekday(localTime)));
-        else if (!strncmp_P(token,PSTR("#YY"),3))  { sprintf  (temp,          ("%02d")                     ,         year(localTime)%100); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#HH"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         AmPmHour); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#MM"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         minute(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#SS"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         second(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#MON"),4)) { sprintf  (temp,          ("%s")                       ,         monthShortStr(month(localTime))); advance = 4; }
-        else if (!strncmp_P(token,PSTR("#MO"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         month(localTime)); advance = 3; }
-        else if (!strncmp_P(token,PSTR("#DAY"),4)) { sprintf  (temp,          ("%s")                       ,         dayShortStr(weekday(localTime))); advance = 4; }
-        else if (!strncmp_P(token,PSTR("#DD"),3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         day(localTime)); advance = 3; }
+        if      (!strncmp_P(token,"#DATE",5))  sprintf_P(temp, zero?"%02d.%02d.%04d":"%d.%d.%d",   day(localTime),   month(localTime),  year(localTime));
+        else if (!strncmp_P(token,"#DDMM",5))  sprintf_P(temp, zero?"%02d.%02d"     :"%d.%d",      day(localTime),   month(localTime));
+        else if (!strncmp_P(token,"#MMDD",5))  sprintf_P(temp, zero?"%02d/%02d"     :"%d/%d",      month(localTime), day(localTime));
+        else if (!strncmp_P(token,"#TIME",5))  sprintf_P(temp, zero?"%02d:%02d%s"   :"%2d:%02d%s", AmPmHour,         minute(localTime), sec);
+        else if (!strncmp_P(token,"#HHMM",5))  sprintf_P(temp, zero?"%02d:%02d"     :"%d:%02d",    AmPmHour,         minute(localTime));
+        else if (!strncmp_P(token,"#YYYY",5))  sprintf_P(temp,          "%04d"                 ,         year(localTime));
+        else if (!strncmp_P(token,"#MONL",5))  strlcpy  (temp, monthStr(month(localTime)), sizeof(temp));
+        else if (!strncmp_P(token,"#DDDD",5))  strlcpy  (temp, dayStr(weekday(localTime)), sizeof(temp));
+        else if (!strncmp_P(token,"#YY",3))  { sprintf  (temp,          ("%02d")                     ,         year(localTime)%100); advance = 3; }
+        else if (!strncmp_P(token,"#HH",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         AmPmHour); advance = 3; }
+        else if (!strncmp_P(token,"#MM",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         minute(localTime)); advance = 3; }
+        else if (!strncmp_P(token,"#SS",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         second(localTime)); advance = 3; }
+        else if (!strncmp_P(token,"#MON",4)) { strlcpy  (temp, monthShortStr(month(localTime)), sizeof(temp)); advance = 4; }
+        else if (!strncmp_P(token,"#MO",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         month(localTime)); advance = 3; }
+        else if (!strncmp_P(token,"#DAY",4)) { strlcpy  (temp, dayShortStr(weekday(localTime)), sizeof(temp)); advance = 4; }
+        else if (!strncmp_P(token,"#DD",3))  { sprintf  (temp, zero?    ("%02d")          :    ("%d"),         day(localTime)); advance = 3; }
         else { temp[0] = '#'; temp[1] = '\0'; zero = false; advance = 1; } // Unknown token, just copy the #
 
         if(zero) advance++; // skip the '0' suffix
@@ -11211,288 +11207,424 @@ void mode_slow_transition(void) {
 }
 static const char _data_FX_MODE_SLOW_TRANSITION[] PROGMEM = "Slow Transition@Time (min),,,,,,Sweep;!;!;1;pal=2,sx=0,ix=0";
 
+
+// Xmas Twinkle
+// by Nick Pisarro, Jr. (PR #4843) rewritten and enhanced by DedeHai
+// mimics classic bimetallic strip driven christmas twinkling lights
+typedef struct {
+  int16_t nextEvent;        // ms until next on/off flip (may dip below 0 while catching up)
+  uint8_t colorIdx;         // palette index for this light
+  uint8_t isOn   : 1;       // on or off state
+  uint8_t cycleQ : 7;       // this light's max cycle = 200 + cycleQ * 80 ms
+} TwinkleLight;
+
+// distribution of per-light max cycle (10 buckets, each sums to 100%): mostly short, some very long
+static const uint8_t PROGMEM twFast[10] = { 23,20,12,10,6,2,2,2,5,18 };
+static const uint8_t PROGMEM twSlow[10] = { 0,0,0,0,0,11,14,17,24,34 };
+
+// upper bound for a light's next on- or off-time, scaled by the duty slider (custom1):
+// below 128 shortens on-times, above 128 shortens off-times. Default 43 gives on-times up to ~maxC/3.
+static uint16_t twMaxCycle(const TwinkleLight& light) {
+  int scale = light.isOn ? min((int)SEGMENT.custom1, 128) : min(256 - (int)SEGMENT.custom1, 128);
+  return ((200 + light.cycleQ * 80) * scale) >> 7;
+}
+
+// Roll a quantized per-light max cycle: pick a table (by speed), subtract bucket weight until an index is determined, cycle depends on that index
+static uint8_t twRollCycle(uint8_t speed) {
+  int slow = 255 - speed; // below speeds of 64 favors twSlow table
+  const uint8_t* tbl = hw_random8() < (slow - 192) * 4 ? twSlow : twFast;
+  uint8_t r = hw_random(100);
+  uint8_t i = 0;
+  uint8_t w;
+  while (r >= (w = pgm_read_byte(tbl + i)) && i < 9) { r -= w; i++; } // index determined by bucket weights
+  return (1000 + slow * 35) * ((i << 8) + hw_random8()) / 204800;     // 0..maxT ms, in 80 ms steps
+}
+
+void mode_XmasTwinkle(void) {
+  uint16_t numLights = max(1, (int)SEGLEN * SEGMENT.intensity / 255);
+  if (!SEGENV.allocateData(sizeof(TwinkleLight) * numLights)) return mode_static();
+  TwinkleLight* lights = (TwinkleLight*)SEGENV.data;
+
+  bool init = SEGMENT.call == 0 || SEGMENT.aux0 != numLights;      // first run or light count changed
+  bool speedChanged = SEGMENT.aux1 != SEGMENT.speed;
+  uint32_t interval = strip.now - SEGMENT.step;                    // unsigned math survives rollover
+  if (init || interval > 1500) interval = 0;                       // ignore long gaps (time jumps)
+
+  bool storedColor = SEGMENT.check1 || SEGMENT.custom2 == 255;     // use per-twinkler stored random index
+  uint32_t colorspread = 256 + (numLights >> 2) * SEGMENT.custom2; // spread palette (0 = spread palette across the strip, higher = repeat)
+
+  uint8_t fade = SEGMENT.custom3;
+  uint32_t rate = fade ? (interval * 12 + fade + 1) / (fade + 2) : 0; // ~160 ms..2 s cool-down (0 = hard on/off)
+  uint8_t fadeOn  = min((uint32_t)255, rate << 2);                    // fast fade-in
+  uint8_t fadeOff = min((uint32_t)255, rate);                         // slower fade-out (incandescent filament after-glow)
+
+  if (init || !fade) SEGMENT.fill(BLACK);
+
+  for (int i = 0; i < numLights; i++) {
+    TwinkleLight& twinkle = lights[i];
+    if (init || speedChanged) twinkle.cycleQ = twRollCycle(SEGMENT.speed);
+    if (init) {
+      twinkle.colorIdx = hw_random8();
+      twinkle.isOn = 0; // start off, first turn-on is spread over cycle
+      twinkle.nextEvent = hw_random(200 + twinkle.cycleQ * 80);
+    }
+
+    int32_t t = twinkle.nextEvent - (int32_t)interval;
+    if (t <= 0) {
+      twinkle.isOn = !twinkle.isOn; // toggle on/off state
+      uint16_t minCycle = twinkle.isOn ? 100 : 500;
+      uint16_t delay = hw_random16(minCycle, max(minCycle, twMaxCycle(twinkle)));
+      if (twinkle.isOn && SEGMENT.check1) twinkle.colorIdx = hw_random8();
+      t += delay;
+      if (hw_random(20000) < delay) twinkle.cycleQ = twRollCycle(SEGMENT.speed);  // new "character" every ~20 s on average
+    }
+    twinkle.nextEvent = t;
+
+    // filament lamp fade emulation (fast fade-in, slow after glow fade out)
+    if (twinkle.isOn || fade) {
+      uint16_t px = i * SEGLEN / numLights;
+      uint32_t col = twinkle.isOn ? ColorFromPalette(SEGPALETTE, storedColor ? twinkle.colorIdx : (uint8_t)(i * colorspread / numLights)) : BLACK;
+      if (fade) col = color_blend(SEGMENT.getPixelColor(px), col, twinkle.isOn ? fadeOn : fadeOff);
+      SEGMENT.setPixelColor(px, col);
+    }
+  }
+  // update state
+  SEGMENT.aux0 = numLights;
+  SEGMENT.step = strip.now;
+  SEGMENT.aux1 = SEGMENT.speed;
+}
+static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,Duty Cycle,Pattern,Glow,Random;;!;01;m12=0,c1=43,c2=255,c3=0";
+
 //////////////////////////////////////////////////////////////////////////////////////////
 // mode data
 static const char _data_RESERVED[] PROGMEM = "RSVD";
 
-// add (or replace reserved) effect mode and data into vector
-// use id==255 to find unallocated gaps (with "Reserved" data string)
-// if vector size() is smaller than id (single) data is appended at the end (regardless of id)
-// return the actual id used for the effect or 255 if the add failed.
-uint8_t WS2812FX::addEffect(uint8_t id, mode_ptr mode_fn, const char *mode_name) {
-  if (id == 255) { // find empty slot
-    for (size_t i=1; i<_mode.size(); i++) if (_modeData[i] == _data_RESERVED) { id = i; break; }
-  }
-  if (id < _mode.size()) {
-    if (_modeData[id] != _data_RESERVED) return 255; // do not overwrite an already added effect
-    _mode[id]     = mode_fn;
-    _modeData[id] = mode_name;
-    return id;
-  } else if (_mode.size() < 255) { // 255 is reserved for indicating the effect wasn't added
-    _mode.push_back(mode_fn);
-    _modeData.push_back(mode_name);
-    if (_modeCount < _mode.size()) _modeCount++;
-    return _mode.size() - 1;
-  } else {
-    DEBUG_PRINT(F("WARNING: effect list full, could not add effect: "));
-    DEBUG_PRINTLN(FPSTR(mode_name));
-    return 255; // The vector is full so return 255
-  }
-}
+// Built-in effect function pointers and metadata pointers are built at compile time and put in flash
+// Usermod-added effects via addEffect() are stored in WS2812FX::_customModes
+struct BuiltinFXTable {
+  void (*fn[MODE_COUNT])();
+  const char *data[MODE_COUNT];
 
-void WS2812FX::setupEffectData() {
-  // Solid must be first! (assuming vector is empty upon call to setup)
-  _mode.push_back(&mode_static);
-  _modeData.push_back(_data_FX_MODE_STATIC);
-  // fill reserved word in case there will be any gaps in the array
-  for (size_t i=1; i<_modeCount; i++) {
-    _mode.push_back(&mode_static);
-    _modeData.push_back(_data_RESERVED);
+  constexpr void add(uint8_t id, void (*mode_fcn)(), const char *mode_name) {
+    fn[id]   = mode_fcn;
+    data[id] = mode_name;
   }
-  // now replace all pre-allocated effects
-  addEffect(FX_MODE_COPY, &mode_copy_segment, _data_FX_MODE_COPY);
+};
+
+static constexpr BuiltinFXTable createBuiltinFXTable() {
+  BuiltinFXTable fxList{};
+  for (size_t i = 0; i < MODE_COUNT; i++) {
+    fxList.fn[i]   = &mode_static; // add default for unused slots (just in case)
+    fxList.data[i] = _data_RESERVED;
+  }
+
+  fxList.add(FX_MODE_STATIC, &mode_static, _data_FX_MODE_STATIC); // Solid must be first!
+  fxList.add(FX_MODE_COPY, &mode_copy_segment, _data_FX_MODE_COPY);
   // --- 1D non-audio effects ---
-  addEffect(FX_MODE_BLINK, &mode_blink, _data_FX_MODE_BLINK);
-  addEffect(FX_MODE_BREATH, &mode_breath, _data_FX_MODE_BREATH);
-  addEffect(FX_MODE_COLOR_WIPE, &mode_color_wipe, _data_FX_MODE_COLOR_WIPE);
-  addEffect(FX_MODE_COLOR_WIPE_RANDOM, &mode_color_wipe_random, _data_FX_MODE_COLOR_WIPE_RANDOM);
-  addEffect(FX_MODE_RANDOM_COLOR, &mode_random_color, _data_FX_MODE_RANDOM_COLOR);
-  addEffect(FX_MODE_COLOR_SWEEP, &mode_color_sweep, _data_FX_MODE_COLOR_SWEEP);
-  addEffect(FX_MODE_DYNAMIC, &mode_dynamic, _data_FX_MODE_DYNAMIC);
-  addEffect(FX_MODE_RAINBOW, &mode_rainbow, _data_FX_MODE_RAINBOW);
-  addEffect(FX_MODE_RAINBOW_CYCLE, &mode_rainbow_cycle, _data_FX_MODE_RAINBOW_CYCLE);
-  addEffect(FX_MODE_SCAN, &mode_scan, _data_FX_MODE_SCAN);
-  addEffect(FX_MODE_DUAL_SCAN, &mode_dual_scan, _data_FX_MODE_DUAL_SCAN);
-  addEffect(FX_MODE_FADE, &mode_fade, _data_FX_MODE_FADE);
-  addEffect(FX_MODE_THEATER_CHASE, &mode_theater_chase, _data_FX_MODE_THEATER_CHASE);
-  addEffect(FX_MODE_THEATER_CHASE_RAINBOW, &mode_theater_chase_rainbow, _data_FX_MODE_THEATER_CHASE_RAINBOW);
-  addEffect(FX_MODE_RUNNING_LIGHTS, &mode_running_lights, _data_FX_MODE_RUNNING_LIGHTS);
-  addEffect(FX_MODE_SAW, &mode_saw, _data_FX_MODE_SAW);
-  addEffect(FX_MODE_TWINKLE, &mode_twinkle, _data_FX_MODE_TWINKLE);
-  addEffect(FX_MODE_DISSOLVE, &mode_dissolve, _data_FX_MODE_DISSOLVE);
-  addEffect(FX_MODE_DISSOLVE_RANDOM, &mode_dissolve_random, _data_FX_MODE_DISSOLVE_RANDOM);
-  addEffect(FX_MODE_FLASH_SPARKLE, &mode_flash_sparkle, _data_FX_MODE_FLASH_SPARKLE);
-  addEffect(FX_MODE_HYPER_SPARKLE, &mode_hyper_sparkle, _data_FX_MODE_HYPER_SPARKLE);
-  addEffect(FX_MODE_STROBE, &mode_strobe, _data_FX_MODE_STROBE);
-  addEffect(FX_MODE_STROBE_RAINBOW, &mode_strobe_rainbow, _data_FX_MODE_STROBE_RAINBOW);
-  addEffect(FX_MODE_MULTI_STROBE, &mode_multi_strobe, _data_FX_MODE_MULTI_STROBE);
-  addEffect(FX_MODE_BLINK_RAINBOW, &mode_blink_rainbow, _data_FX_MODE_BLINK_RAINBOW);
-  addEffect(FX_MODE_ANDROID, &mode_android, _data_FX_MODE_ANDROID);
-  addEffect(FX_MODE_CHASE_COLOR, &mode_chase_color, _data_FX_MODE_CHASE_COLOR);
-  addEffect(FX_MODE_CHASE_RANDOM, &mode_chase_random, _data_FX_MODE_CHASE_RANDOM);
-  addEffect(FX_MODE_CHASE_RAINBOW, &mode_chase_rainbow, _data_FX_MODE_CHASE_RAINBOW);
-  addEffect(FX_MODE_CHASE_FLASH, &mode_chase_flash, _data_FX_MODE_CHASE_FLASH);
-  addEffect(FX_MODE_CHASE_FLASH_RANDOM, &mode_chase_flash_random, _data_FX_MODE_CHASE_FLASH_RANDOM);
-  addEffect(FX_MODE_CHASE_RAINBOW_WHITE, &mode_chase_rainbow_white, _data_FX_MODE_CHASE_RAINBOW_WHITE);
-  addEffect(FX_MODE_COLORFUL, &mode_colorful, _data_FX_MODE_COLORFUL);
-  addEffect(FX_MODE_TRAFFIC_LIGHT, &mode_traffic_light, _data_FX_MODE_TRAFFIC_LIGHT);
-  addEffect(FX_MODE_COLOR_SWEEP_RANDOM, &mode_color_sweep_random, _data_FX_MODE_COLOR_SWEEP_RANDOM);
-  addEffect(FX_MODE_RUNNING_COLOR, &mode_running_color, _data_FX_MODE_RUNNING_COLOR);
-  addEffect(FX_MODE_AURORA, &mode_aurora, _data_FX_MODE_AURORA);
-  addEffect(FX_MODE_COLORCLOUDS, &mode_ColorClouds, _data_FX_MODE_COLORCLOUDS);
-  addEffect(FX_MODE_RUNNING_RANDOM, &mode_running_random, _data_FX_MODE_RUNNING_RANDOM);
-  addEffect(FX_MODE_LARSON_SCANNER, &mode_larson_scanner, _data_FX_MODE_LARSON_SCANNER);
-  addEffect(FX_MODE_RAIN, &mode_rain, _data_FX_MODE_RAIN);
-  addEffect(FX_MODE_PRIDE_2015, &mode_pride_2015, _data_FX_MODE_PRIDE_2015);
-  addEffect(FX_MODE_COLORWAVES, &mode_colorwaves, _data_FX_MODE_COLORWAVES);
-  addEffect(FX_MODE_FIREWORKS, &mode_fireworks, _data_FX_MODE_FIREWORKS);
-  addEffect(FX_MODE_TETRIX, &mode_tetrix, _data_FX_MODE_TETRIX);
-  addEffect(FX_MODE_FIRE_FLICKER, &mode_fire_flicker, _data_FX_MODE_FIRE_FLICKER);
-  addEffect(FX_MODE_GRADIENT, &mode_gradient, _data_FX_MODE_GRADIENT);
-  addEffect(FX_MODE_LOADING, &mode_loading, _data_FX_MODE_LOADING);
-  addEffect(FX_MODE_FAIRY, &mode_fairy, _data_FX_MODE_FAIRY);
-  addEffect(FX_MODE_TWO_DOTS, &mode_two_dots, _data_FX_MODE_TWO_DOTS);
-  addEffect(FX_MODE_FAIRYTWINKLE, &mode_fairytwinkle, _data_FX_MODE_FAIRYTWINKLE);
-  addEffect(FX_MODE_RUNNING_DUAL, &mode_running_dual, _data_FX_MODE_RUNNING_DUAL);
+  fxList.add(FX_MODE_BLINK, &mode_blink, _data_FX_MODE_BLINK);
+  fxList.add(FX_MODE_BREATH, &mode_breath, _data_FX_MODE_BREATH);
+  fxList.add(FX_MODE_COLOR_WIPE, &mode_color_wipe, _data_FX_MODE_COLOR_WIPE);
+  fxList.add(FX_MODE_COLOR_WIPE_RANDOM, &mode_color_wipe_random, _data_FX_MODE_COLOR_WIPE_RANDOM);
+  fxList.add(FX_MODE_RANDOM_COLOR, &mode_random_color, _data_FX_MODE_RANDOM_COLOR);
+  fxList.add(FX_MODE_COLOR_SWEEP, &mode_color_sweep, _data_FX_MODE_COLOR_SWEEP);
+  fxList.add(FX_MODE_DYNAMIC, &mode_dynamic, _data_FX_MODE_DYNAMIC);
+  fxList.add(FX_MODE_RAINBOW, &mode_rainbow, _data_FX_MODE_RAINBOW);
+  fxList.add(FX_MODE_RAINBOW_CYCLE, &mode_rainbow_cycle, _data_FX_MODE_RAINBOW_CYCLE);
+  fxList.add(FX_MODE_SCAN, &mode_scan, _data_FX_MODE_SCAN);
+  fxList.add(FX_MODE_DUAL_SCAN, &mode_dual_scan, _data_FX_MODE_DUAL_SCAN);
+  fxList.add(FX_MODE_FADE, &mode_fade, _data_FX_MODE_FADE);
+  fxList.add(FX_MODE_THEATER_CHASE, &mode_theater_chase, _data_FX_MODE_THEATER_CHASE);
+  fxList.add(FX_MODE_THEATER_CHASE_RAINBOW, &mode_theater_chase_rainbow, _data_FX_MODE_THEATER_CHASE_RAINBOW);
+  fxList.add(FX_MODE_RUNNING_LIGHTS, &mode_running_lights, _data_FX_MODE_RUNNING_LIGHTS);
+  fxList.add(FX_MODE_SAW, &mode_saw, _data_FX_MODE_SAW);
+  fxList.add(FX_MODE_TWINKLE, &mode_twinkle, _data_FX_MODE_TWINKLE);
+  fxList.add(FX_MODE_DISSOLVE, &mode_dissolve, _data_FX_MODE_DISSOLVE);
+  fxList.add(FX_MODE_DISSOLVE_RANDOM, &mode_dissolve_random, _data_FX_MODE_DISSOLVE_RANDOM);
+  fxList.add(FX_MODE_FLASH_SPARKLE, &mode_flash_sparkle, _data_FX_MODE_FLASH_SPARKLE);
+  fxList.add(FX_MODE_HYPER_SPARKLE, &mode_hyper_sparkle, _data_FX_MODE_HYPER_SPARKLE);
+  fxList.add(FX_MODE_STROBE, &mode_strobe, _data_FX_MODE_STROBE);
+  fxList.add(FX_MODE_STROBE_RAINBOW, &mode_strobe_rainbow, _data_FX_MODE_STROBE_RAINBOW);
+  fxList.add(FX_MODE_MULTI_STROBE, &mode_multi_strobe, _data_FX_MODE_MULTI_STROBE);
+  fxList.add(FX_MODE_BLINK_RAINBOW, &mode_blink_rainbow, _data_FX_MODE_BLINK_RAINBOW);
+  fxList.add(FX_MODE_ANDROID, &mode_android, _data_FX_MODE_ANDROID);
+  fxList.add(FX_MODE_CHASE_COLOR, &mode_chase_color, _data_FX_MODE_CHASE_COLOR);
+  fxList.add(FX_MODE_CHASE_RANDOM, &mode_chase_random, _data_FX_MODE_CHASE_RANDOM);
+  fxList.add(FX_MODE_CHASE_RAINBOW, &mode_chase_rainbow, _data_FX_MODE_CHASE_RAINBOW);
+  fxList.add(FX_MODE_CHASE_FLASH, &mode_chase_flash, _data_FX_MODE_CHASE_FLASH);
+  fxList.add(FX_MODE_CHASE_FLASH_RANDOM, &mode_chase_flash_random, _data_FX_MODE_CHASE_FLASH_RANDOM);
+  fxList.add(FX_MODE_CHASE_RAINBOW_WHITE, &mode_chase_rainbow_white, _data_FX_MODE_CHASE_RAINBOW_WHITE);
+  fxList.add(FX_MODE_COLORFUL, &mode_colorful, _data_FX_MODE_COLORFUL);
+  fxList.add(FX_MODE_TRAFFIC_LIGHT, &mode_traffic_light, _data_FX_MODE_TRAFFIC_LIGHT);
+  fxList.add(FX_MODE_COLOR_SWEEP_RANDOM, &mode_color_sweep_random, _data_FX_MODE_COLOR_SWEEP_RANDOM);
+  fxList.add(FX_MODE_RUNNING_COLOR, &mode_running_color, _data_FX_MODE_RUNNING_COLOR);
+  fxList.add(FX_MODE_AURORA, &mode_aurora, _data_FX_MODE_AURORA);
+  fxList.add(FX_MODE_COLORCLOUDS, &mode_ColorClouds, _data_FX_MODE_COLORCLOUDS);
+  fxList.add(FX_MODE_RUNNING_RANDOM, &mode_running_random, _data_FX_MODE_RUNNING_RANDOM);
+  fxList.add(FX_MODE_LARSON_SCANNER, &mode_larson_scanner, _data_FX_MODE_LARSON_SCANNER);
+  fxList.add(FX_MODE_RAIN, &mode_rain, _data_FX_MODE_RAIN);
+  fxList.add(FX_MODE_PRIDE_2015, &mode_pride_2015, _data_FX_MODE_PRIDE_2015);
+  fxList.add(FX_MODE_COLORWAVES, &mode_colorwaves, _data_FX_MODE_COLORWAVES);
+  fxList.add(FX_MODE_FIREWORKS, &mode_fireworks, _data_FX_MODE_FIREWORKS);
+  fxList.add(FX_MODE_TETRIX, &mode_tetrix, _data_FX_MODE_TETRIX);
+  fxList.add(FX_MODE_FIRE_FLICKER, &mode_fire_flicker, _data_FX_MODE_FIRE_FLICKER);
+  fxList.add(FX_MODE_GRADIENT, &mode_gradient, _data_FX_MODE_GRADIENT);
+  fxList.add(FX_MODE_LOADING, &mode_loading, _data_FX_MODE_LOADING);
+  fxList.add(FX_MODE_FAIRY, &mode_fairy, _data_FX_MODE_FAIRY);
+  fxList.add(FX_MODE_TWO_DOTS, &mode_two_dots, _data_FX_MODE_TWO_DOTS);
+  fxList.add(FX_MODE_FAIRYTWINKLE, &mode_fairytwinkle, _data_FX_MODE_FAIRYTWINKLE);
+  fxList.add(FX_MODE_RUNNING_DUAL, &mode_running_dual, _data_FX_MODE_RUNNING_DUAL);
   #ifdef WLED_ENABLE_GIF
-  addEffect(FX_MODE_IMAGE, &mode_image, _data_FX_MODE_IMAGE);
+  fxList.add(FX_MODE_IMAGE, &mode_image, _data_FX_MODE_IMAGE);
   #endif
-  addEffect(FX_MODE_TRICOLOR_CHASE, &mode_tricolor_chase, _data_FX_MODE_TRICOLOR_CHASE);
-  addEffect(FX_MODE_TRICOLOR_WIPE, &mode_tricolor_wipe, _data_FX_MODE_TRICOLOR_WIPE);
-  addEffect(FX_MODE_TRICOLOR_FADE, &mode_tricolor_fade, _data_FX_MODE_TRICOLOR_FADE);
-  addEffect(FX_MODE_LIGHTNING, &mode_lightning, _data_FX_MODE_LIGHTNING);
-  addEffect(FX_MODE_ICU, &mode_icu, _data_FX_MODE_ICU);
-  addEffect(FX_MODE_DUAL_LARSON_SCANNER, &mode_dual_larson_scanner, _data_FX_MODE_DUAL_LARSON_SCANNER);
-  addEffect(FX_MODE_RANDOM_CHASE, &mode_random_chase, _data_FX_MODE_RANDOM_CHASE);
-  addEffect(FX_MODE_OSCILLATE, &mode_oscillate, _data_FX_MODE_OSCILLATE);
-  addEffect(FX_MODE_JUGGLE, &mode_juggle, _data_FX_MODE_JUGGLE);
-  addEffect(FX_MODE_PALETTE, &mode_palette, _data_FX_MODE_PALETTE);
-  addEffect(FX_MODE_BPM, &mode_bpm, _data_FX_MODE_BPM);
-  addEffect(FX_MODE_FILLNOISE8, &mode_fillnoise8, _data_FX_MODE_FILLNOISE8);
-  addEffect(FX_MODE_NOISE16_1, &mode_noise16_1, _data_FX_MODE_NOISE16_1);
-  addEffect(FX_MODE_NOISE16_2, &mode_noise16_2, _data_FX_MODE_NOISE16_2);
-  addEffect(FX_MODE_NOISE16_3, &mode_noise16_3, _data_FX_MODE_NOISE16_3);
-  addEffect(FX_MODE_NOISE16_4, &mode_noise16_4, _data_FX_MODE_NOISE16_4);
-  addEffect(FX_MODE_COLORTWINKLE, &mode_colortwinkle, _data_FX_MODE_COLORTWINKLE);
-  addEffect(FX_MODE_LAKE, &mode_lake, _data_FX_MODE_LAKE);
-  addEffect(FX_MODE_METEOR, &mode_meteor, _data_FX_MODE_METEOR);
-  //addEffect(FX_MODE_METEOR_SMOOTH, &mode_meteor_smooth, _data_FX_MODE_METEOR_SMOOTH); // merged with mode_meteor 
-  addEffect(FX_MODE_RAILWAY, &mode_railway, _data_FX_MODE_RAILWAY);
-  addEffect(FX_MODE_RIPPLE, &mode_ripple, _data_FX_MODE_RIPPLE);
-  addEffect(FX_MODE_TWINKLEFOX, &mode_twinklefox, _data_FX_MODE_TWINKLEFOX);
-  addEffect(FX_MODE_TWINKLECAT, &mode_twinklecat, _data_FX_MODE_TWINKLECAT);
-  addEffect(FX_MODE_HALLOWEEN_EYES, &mode_halloween_eyes, _data_FX_MODE_HALLOWEEN_EYES);
-  addEffect(FX_MODE_STATIC_PATTERN, &mode_static_pattern, _data_FX_MODE_STATIC_PATTERN);
-  addEffect(FX_MODE_TRI_STATIC_PATTERN, &mode_tri_static_pattern, _data_FX_MODE_TRI_STATIC_PATTERN);
-  addEffect(FX_MODE_SPOTS, &mode_spots, _data_FX_MODE_SPOTS);
-  addEffect(FX_MODE_SPOTS_FADE, &mode_spots_fade, _data_FX_MODE_SPOTS_FADE);
-  addEffect(FX_MODE_COMET, &mode_comet, _data_FX_MODE_COMET);
+  fxList.add(FX_MODE_TRICOLOR_CHASE, &mode_tricolor_chase, _data_FX_MODE_TRICOLOR_CHASE);
+  fxList.add(FX_MODE_TRICOLOR_WIPE, &mode_tricolor_wipe, _data_FX_MODE_TRICOLOR_WIPE);
+  fxList.add(FX_MODE_TRICOLOR_FADE, &mode_tricolor_fade, _data_FX_MODE_TRICOLOR_FADE);
+  fxList.add(FX_MODE_LIGHTNING, &mode_lightning, _data_FX_MODE_LIGHTNING);
+  fxList.add(FX_MODE_ICU, &mode_icu, _data_FX_MODE_ICU);
+  fxList.add(FX_MODE_DUAL_LARSON_SCANNER, &mode_dual_larson_scanner, _data_FX_MODE_DUAL_LARSON_SCANNER);
+  fxList.add(FX_MODE_RANDOM_CHASE, &mode_random_chase, _data_FX_MODE_RANDOM_CHASE);
+  fxList.add(FX_MODE_OSCILLATE, &mode_oscillate, _data_FX_MODE_OSCILLATE);
+  fxList.add(FX_MODE_JUGGLE, &mode_juggle, _data_FX_MODE_JUGGLE);
+  fxList.add(FX_MODE_PALETTE, &mode_palette, _data_FX_MODE_PALETTE);
+  fxList.add(FX_MODE_BPM, &mode_bpm, _data_FX_MODE_BPM);
+  fxList.add(FX_MODE_FILLNOISE8, &mode_fillnoise8, _data_FX_MODE_FILLNOISE8);
+  fxList.add(FX_MODE_NOISE16_1, &mode_noise16_1, _data_FX_MODE_NOISE16_1);
+  fxList.add(FX_MODE_NOISE16_2, &mode_noise16_2, _data_FX_MODE_NOISE16_2);
+  fxList.add(FX_MODE_NOISE16_3, &mode_noise16_3, _data_FX_MODE_NOISE16_3);
+  fxList.add(FX_MODE_NOISE16_4, &mode_noise16_4, _data_FX_MODE_NOISE16_4);
+  fxList.add(FX_MODE_COLORTWINKLE, &mode_colortwinkle, _data_FX_MODE_COLORTWINKLE);
+  fxList.add(FX_MODE_LAKE, &mode_lake, _data_FX_MODE_LAKE);
+  fxList.add(FX_MODE_METEOR, &mode_meteor, _data_FX_MODE_METEOR);
+  //fxList.add(FX_MODE_METEOR_SMOOTH, &mode_meteor_smooth, _data_FX_MODE_METEOR_SMOOTH); // merged with mode_meteor
+  fxList.add(FX_MODE_RAILWAY, &mode_railway, _data_FX_MODE_RAILWAY);
+  fxList.add(FX_MODE_RIPPLE, &mode_ripple, _data_FX_MODE_RIPPLE);
+  fxList.add(FX_MODE_TWINKLEFOX, &mode_twinklefox, _data_FX_MODE_TWINKLEFOX);
+  fxList.add(FX_MODE_TWINKLECAT, &mode_twinklecat, _data_FX_MODE_TWINKLECAT);
+  fxList.add(FX_MODE_HALLOWEEN_EYES, &mode_halloween_eyes, _data_FX_MODE_HALLOWEEN_EYES);
+  fxList.add(FX_MODE_STATIC_PATTERN, &mode_static_pattern, _data_FX_MODE_STATIC_PATTERN);
+  fxList.add(FX_MODE_TRI_STATIC_PATTERN, &mode_tri_static_pattern, _data_FX_MODE_TRI_STATIC_PATTERN);
+  fxList.add(FX_MODE_SPOTS, &mode_spots, _data_FX_MODE_SPOTS);
+  fxList.add(FX_MODE_SPOTS_FADE, &mode_spots_fade, _data_FX_MODE_SPOTS_FADE);
+  fxList.add(FX_MODE_COMET, &mode_comet, _data_FX_MODE_COMET);
   #if defined(WLED_PS_DONT_REPLACE_1D_FX) || defined(WLED_PS_DONT_REPLACE_2D_FX)
-  addEffect(FX_MODE_FIRE_2012, &mode_fire_2012, _data_FX_MODE_FIRE_2012);
-  addEffect(FX_MODE_EXPLODING_FIREWORKS, &mode_exploding_fireworks, _data_FX_MODE_EXPLODING_FIREWORKS);
+  fxList.add(FX_MODE_FIRE_2012, &mode_fire_2012, _data_FX_MODE_FIRE_2012);
+  fxList.add(FX_MODE_EXPLODING_FIREWORKS, &mode_exploding_fireworks, _data_FX_MODE_EXPLODING_FIREWORKS);
   #endif
-  addEffect(FX_MODE_SPARKLE, &mode_sparkle, _data_FX_MODE_SPARKLE);
-  addEffect(FX_MODE_GLITTER, &mode_glitter, _data_FX_MODE_GLITTER);
-  addEffect(FX_MODE_SOLID_GLITTER, &mode_solid_glitter, _data_FX_MODE_SOLID_GLITTER);
-  addEffect(FX_MODE_MULTI_COMET, &mode_multi_comet, _data_FX_MODE_MULTI_COMET);  
+  fxList.add(FX_MODE_SPARKLE, &mode_sparkle, _data_FX_MODE_SPARKLE);
+  fxList.add(FX_MODE_GLITTER, &mode_glitter, _data_FX_MODE_GLITTER);
+  fxList.add(FX_MODE_SOLID_GLITTER, &mode_solid_glitter, _data_FX_MODE_SOLID_GLITTER);
+  fxList.add(FX_MODE_MULTI_COMET, &mode_multi_comet, _data_FX_MODE_MULTI_COMET);
   #ifdef WLED_PS_DONT_REPLACE_1D_FX
-  addEffect(FX_MODE_ROLLINGBALLS, &mode_rolling_balls, _data_FX_MODE_ROLLINGBALLS);
-  addEffect(FX_MODE_STARBURST, &mode_starburst, _data_FX_MODE_STARBURST);
-  addEffect(FX_MODE_DANCING_SHADOWS, &mode_dancing_shadows, _data_FX_MODE_DANCING_SHADOWS);
+  fxList.add(FX_MODE_ROLLINGBALLS, &mode_rolling_balls, _data_FX_MODE_ROLLINGBALLS);
+  fxList.add(FX_MODE_STARBURST, &mode_starburst, _data_FX_MODE_STARBURST);
+  fxList.add(FX_MODE_DANCING_SHADOWS, &mode_dancing_shadows, _data_FX_MODE_DANCING_SHADOWS);
   #endif
-  addEffect(FX_MODE_CANDLE, &mode_candle, _data_FX_MODE_CANDLE);
-  addEffect(FX_MODE_BOUNCINGBALLS, &mode_bouncing_balls, _data_FX_MODE_BOUNCINGBALLS);
-  addEffect(FX_MODE_POPCORN, &mode_popcorn, _data_FX_MODE_POPCORN);
-  addEffect(FX_MODE_DRIP, &mode_drip, _data_FX_MODE_DRIP);
-  addEffect(FX_MODE_SINELON, &mode_sinelon, _data_FX_MODE_SINELON);
-  addEffect(FX_MODE_SINELON_DUAL, &mode_sinelon_dual, _data_FX_MODE_SINELON_DUAL);
-  addEffect(FX_MODE_SINELON_RAINBOW, &mode_sinelon_rainbow, _data_FX_MODE_SINELON_RAINBOW);
-  addEffect(FX_MODE_PLASMA, &mode_plasma, _data_FX_MODE_PLASMA);
-  addEffect(FX_MODE_PERCENT, &mode_percent, _data_FX_MODE_PERCENT);
-  addEffect(FX_MODE_RIPPLE_RAINBOW, &mode_ripple_rainbow, _data_FX_MODE_RIPPLE_RAINBOW);
-  addEffect(FX_MODE_HEARTBEAT, &mode_heartbeat, _data_FX_MODE_HEARTBEAT);
-  addEffect(FX_MODE_PACIFICA, &mode_pacifica, _data_FX_MODE_PACIFICA);
-  addEffect(FX_MODE_CANDLE_MULTI, &mode_candle_multi, _data_FX_MODE_CANDLE_MULTI);
-  addEffect(FX_MODE_SUNRISE, &mode_sunrise, _data_FX_MODE_SUNRISE);
-  addEffect(FX_MODE_PHASED, &mode_phased, _data_FX_MODE_PHASED);
-  addEffect(FX_MODE_TWINKLEUP, &mode_twinkleup, _data_FX_MODE_TWINKLEUP);
-  addEffect(FX_MODE_NOISEPAL, &mode_noisepal, _data_FX_MODE_NOISEPAL);
-  addEffect(FX_MODE_SINEWAVE, &mode_sinewave, _data_FX_MODE_SINEWAVE);
-  addEffect(FX_MODE_PHASEDNOISE, &mode_phased_noise, _data_FX_MODE_PHASEDNOISE);
-  addEffect(FX_MODE_FLOW, &mode_flow, _data_FX_MODE_FLOW);
-  addEffect(FX_MODE_CHUNCHUN, &mode_chunchun, _data_FX_MODE_CHUNCHUN);  
-  addEffect(FX_MODE_WASHING_MACHINE, &mode_washing_machine, _data_FX_MODE_WASHING_MACHINE);
-  addEffect(FX_MODE_BLENDS, &mode_blends, _data_FX_MODE_BLENDS);
-  addEffect(FX_MODE_TV_SIMULATOR, &mode_tv_simulator, _data_FX_MODE_TV_SIMULATOR);
-  addEffect(FX_MODE_DYNAMIC_SMOOTH, &mode_dynamic_smooth, _data_FX_MODE_DYNAMIC_SMOOTH);
-  addEffect(FX_MODE_PACMAN, &mode_pacman, _data_FX_MODE_PACMAN);
-  addEffect(FX_MODE_SLOW_TRANSITION, &mode_slow_transition, _data_FX_MODE_SLOW_TRANSITION);
+  fxList.add(FX_MODE_CANDLE, &mode_candle, _data_FX_MODE_CANDLE);
+  fxList.add(FX_MODE_BOUNCINGBALLS, &mode_bouncing_balls, _data_FX_MODE_BOUNCINGBALLS);
+  fxList.add(FX_MODE_POPCORN, &mode_popcorn, _data_FX_MODE_POPCORN);
+  fxList.add(FX_MODE_DRIP, &mode_drip, _data_FX_MODE_DRIP);
+  fxList.add(FX_MODE_SINELON, &mode_sinelon, _data_FX_MODE_SINELON);
+  fxList.add(FX_MODE_SINELON_DUAL, &mode_sinelon_dual, _data_FX_MODE_SINELON_DUAL);
+  fxList.add(FX_MODE_SINELON_RAINBOW, &mode_sinelon_rainbow, _data_FX_MODE_SINELON_RAINBOW);
+  fxList.add(FX_MODE_PLASMA, &mode_plasma, _data_FX_MODE_PLASMA);
+  fxList.add(FX_MODE_PERCENT, &mode_percent, _data_FX_MODE_PERCENT);
+  fxList.add(FX_MODE_RIPPLE_RAINBOW, &mode_ripple_rainbow, _data_FX_MODE_RIPPLE_RAINBOW);
+  fxList.add(FX_MODE_HEARTBEAT, &mode_heartbeat, _data_FX_MODE_HEARTBEAT);
+  fxList.add(FX_MODE_PACIFICA, &mode_pacifica, _data_FX_MODE_PACIFICA);
+  fxList.add(FX_MODE_CANDLE_MULTI, &mode_candle_multi, _data_FX_MODE_CANDLE_MULTI);
+  fxList.add(FX_MODE_SUNRISE, &mode_sunrise, _data_FX_MODE_SUNRISE);
+  fxList.add(FX_MODE_PHASED, &mode_phased, _data_FX_MODE_PHASED);
+  fxList.add(FX_MODE_TWINKLEUP, &mode_twinkleup, _data_FX_MODE_TWINKLEUP);
+  fxList.add(FX_MODE_NOISEPAL, &mode_noisepal, _data_FX_MODE_NOISEPAL);
+  fxList.add(FX_MODE_SINEWAVE, &mode_sinewave, _data_FX_MODE_SINEWAVE);
+  fxList.add(FX_MODE_PHASEDNOISE, &mode_phased_noise, _data_FX_MODE_PHASEDNOISE);
+  fxList.add(FX_MODE_FLOW, &mode_flow, _data_FX_MODE_FLOW);
+  fxList.add(FX_MODE_CHUNCHUN, &mode_chunchun, _data_FX_MODE_CHUNCHUN);
+  fxList.add(FX_MODE_WASHING_MACHINE, &mode_washing_machine, _data_FX_MODE_WASHING_MACHINE);
+  fxList.add(FX_MODE_BLENDS, &mode_blends, _data_FX_MODE_BLENDS);
+  fxList.add(FX_MODE_TV_SIMULATOR, &mode_tv_simulator, _data_FX_MODE_TV_SIMULATOR);
+  fxList.add(FX_MODE_DYNAMIC_SMOOTH, &mode_dynamic_smooth, _data_FX_MODE_DYNAMIC_SMOOTH);
+  fxList.add(FX_MODE_PACMAN, &mode_pacman, _data_FX_MODE_PACMAN);
+  fxList.add(FX_MODE_SLOW_TRANSITION, &mode_slow_transition, _data_FX_MODE_SLOW_TRANSITION);
+  fxList.add(FX_MODE_XMASTWINKLE, &mode_XmasTwinkle, _data_FX_MODE_XMASTWINKLE);
 
   // --- 1D audio effects ---
-  addEffect(FX_MODE_PIXELS, &mode_pixels, _data_FX_MODE_PIXELS);
-  addEffect(FX_MODE_PIXELWAVE, &mode_pixelwave, _data_FX_MODE_PIXELWAVE);
-  addEffect(FX_MODE_JUGGLES, &mode_juggles, _data_FX_MODE_JUGGLES);
-  addEffect(FX_MODE_MATRIPIX, &mode_matripix, _data_FX_MODE_MATRIPIX);
-  addEffect(FX_MODE_GRAVIMETER, &mode_gravimeter, _data_FX_MODE_GRAVIMETER);
-  addEffect(FX_MODE_PLASMOID, &mode_plasmoid, _data_FX_MODE_PLASMOID);
-  addEffect(FX_MODE_PUDDLES, &mode_puddles, _data_FX_MODE_PUDDLES);
-  addEffect(FX_MODE_MIDNOISE, &mode_midnoise, _data_FX_MODE_MIDNOISE);
-  addEffect(FX_MODE_NOISEMETER, &mode_noisemeter, _data_FX_MODE_NOISEMETER);
-  addEffect(FX_MODE_FREQWAVE, &mode_freqwave, _data_FX_MODE_FREQWAVE);
-  addEffect(FX_MODE_FREQMATRIX, &mode_freqmatrix, _data_FX_MODE_FREQMATRIX);
-  addEffect(FX_MODE_WATERFALL, &mode_waterfall, _data_FX_MODE_WATERFALL);
-  addEffect(FX_MODE_FREQPIXELS, &mode_freqpixels, _data_FX_MODE_FREQPIXELS);
-  addEffect(FX_MODE_NOISEFIRE, &mode_noisefire, _data_FX_MODE_NOISEFIRE);
-  addEffect(FX_MODE_PUDDLEPEAK, &mode_puddlepeak, _data_FX_MODE_PUDDLEPEAK);
-  addEffect(FX_MODE_NOISEMOVE, &mode_noisemove, _data_FX_MODE_NOISEMOVE);
-  addEffect(FX_MODE_PERLINMOVE, &mode_perlinmove, _data_FX_MODE_PERLINMOVE);
-  addEffect(FX_MODE_RIPPLEPEAK, &mode_ripplepeak, _data_FX_MODE_RIPPLEPEAK);
-  addEffect(FX_MODE_FREQMAP, &mode_freqmap, _data_FX_MODE_FREQMAP);
-  addEffect(FX_MODE_GRAVCENTER, &mode_gravcenter, _data_FX_MODE_GRAVCENTER);
-  addEffect(FX_MODE_GRAVCENTRIC, &mode_gravcentric, _data_FX_MODE_GRAVCENTRIC);
-  addEffect(FX_MODE_GRAVFREQ, &mode_gravfreq, _data_FX_MODE_GRAVFREQ);
-  addEffect(FX_MODE_DJLIGHT, &mode_DJLight, _data_FX_MODE_DJLIGHT);
-  addEffect(FX_MODE_BLURZ, &mode_blurz, _data_FX_MODE_BLURZ);
-  addEffect(FX_MODE_FLOWSTRIPE, &mode_FlowStripe, _data_FX_MODE_FLOWSTRIPE);
-  addEffect(FX_MODE_WAVESINS, &mode_wavesins, _data_FX_MODE_WAVESINS);
-  addEffect(FX_MODE_ROCKTAVES, &mode_rocktaves, _data_FX_MODE_ROCKTAVES);
-  addEffect(FX_MODE_SHIMMER, &mode_shimmer, _data_FX_MODE_SHIMMER);
-  addEffect(FX_MODE_MORSECODE, &mode_morsecode, _data_FX_MODE_MORSECODE);
+  fxList.add(FX_MODE_PIXELS, &mode_pixels, _data_FX_MODE_PIXELS);
+  fxList.add(FX_MODE_PIXELWAVE, &mode_pixelwave, _data_FX_MODE_PIXELWAVE);
+  fxList.add(FX_MODE_JUGGLES, &mode_juggles, _data_FX_MODE_JUGGLES);
+  fxList.add(FX_MODE_MATRIPIX, &mode_matripix, _data_FX_MODE_MATRIPIX);
+  fxList.add(FX_MODE_GRAVIMETER, &mode_gravimeter, _data_FX_MODE_GRAVIMETER);
+  fxList.add(FX_MODE_PLASMOID, &mode_plasmoid, _data_FX_MODE_PLASMOID);
+  fxList.add(FX_MODE_PUDDLES, &mode_puddles, _data_FX_MODE_PUDDLES);
+  fxList.add(FX_MODE_MIDNOISE, &mode_midnoise, _data_FX_MODE_MIDNOISE);
+  fxList.add(FX_MODE_NOISEMETER, &mode_noisemeter, _data_FX_MODE_NOISEMETER);
+  fxList.add(FX_MODE_FREQWAVE, &mode_freqwave, _data_FX_MODE_FREQWAVE);
+  fxList.add(FX_MODE_FREQMATRIX, &mode_freqmatrix, _data_FX_MODE_FREQMATRIX);
+  fxList.add(FX_MODE_WATERFALL, &mode_waterfall, _data_FX_MODE_WATERFALL);
+  fxList.add(FX_MODE_FREQPIXELS, &mode_freqpixels, _data_FX_MODE_FREQPIXELS);
+  fxList.add(FX_MODE_NOISEFIRE, &mode_noisefire, _data_FX_MODE_NOISEFIRE);
+  fxList.add(FX_MODE_PUDDLEPEAK, &mode_puddlepeak, _data_FX_MODE_PUDDLEPEAK);
+  fxList.add(FX_MODE_NOISEMOVE, &mode_noisemove, _data_FX_MODE_NOISEMOVE);
+  fxList.add(FX_MODE_PERLINMOVE, &mode_perlinmove, _data_FX_MODE_PERLINMOVE);
+  fxList.add(FX_MODE_RIPPLEPEAK, &mode_ripplepeak, _data_FX_MODE_RIPPLEPEAK);
+  fxList.add(FX_MODE_FREQMAP, &mode_freqmap, _data_FX_MODE_FREQMAP);
+  fxList.add(FX_MODE_GRAVCENTER, &mode_gravcenter, _data_FX_MODE_GRAVCENTER);
+  fxList.add(FX_MODE_GRAVCENTRIC, &mode_gravcentric, _data_FX_MODE_GRAVCENTRIC);
+  fxList.add(FX_MODE_GRAVFREQ, &mode_gravfreq, _data_FX_MODE_GRAVFREQ);
+  fxList.add(FX_MODE_DJLIGHT, &mode_DJLight, _data_FX_MODE_DJLIGHT);
+  fxList.add(FX_MODE_BLURZ, &mode_blurz, _data_FX_MODE_BLURZ);
+  fxList.add(FX_MODE_FLOWSTRIPE, &mode_FlowStripe, _data_FX_MODE_FLOWSTRIPE);
+  fxList.add(FX_MODE_WAVESINS, &mode_wavesins, _data_FX_MODE_WAVESINS);
+  fxList.add(FX_MODE_ROCKTAVES, &mode_rocktaves, _data_FX_MODE_ROCKTAVES);
+  fxList.add(FX_MODE_SHIMMER, &mode_shimmer, _data_FX_MODE_SHIMMER);
+  fxList.add(FX_MODE_MORSECODE, &mode_morsecode, _data_FX_MODE_MORSECODE);
 
   // --- 2D  effects ---
 #ifndef WLED_DISABLE_2D
-  addEffect(FX_MODE_2DPLASMAROTOZOOM, &mode_2Dplasmarotozoom, _data_FX_MODE_2DPLASMAROTOZOOM);
-  addEffect(FX_MODE_2DSPACESHIPS, &mode_2Dspaceships, _data_FX_MODE_2DSPACESHIPS);
-  addEffect(FX_MODE_2DCRAZYBEES, &mode_2Dcrazybees, _data_FX_MODE_2DCRAZYBEES);
+  fxList.add(FX_MODE_2DPLASMAROTOZOOM, &mode_2Dplasmarotozoom, _data_FX_MODE_2DPLASMAROTOZOOM);
+  fxList.add(FX_MODE_2DSPACESHIPS, &mode_2Dspaceships, _data_FX_MODE_2DSPACESHIPS);
+  fxList.add(FX_MODE_2DCRAZYBEES, &mode_2Dcrazybees, _data_FX_MODE_2DCRAZYBEES);
 
   #ifdef WLED_PS_DONT_REPLACE_2D_FX
-  addEffect(FX_MODE_2DGHOSTRIDER, &mode_2Dghostrider, _data_FX_MODE_2DGHOSTRIDER);
-  addEffect(FX_MODE_2DBLOBS, &mode_2Dfloatingblobs, _data_FX_MODE_2DBLOBS);
+  fxList.add(FX_MODE_2DGHOSTRIDER, &mode_2Dghostrider, _data_FX_MODE_2DGHOSTRIDER);
+  fxList.add(FX_MODE_2DBLOBS, &mode_2Dfloatingblobs, _data_FX_MODE_2DBLOBS);
   #endif
 
-  addEffect(FX_MODE_2DSCROLLTEXT, &mode_2Dscrollingtext, _data_FX_MODE_2DSCROLLTEXT);
-  addEffect(FX_MODE_2DDRIFTROSE, &mode_2Ddriftrose, _data_FX_MODE_2DDRIFTROSE);
-  addEffect(FX_MODE_2DDISTORTIONWAVES, &mode_2Ddistortionwaves, _data_FX_MODE_2DDISTORTIONWAVES);
-  addEffect(FX_MODE_2DGEQ, &mode_2DGEQ, _data_FX_MODE_2DGEQ); // audio
+  fxList.add(FX_MODE_2DSCROLLTEXT, &mode_2Dscrollingtext, _data_FX_MODE_2DSCROLLTEXT);
+  fxList.add(FX_MODE_2DDRIFTROSE, &mode_2Ddriftrose, _data_FX_MODE_2DDRIFTROSE);
+  fxList.add(FX_MODE_2DDISTORTIONWAVES, &mode_2Ddistortionwaves, _data_FX_MODE_2DDISTORTIONWAVES);
+  fxList.add(FX_MODE_2DGEQ, &mode_2DGEQ, _data_FX_MODE_2DGEQ); // audio
 
-  addEffect(FX_MODE_2DANALOGCLOCK, &mode_2DAnalogClock, _data_FX_MODE_2DANALOGCLOCK);
-  addEffect(FX_MODE_2DNOISE, &mode_2Dnoise, _data_FX_MODE_2DNOISE);
-  addEffect(FX_MODE_2DFIRENOISE, &mode_2Dfirenoise, _data_FX_MODE_2DFIRENOISE);
-  addEffect(FX_MODE_2DSQUAREDSWIRL, &mode_2Dsquaredswirl, _data_FX_MODE_2DSQUAREDSWIRL);
+  fxList.add(FX_MODE_2DANALOGCLOCK, &mode_2DAnalogClock, _data_FX_MODE_2DANALOGCLOCK);
+  fxList.add(FX_MODE_2DNOISE, &mode_2Dnoise, _data_FX_MODE_2DNOISE);
+  fxList.add(FX_MODE_2DFIRENOISE, &mode_2Dfirenoise, _data_FX_MODE_2DFIRENOISE);
+  fxList.add(FX_MODE_2DSQUAREDSWIRL, &mode_2Dsquaredswirl, _data_FX_MODE_2DSQUAREDSWIRL);
 
   //non audio
-  addEffect(FX_MODE_2DDNA, &mode_2Ddna, _data_FX_MODE_2DDNA);
-  addEffect(FX_MODE_2DMATRIX, &mode_2Dmatrix, _data_FX_MODE_2DMATRIX);
-  addEffect(FX_MODE_2DMETABALLS, &mode_2Dmetaballs, _data_FX_MODE_2DMETABALLS);
-  addEffect(FX_MODE_2DFUNKYPLANK, &mode_2DFunkyPlank, _data_FX_MODE_2DFUNKYPLANK); // audio
-  addEffect(FX_MODE_2DPULSER, &mode_2DPulser, _data_FX_MODE_2DPULSER);
-  addEffect(FX_MODE_2DDRIFT, &mode_2DDrift, _data_FX_MODE_2DDRIFT);
-  addEffect(FX_MODE_2DWAVERLY, &mode_2DWaverly, _data_FX_MODE_2DWAVERLY); // audio
-  addEffect(FX_MODE_2DSUNRADIATION, &mode_2DSunradiation, _data_FX_MODE_2DSUNRADIATION);
-  addEffect(FX_MODE_2DCOLOREDBURSTS, &mode_2DColoredBursts, _data_FX_MODE_2DCOLOREDBURSTS);
-  addEffect(FX_MODE_2DJULIA, &mode_2DJulia, _data_FX_MODE_2DJULIA);
-  addEffect(FX_MODE_2DGAMEOFLIFE, &mode_2Dgameoflife, _data_FX_MODE_2DGAMEOFLIFE);
-  addEffect(FX_MODE_2DTARTAN, &mode_2Dtartan, _data_FX_MODE_2DTARTAN);
-  addEffect(FX_MODE_2DPOLARLIGHTS, &mode_2DPolarLights, _data_FX_MODE_2DPOLARLIGHTS);
-  addEffect(FX_MODE_2DSWIRL, &mode_2DSwirl, _data_FX_MODE_2DSWIRL); // audio
-  addEffect(FX_MODE_2DLISSAJOUS, &mode_2DLissajous, _data_FX_MODE_2DLISSAJOUS);
-  addEffect(FX_MODE_2DFRIZZLES, &mode_2DFrizzles, _data_FX_MODE_2DFRIZZLES);
-  addEffect(FX_MODE_2DPLASMABALL, &mode_2DPlasmaball, _data_FX_MODE_2DPLASMABALL);
-  addEffect(FX_MODE_2DHIPHOTIC, &mode_2DHiphotic, _data_FX_MODE_2DHIPHOTIC);
-  addEffect(FX_MODE_2DSINDOTS, &mode_2DSindots, _data_FX_MODE_2DSINDOTS);
-  addEffect(FX_MODE_2DDNASPIRAL, &mode_2DDNASpiral, _data_FX_MODE_2DDNASPIRAL);
-  addEffect(FX_MODE_2DBLACKHOLE, &mode_2DBlackHole, _data_FX_MODE_2DBLACKHOLE);
-  addEffect(FX_MODE_2DSOAP, &mode_2Dsoap, _data_FX_MODE_2DSOAP);
-  addEffect(FX_MODE_2DOCTOPUS, &mode_2Doctopus, _data_FX_MODE_2DOCTOPUS);
-  addEffect(FX_MODE_2DWAVINGCELL, &mode_2Dwavingcell, _data_FX_MODE_2DWAVINGCELL);
-  addEffect(FX_MODE_2DAKEMI, &mode_2DAkemi, _data_FX_MODE_2DAKEMI); // audio
+  fxList.add(FX_MODE_2DDNA, &mode_2Ddna, _data_FX_MODE_2DDNA);
+  fxList.add(FX_MODE_2DMATRIX, &mode_2Dmatrix, _data_FX_MODE_2DMATRIX);
+  fxList.add(FX_MODE_2DMETABALLS, &mode_2Dmetaballs, _data_FX_MODE_2DMETABALLS);
+  fxList.add(FX_MODE_2DFUNKYPLANK, &mode_2DFunkyPlank, _data_FX_MODE_2DFUNKYPLANK); // audio
+  fxList.add(FX_MODE_2DPULSER, &mode_2DPulser, _data_FX_MODE_2DPULSER);
+  fxList.add(FX_MODE_2DDRIFT, &mode_2DDrift, _data_FX_MODE_2DDRIFT);
+  fxList.add(FX_MODE_2DWAVERLY, &mode_2DWaverly, _data_FX_MODE_2DWAVERLY); // audio
+  fxList.add(FX_MODE_2DSUNRADIATION, &mode_2DSunradiation, _data_FX_MODE_2DSUNRADIATION);
+  fxList.add(FX_MODE_2DCOLOREDBURSTS, &mode_2DColoredBursts, _data_FX_MODE_2DCOLOREDBURSTS);
+  fxList.add(FX_MODE_2DJULIA, &mode_2DJulia, _data_FX_MODE_2DJULIA);
+  fxList.add(FX_MODE_2DGAMEOFLIFE, &mode_2Dgameoflife, _data_FX_MODE_2DGAMEOFLIFE);
+  fxList.add(FX_MODE_2DTARTAN, &mode_2Dtartan, _data_FX_MODE_2DTARTAN);
+  fxList.add(FX_MODE_2DPOLARLIGHTS, &mode_2DPolarLights, _data_FX_MODE_2DPOLARLIGHTS);
+  fxList.add(FX_MODE_2DSWIRL, &mode_2DSwirl, _data_FX_MODE_2DSWIRL); // audio
+  fxList.add(FX_MODE_2DLISSAJOUS, &mode_2DLissajous, _data_FX_MODE_2DLISSAJOUS);
+  fxList.add(FX_MODE_2DFRIZZLES, &mode_2DFrizzles, _data_FX_MODE_2DFRIZZLES);
+  fxList.add(FX_MODE_2DPLASMABALL, &mode_2DPlasmaball, _data_FX_MODE_2DPLASMABALL);
+  fxList.add(FX_MODE_2DHIPHOTIC, &mode_2DHiphotic, _data_FX_MODE_2DHIPHOTIC);
+  fxList.add(FX_MODE_2DSINDOTS, &mode_2DSindots, _data_FX_MODE_2DSINDOTS);
+  fxList.add(FX_MODE_2DDNASPIRAL, &mode_2DDNASpiral, _data_FX_MODE_2DDNASPIRAL);
+  fxList.add(FX_MODE_2DBLACKHOLE, &mode_2DBlackHole, _data_FX_MODE_2DBLACKHOLE);
+  fxList.add(FX_MODE_2DSOAP, &mode_2Dsoap, _data_FX_MODE_2DSOAP);
+  fxList.add(FX_MODE_2DOCTOPUS, &mode_2Doctopus, _data_FX_MODE_2DOCTOPUS);
+  fxList.add(FX_MODE_2DWAVINGCELL, &mode_2Dwavingcell, _data_FX_MODE_2DWAVINGCELL);
+  fxList.add(FX_MODE_2DAKEMI, &mode_2DAkemi, _data_FX_MODE_2DAKEMI); // audio
 
 #ifndef WLED_DISABLE_PARTICLESYSTEM2D
-  addEffect(FX_MODE_PARTICLEVOLCANO, &mode_particlevolcano, _data_FX_MODE_PARTICLEVOLCANO);
-  addEffect(FX_MODE_PARTICLEFIRE, &mode_particlefire, _data_FX_MODE_PARTICLEFIRE);
-  addEffect(FX_MODE_PARTICLEFIREWORKS, &mode_particlefireworks, _data_FX_MODE_PARTICLEFIREWORKS);
-  addEffect(FX_MODE_PARTICLEVORTEX, &mode_particlevortex, _data_FX_MODE_PARTICLEVORTEX);
-  addEffect(FX_MODE_PARTICLEPERLIN, &mode_particleperlin, _data_FX_MODE_PARTICLEPERLIN);
-  addEffect(FX_MODE_PARTICLEPIT, &mode_particlepit, _data_FX_MODE_PARTICLEPIT);
-  addEffect(FX_MODE_PARTICLEBOX, &mode_particlebox, _data_FX_MODE_PARTICLEBOX);
-  addEffect(FX_MODE_PARTICLEATTRACTOR, &mode_particleattractor, _data_FX_MODE_PARTICLEATTRACTOR); // 872 bytes
-  addEffect(FX_MODE_PARTICLEIMPACT, &mode_particleimpact, _data_FX_MODE_PARTICLEIMPACT);
-  addEffect(FX_MODE_PARTICLEWATERFALL, &mode_particlewaterfall, _data_FX_MODE_PARTICLEWATERFALL);
-  addEffect(FX_MODE_PARTICLESPRAY, &mode_particlespray, _data_FX_MODE_PARTICLESPRAY);
-  addEffect(FX_MODE_PARTICLESGEQ, &mode_particleGEQ, _data_FX_MODE_PARTICLEGEQ);
-  addEffect(FX_MODE_PARTICLECENTERGEQ, &mode_particlecenterGEQ, _data_FX_MODE_PARTICLECIRCULARGEQ);
-  addEffect(FX_MODE_PARTICLEGHOSTRIDER, &mode_particleghostrider, _data_FX_MODE_PARTICLEGHOSTRIDER);
-  addEffect(FX_MODE_PARTICLEBLOBS, &mode_particleblobs, _data_FX_MODE_PARTICLEBLOBS);
-  addEffect(FX_MODE_PARTICLEGALAXY, &mode_particlegalaxy, _data_FX_MODE_PARTICLEGALAXY);
+  fxList.add(FX_MODE_PARTICLEVOLCANO, &mode_particlevolcano, _data_FX_MODE_PARTICLEVOLCANO);
+  fxList.add(FX_MODE_PARTICLEFIRE, &mode_particlefire, _data_FX_MODE_PARTICLEFIRE);
+  fxList.add(FX_MODE_PARTICLEFIREWORKS, &mode_particlefireworks, _data_FX_MODE_PARTICLEFIREWORKS);
+  fxList.add(FX_MODE_PARTICLEVORTEX, &mode_particlevortex, _data_FX_MODE_PARTICLEVORTEX);
+  fxList.add(FX_MODE_PARTICLEPERLIN, &mode_particleperlin, _data_FX_MODE_PARTICLEPERLIN);
+  fxList.add(FX_MODE_PARTICLEPIT, &mode_particlepit, _data_FX_MODE_PARTICLEPIT);
+  fxList.add(FX_MODE_PARTICLEBOX, &mode_particlebox, _data_FX_MODE_PARTICLEBOX);
+  fxList.add(FX_MODE_PARTICLEATTRACTOR, &mode_particleattractor, _data_FX_MODE_PARTICLEATTRACTOR); // 872 bytes
+  fxList.add(FX_MODE_PARTICLEIMPACT, &mode_particleimpact, _data_FX_MODE_PARTICLEIMPACT);
+  fxList.add(FX_MODE_PARTICLEWATERFALL, &mode_particlewaterfall, _data_FX_MODE_PARTICLEWATERFALL);
+  fxList.add(FX_MODE_PARTICLESPRAY, &mode_particlespray, _data_FX_MODE_PARTICLESPRAY);
+  fxList.add(FX_MODE_PARTICLESGEQ, &mode_particleGEQ, _data_FX_MODE_PARTICLEGEQ);
+  fxList.add(FX_MODE_PARTICLECENTERGEQ, &mode_particlecenterGEQ, _data_FX_MODE_PARTICLECIRCULARGEQ);
+  fxList.add(FX_MODE_PARTICLEGHOSTRIDER, &mode_particleghostrider, _data_FX_MODE_PARTICLEGHOSTRIDER);
+  fxList.add(FX_MODE_PARTICLEBLOBS, &mode_particleblobs, _data_FX_MODE_PARTICLEBLOBS);
+  fxList.add(FX_MODE_PARTICLEGALAXY, &mode_particlegalaxy, _data_FX_MODE_PARTICLEGALAXY);
 #endif // WLED_DISABLE_PARTICLESYSTEM2D
 #endif // WLED_DISABLE_2D
 
 #ifndef WLED_DISABLE_PARTICLESYSTEM1D
-addEffect(FX_MODE_PSDRIP, &mode_particleDrip, _data_FX_MODE_PARTICLEDRIP);
-addEffect(FX_MODE_PSPINBALL, &mode_particlePinball, _data_FX_MODE_PSPINBALL); //potential replacement for: bouncing balls, rollingballs, popcorn
-addEffect(FX_MODE_PSDANCINGSHADOWS, &mode_particleDancingShadows, _data_FX_MODE_PARTICLEDANCINGSHADOWS);
-addEffect(FX_MODE_PSFIREWORKS1D, &mode_particleFireworks1D, _data_FX_MODE_PS_FIREWORKS1D);
-addEffect(FX_MODE_PSSPARKLER, &mode_particleSparkler, _data_FX_MODE_PS_SPARKLER);
-addEffect(FX_MODE_PSHOURGLASS, &mode_particleHourglass, _data_FX_MODE_PS_HOURGLASS);
-addEffect(FX_MODE_PS1DSPRAY, &mode_particle1Dspray, _data_FX_MODE_PS_1DSPRAY);
-addEffect(FX_MODE_PSBALANCE, &mode_particleBalance, _data_FX_MODE_PS_BALANCE);
-addEffect(FX_MODE_PSCHASE, &mode_particleChase, _data_FX_MODE_PS_CHASE);
-addEffect(FX_MODE_PSSTARBURST, &mode_particleStarburst, _data_FX_MODE_PS_STARBURST);
-addEffect(FX_MODE_PS1DGEQ, &mode_particle1DGEQ, _data_FX_MODE_PS_1D_GEQ);
-addEffect(FX_MODE_PSFIRE1D, &mode_particleFire1D, _data_FX_MODE_PS_FIRE1D);
-addEffect(FX_MODE_PS1DSONICSTREAM, &mode_particle1DsonicStream, _data_FX_MODE_PS_SONICSTREAM);
-addEffect(FX_MODE_PS1DSONICBOOM, &mode_particle1DsonicBoom, _data_FX_MODE_PS_SONICBOOM);
-addEffect(FX_MODE_PS1DSPRINGY, &mode_particleSpringy, _data_FX_MODE_PS_SPRINGY);
+  fxList.add(FX_MODE_PSDRIP, &mode_particleDrip, _data_FX_MODE_PARTICLEDRIP);
+  fxList.add(FX_MODE_PSPINBALL, &mode_particlePinball, _data_FX_MODE_PSPINBALL); //potential replacement for: bouncing balls, rollingballs, popcorn
+  fxList.add(FX_MODE_PSDANCINGSHADOWS, &mode_particleDancingShadows, _data_FX_MODE_PARTICLEDANCINGSHADOWS);
+  fxList.add(FX_MODE_PSFIREWORKS1D, &mode_particleFireworks1D, _data_FX_MODE_PS_FIREWORKS1D);
+  fxList.add(FX_MODE_PSSPARKLER, &mode_particleSparkler, _data_FX_MODE_PS_SPARKLER);
+  fxList.add(FX_MODE_PSHOURGLASS, &mode_particleHourglass, _data_FX_MODE_PS_HOURGLASS);
+  fxList.add(FX_MODE_PS1DSPRAY, &mode_particle1Dspray, _data_FX_MODE_PS_1DSPRAY);
+  fxList.add(FX_MODE_PSBALANCE, &mode_particleBalance, _data_FX_MODE_PS_BALANCE);
+  fxList.add(FX_MODE_PSCHASE, &mode_particleChase, _data_FX_MODE_PS_CHASE);
+  fxList.add(FX_MODE_PSSTARBURST, &mode_particleStarburst, _data_FX_MODE_PS_STARBURST);
+  fxList.add(FX_MODE_PS1DGEQ, &mode_particle1DGEQ, _data_FX_MODE_PS_1D_GEQ);
+  fxList.add(FX_MODE_PSFIRE1D, &mode_particleFire1D, _data_FX_MODE_PS_FIRE1D);
+  fxList.add(FX_MODE_PS1DSONICSTREAM, &mode_particle1DsonicStream, _data_FX_MODE_PS_SONICSTREAM);
+  fxList.add(FX_MODE_PS1DSONICBOOM, &mode_particle1DsonicBoom, _data_FX_MODE_PS_SONICBOOM);
+  fxList.add(FX_MODE_PS1DSPRINGY, &mode_particleSpringy, _data_FX_MODE_PS_SPRINGY);
 #endif // WLED_DISABLE_PARTICLESYSTEM1D
 
+  return fxList;
+}
+
+static constexpr BuiltinFXTable builtinFXList PROGMEM = createBuiltinFXTable();
+
+WS2812FX::mode_ptr WS2812FX::getModeFn(unsigned id) const {
+  if (id >= _modeCount) return &mode_static;
+  if (id < MODE_COUNT) {
+    const char *d = (const char *)pgm_read_ptr(&builtinFXList.data[id]);
+    if (d != _data_RESERVED) return (mode_ptr)pgm_read_ptr(&builtinFXList.fn[id]);
+  }
+  for (const CustomMode &cm : _customModes) {
+    if (cm.id == id) return cm.fcn;
+  }
+  return &mode_static;
+}
+
+const char *WS2812FX::getModeData(unsigned id) const {
+  if (!id || id >= _modeCount) return PSTR("Solid");
+  if (id < MODE_COUNT) {
+    const char *d = (const char *)pgm_read_ptr(&builtinFXList.data[id]);
+    if (d != _data_RESERVED) return d;
+  }
+  for (const CustomMode &cm : _customModes) {
+    if (cm.id == id) return cm.data;
+  }
+  return _data_RESERVED;
+}
+
+const char **WS2812FX::getModeDataSrc() {
+  if (_customModes.empty()) return const_cast<const char **>(builtinFXList.data);
+  static std::vector<const char *> modeDataCache;
+  modeDataCache.resize(_modeCount);
+  for (unsigned i = 0; i < _modeCount; i++) modeDataCache[i] = getModeData(i);
+  return modeDataCache.data();
+}
+
+// add (or replace reserved) effect mode and data into custom modes list, use id==255 to find unallocated gaps (with "Reserved" data string)
+// if id >= _modeCount, effect is appended at the end (regardless of id), return the actual id used for the effect or 255 if the add failed.
+uint8_t WS2812FX::addEffect(uint8_t id, mode_ptr mode_fcn, const char *mode_name) {
+  if (id == 255) { // find empty slot
+    for (unsigned i = 1; i < _modeCount; i++) {
+      if (getModeData(i) == _data_RESERVED) { id = i; break; }
+    }
+  }
+  if (id < _modeCount) {
+    if (getModeData(id) != _data_RESERVED) return 255; // do not overwrite an already added effect
+    _customModes.push_back({id, mode_fcn, mode_name});
+    return id;
+  } else if (_modeCount < 255) { // 255 is reserved for indicating the effect wasn't added
+    uint8_t newId = _modeCount++;
+    _customModes.push_back({newId, mode_fcn, mode_name});
+    return newId;
+  } else {
+    DEBUG_PRINT(F("WARNING: effect list full, could not add effect: "));
+    DEBUG_PRINTLN(FPSTR(mode_name));
+    return 255; // The list is full so return 255
+  }
+}
+
+void WS2812FX::setupEffectData() {
+  // Built-in effects are defined at compile time in PROGMEM (builtinFXList).
 }

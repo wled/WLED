@@ -55,7 +55,7 @@ static ColorOrderMap _colorOrderMap = {};
 bool ColorOrderMap::add(uint16_t start, uint16_t len, uint8_t colorOrder) {
   if (count() >= WLED_MAX_COLOR_ORDER_MAPPINGS || len == 0 || (colorOrder & 0x0F) > COL_ORDER_MAX) return false; // upper nibble contains W swap information
   _mappings.push_back({start,len,colorOrder});
-  DEBUGBUS_PRINTF_P(PSTR("Bus: Add COM (%d,%d,%d)\n"), (int)start, (int)len, (int)colorOrder);
+  DEBUGBUS_PRINTF_P("Bus: Add COM (%d,%d,%d)\n", (int)start, (int)len, (int)colorOrder);
   return true;
 }
 
@@ -131,13 +131,6 @@ uint32_t Bus::autoWhiteCalc(uint32_t c, CctPixel &cctResult, int16_t cctValue) c
   return c;
 }
 
-// Default implementation for Bus::getBusProperties() — returns static defaults.
-// BusDigital and BusPlaceholder return their stored properties instead.
-const WLEDpixelBus::BusProperties& Bus::getBusProperties() const {
-  static const WLEDpixelBus::BusProperties _defaultProperties;
-  return _defaultProperties;
-}
-
 BusDigital::BusDigital(const BusConfig &bc)
 : Bus(bc.type, bc.start, bc.autoWhite, bc.count, bc.reversed, (bc.refreshReq || bc.type == TYPE_TM1814 || bc.type == TYPE_TM1815))
 , _skip(bc.skipAmount) //sacrificial pixels
@@ -150,16 +143,16 @@ BusDigital::BusDigital(const BusConfig &bc)
 , _busPtr(nullptr)
 , _properties(bc.properties)
 {
-  DEBUGBUS_PRINTLN(F("Bus: Creating digital bus."));
+  DEBUGBUS_PRINTLN("Bus: Creating digital bus.");
   _busSpeedFactor = bc.busSpeedFactor;
-  if (!isDigital(bc.type) || !bc.count) { DEBUGBUS_PRINTLN(F("Not digital or empty bus!")); return; }
-  if (!PinManager::allocatePin(bc.pins[0], true, PinOwner::BusDigital)) { DEBUGBUS_PRINTLN(F("Pin 0 allocated!")); return; }
+  if (!isDigital(bc.type) || !bc.count) { DEBUGBUS_PRINTLN("Not digital or empty bus!"); return; }
+  if (!PinManager::allocatePin(bc.pins[0], true, PinOwner::BusDigital)) { DEBUGBUS_PRINTLN("Pin 0 allocated!"); return; }
   _frequencykHz = 0U;
   _pins[0] = bc.pins[0];
   if (is2Pin(bc.type)) {
     if (!PinManager::allocatePin(bc.pins[1], true, PinOwner::BusDigital)) {
       cleanup();
-      DEBUGBUS_PRINTLN(F("Pin 1 allocated!"));
+      DEBUGBUS_PRINTLN("Pin 1 allocated!");
       return;
     }
     _pins[1] = bc.pins[1];
@@ -235,7 +228,7 @@ BusDigital::BusDigital(const BusConfig &bc)
   if (!_valid)
     cleanup();
 
-  DEBUGBUS_PRINTF_P(PSTR("Bus len:%u, type:%u (RGB:%d, W:%d, CCT:%d), pins:%u,%u [driver:%s] mA=%d/%d %s\n"),
+  DEBUGBUS_PRINTF_P("Bus len:%u, type:%u (RGB:%d, W:%d, CCT:%d), pins:%u,%u [driver:%s] mA=%d/%d %s\n",
     (int)bc.count,
     (int)bc.type,
     (int)_hasRgb, (int)_hasWhite, (int)_hasCCT,
@@ -470,7 +463,7 @@ void BusDigital::begin() {
 }
 
 void BusDigital::cleanup() {
-  DEBUGBUS_PRINTLN(F("Digital Cleanup."));
+  DEBUGBUS_PRINTLN("Digital Cleanup.");
   if (_busPtr) {
     _busPtr->end();
     delete _busPtr;
@@ -528,7 +521,7 @@ BusPwm::BusPwm(const BusConfig &bc)
     _ledcStart = PinManager::allocateLedc(numPins);
     if (_ledcStart == 255) { //no more free LEDC channels
       PinManager::deallocateMultiplePins(pins, numPins, PinOwner::BusPwm);
-      DEBUGBUS_PRINTLN(F("No more free LEDC channels!"));
+      DEBUGBUS_PRINTLN("No more free LEDC channels!");
       return;
     }
     // if _needsRefresh is true (UI hack) we are using dithering (credit @dedehai & @zalatnaicsongor)
@@ -541,15 +534,6 @@ BusPwm::BusPwm(const BusConfig &bc)
       pinMode(_pins[i], OUTPUT);
       #else
       unsigned channel = _ledcStart + i;
-      #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-      ledcSetup(channel, _frequency, _depth - (dithering*4)); // reduce to 8bit when using dithering
-      ledcAttachPin(_pins[i], channel);
-      // LEDC timer reset credit @dedehai
-      uint8_t group = (channel / 8), timer = ((channel / 2) % 4); // same formula as in ledcSetup()
-      uint8_t ch = channel % 8;
-      esp_rom_gpio_connect_out_signal(_pins[i], ledc_periph_signal[group].sig_out0_idx + ch, _reversed, false); // apply hardware inversion if needed
-      ledc_timer_rst((ledc_mode_t)group, (ledc_timer_t)timer); // reset timer so all timers are (almost) in sync (for phase shift)
-      #else
       if (!ledcAttachChannel(_pins[i], _frequency,  _depth - (dithering*4), channel)) { // reduce to 8bit when using dithering
         // clean up on failure
         for (unsigned j = 0; j < i; j++) {
@@ -575,14 +559,13 @@ BusPwm::BusPwm(const BusConfig &bc)
       #endif
       ledc_update_duty((ledc_mode_t)group, (ledc_channel_t)ch);
       #endif
-      #endif
     }
     _hasRgb = hasRGB(bc.type);
     _hasWhite = hasWhite(bc.type);
     _hasCCT = hasCCT(bc.type);
     _valid = true;
   }
-  DEBUGBUS_PRINTF_P(PSTR("%successfully inited PWM strip with type %u, frequency %u, bit depth %u and pins %u,%u,%u,%u,%u\n"), _valid?"S":"Uns", bc.type, _frequency, _depth, _pins[0], _pins[1], _pins[2], _pins[3], _pins[4]);
+  DEBUGBUS_PRINTF_P("%successfully inited PWM strip with type %u, frequency %u, bit depth %u and pins %u,%u,%u,%u,%u\n", _valid?"S":"Uns", bc.type, _frequency, _depth, _pins[0], _pins[1], _pins[2], _pins[3], _pins[4]);
 }
 
 void BusPwm::setPixelColor(unsigned pix, uint32_t c) {
@@ -677,6 +660,9 @@ void BusPwm::show() {
       duty[0] = (unsigned)calcChannelDuty(r);
       duty[1] = (unsigned)calcChannelDuty(g);
       duty[2] = (unsigned)calcChannelDuty(b);
+      break;
+    default: // unknown type - should not happen
+      memset(duty, 0,  numPins * sizeof(duty[0])); // all black is a safe bet
       break;
   }
 
@@ -791,11 +777,7 @@ void BusPwm::deallocatePins() {
     #ifdef ESP8266
     digitalWrite(_pins[i], LOW); //turn off PWM interrupt
     #else
-    #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-    if (_ledcStart < WLED_MAX_ANALOG_CHANNELS) ledcDetachPin(_pins[i]);
-    #else
     if (_ledcStart < WLED_MAX_ANALOG_CHANNELS) ledcDetach(_pins[i]);
-    #endif
     esp_rom_gpio_connect_out_signal(_pins[i], SIG_GPIO_OUT_IDX, false, false); // clear signal inversion (just in case the IDF does not)
     #endif
   }
@@ -821,7 +803,7 @@ BusOnOff::BusOnOff(const BusConfig &bc)
   _hasWhite = false;
   _hasCCT = false;
   _valid = true;
-  DEBUGBUS_PRINTF_P(PSTR("%successfully inited On/Off strip with pin %u\n"), _valid?"S":"Uns", _pin);
+  DEBUGBUS_PRINTF_P("%successfully inited On/Off strip with pin %u\n", _valid?"S":"Uns", _pin);
 }
 
 void BusOnOff::setPixelColor(unsigned pix, uint32_t c) {
@@ -874,7 +856,7 @@ BusNetwork::BusNetwork(const BusConfig &bc)
   #endif
   _data = (uint8_t*)d_calloc(_len, _UDPchannels);
   _valid = (_data != nullptr);
-  DEBUGBUS_PRINTF_P(PSTR("%successfully inited virtual strip with type %u and IP %u.%u.%u.%u\n"), _valid?"S":"Uns", bc.type, bc.pins[0], bc.pins[1], bc.pins[2], bc.pins[3]);
+  DEBUGBUS_PRINTF_P("%successfully inited virtual strip with type %u and IP %u.%u.%u.%u\n", _valid?"S":"Uns", bc.type, bc.pins[0], bc.pins[1], bc.pins[2], bc.pins[3]);
 }
 
 void BusNetwork::setPixelColor(unsigned pix, uint32_t c) {
@@ -932,7 +914,7 @@ void BusNetwork::resolveHostname() {
 #endif
 
 void BusNetwork::cleanup() {
-  DEBUGBUS_PRINTLN(F("Virtual Cleanup."));
+  DEBUGBUS_PRINTLN("Virtual Cleanup.");
   d_free(_data);
   _data = nullptr;
   _type = TYPE_NONE;
@@ -984,7 +966,7 @@ BusHub75Matrix::BusHub75Matrix(const BusConfig &bc) : Bus(bc.type, bc.start, bc.
     if (!psramFound() || ESP.getPsramSize() == 0) // PSRAM sanity check
   #endif
     {
-      DEBUGBUS_PRINTLN(F("WARNING, only single panel can be used of 64 pixel boards due to memory"));
+      DEBUGBUS_PRINTLN("WARNING, only single panel can be used of 64 pixel boards due to memory");
       mxconfig.chain_length = 1;
     }
   }
@@ -1161,7 +1143,7 @@ BusHub75Matrix::BusHub75Matrix(const BusConfig &bc) : Bus(bc.type, bc.start, bc.
   display = new(std::nothrow) MatrixPanel_I2S_DMA(mxconfig);
   if (display == nullptr) {
       DEBUGBUS_PRINTLN("****** MatrixPanel_I2S_DMA !KABOOM! driver allocation failed ***********");
-      DEBUGBUS_PRINT(F("heap usage: ")); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
+      DEBUGBUS_PRINT("heap usage: "); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
       return;
   }
 
@@ -1183,16 +1165,16 @@ BusHub75Matrix::BusHub75Matrix(const BusConfig &bc) : Bus(bc.type, bc.start, bc.
   //display->setBrightness8(WLED_HUB75_MAX_BRIGHTNESS); // range is 0-255, 0 - 0%, 255 - 100%
 
   delay(24); // experimental
-  DEBUGBUS_PRINT(F("heap usage: ")); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
+  DEBUGBUS_PRINT("heap usage: "); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
   // Allocate memory and start DMA display
   if (!display->begin() ) {
       DEBUGBUS_PRINTLN("****** MatrixPanel_I2S_DMA !KABOOM! I2S memory allocation failed ***********");
-      DEBUGBUS_PRINT(F("heap usage: ")); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
+      DEBUGBUS_PRINT("heap usage: "); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
       return;
   }
   else {
     DEBUGBUS_PRINTLN("MatrixPanel_I2S_DMA begin ok");
-    DEBUGBUS_PRINT(F("heap usage: ")); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
+    DEBUGBUS_PRINT("heap usage: "); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
     delay(18);   // experiment - give the driver a moment (~ one full frame @ 60hz) to settle
     _valid = true;
     display->clearScreen();   // initially clear the screen buffer
@@ -1209,8 +1191,8 @@ BusHub75Matrix::BusHub75Matrix(const BusConfig &bc) : Bus(bc.type, bc.start, bc.
       display->stopDMAoutput();
       delete display; display = nullptr;
       _valid = false;
-      DEBUGBUS_PRINTLN(F("MatrixPanel_I2S_DMA not started - not enough memory for dirty bits!"));
-      DEBUGBUS_PRINT(F("heap usage: ")); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
+      DEBUGBUS_PRINTLN("MatrixPanel_I2S_DMA not started - not enough memory for dirty bits!");
+      DEBUGBUS_PRINT("heap usage: "); DEBUGBUS_PRINTLN(lastHeap - ESP.getFreeHeap());
       return;  //  fail is we cannot get memory for the buffer
     }
     setBitArray(_ledsDirty, _len, false);             // reset dirty bits
@@ -1225,7 +1207,7 @@ BusHub75Matrix::BusHub75Matrix(const BusConfig &bc) : Bus(bc.type, bc.start, bc.
   // chained panels with cols and rows define need the virtual display driver, so do quarter-scan panels
   if (chainType != CHAIN_NONE || bc.type == TYPE_HUB75MATRIX_QS) {
     _isVirtual = true;
-    DEBUGBUS_PRINTF_P(PSTR("Using virtual matrix: %ux%u panels of %ux%u pixels\n"), _cols, _rows, physicalPanelWidth, physicalPanelHeight);
+    DEBUGBUS_PRINTF_P("Using virtual matrix: %ux%u panels of %ux%u pixels\n", _cols, _rows, physicalPanelWidth, physicalPanelHeight);
   }
   else {
     _isVirtual = false;
@@ -1235,7 +1217,7 @@ BusHub75Matrix::BusHub75Matrix(const BusConfig &bc) : Bus(bc.type, bc.start, bc.
     virtualDisp = new(std::nothrow) VirtualMatrixPanel((*display), _rows, _cols, physicalPanelWidth, physicalPanelHeight, chainType);
     if (!virtualDisp) { // catch alloc error
       _isVirtual = false;
-      DEBUGBUS_PRINTLN(F("HUB75 virtual matrix: alloc failed, falling back to non-virtual driver"));
+      DEBUGBUS_PRINTLN("HUB75 virtual matrix: alloc failed, falling back to non-virtual driver");
     } else {
       virtualDisp->setRotation(0);
       if (bc.type == TYPE_HUB75MATRIX_QS) {
@@ -1262,18 +1244,18 @@ BusHub75Matrix::BusHub75Matrix(const BusConfig &bc) : Bus(bc.type, bc.start, bc.
     _panelWidth = virtualDisp ? virtualDisp->width() : display->width();  // cache width - it will never change
   }
 
-  DEBUGBUS_PRINT(F("MatrixPanel_I2S_DMA "));
-  DEBUGBUS_PRINTF_P(PSTR("%sstarted, width=%u, %u pixels.\n"), _valid? "":"not ", _panelWidth, _len);
+  DEBUGBUS_PRINT("MatrixPanel_I2S_DMA ");
+  DEBUGBUS_PRINTF_P("%sstarted, width=%u, %u pixels.\n", _valid? "":"not ", _panelWidth, _len);
   #ifdef WLED_HUB75_EXTRA_BUFFER
   if (_ledBuffer != nullptr) {
-    DEBUGBUS_PRINTLN(F("MatrixPanel_I2S_DMA extra buffer enabled."));
-    DEBUGBUS_PRINT(F("Extra buffer uses "));
+    DEBUGBUS_PRINTLN("MatrixPanel_I2S_DMA extra buffer enabled.");
+    DEBUGBUS_PRINT("Extra buffer uses ");
     DEBUGBUS_PRINT(_len*sizeof(CRGB));
   }
   #endif
   if (_ledsDirty != nullptr) {
-    DEBUGBUS_PRINTLN(F("MatrixPanel_I2S_DMA LEDS dirty bit optimization enabled."));
-    DEBUGBUS_PRINT(F("Dirty buffer uses "));
+    DEBUGBUS_PRINTLN("MatrixPanel_I2S_DMA LEDS dirty bit optimization enabled.");
+    DEBUGBUS_PRINT("Dirty buffer uses ");
     DEBUGBUS_PRINT((getBitArrayBytes(_len)));
   }
 }
@@ -1363,7 +1345,7 @@ void BusHub75Matrix::cleanup() {
   delay(30); // give some time to finish DMA
   _panelWidth = 0;
   deallocatePins();
-  DEBUGBUS_PRINTLN(F("HUB75 output ended."));
+  DEBUGBUS_PRINTLN("HUB75 output ended.");
   #ifndef CONFIG_IDF_TARGET_ESP32S3 // on ESP32-S3 deleting display/virtualDisp does not work and leads to crash (DMA issues), request reboot from user instead
   if (virtualDisp != nullptr) delete virtualDisp; // note: in MM there is a warning to not do this but if using "NO_GFX" this is safe
   if (display != nullptr) delete display;
@@ -1449,7 +1431,7 @@ size_t BusPlaceholder::getPins(uint8_t* pinArray) const {
 }
 
 int BusManager::add(const BusConfig &bc, bool placeholder) {
-  DEBUGBUS_PRINTF_P(PSTR("Bus: Config (%d-%d, type:%d, CO:%d, rev:%d, skip:%d, AW:%d kHz:%d, mA:%d/%d, driver:%s)\n"),
+  DEBUGBUS_PRINTF_P("Bus: Config (%d-%d, type:%d, CO:%d, rev:%d, skip:%d, AW:%d kHz:%d, mA:%d/%d, driver:%s)\n",
     (int)bc.start, (int)(bc.start+bc.count),
     (int)bc.type,
     (int)bc.colorOrder,
@@ -1460,7 +1442,7 @@ int BusManager::add(const BusConfig &bc, bool placeholder) {
     (int)bc.milliAmpsPerLed, (int)bc.milliAmpsMax,
     bc.driverType == BUSDRV_RMT ? "RMT" : bc.driverType == BUSDRV_PARHW ? "PAR" : "BitBang"
   );
-  DEBUGBUS_PRINTF_P(PSTR("Bus: Adding bus (p:%d v:%d)\n"), getNumBusses(), getNumVirtualBusses());
+  DEBUGBUS_PRINTF_P("Bus: Adding bus (p:%d v:%d)\n", getNumBusses(), getNumVirtualBusses());
   unsigned digital = 0;
   unsigned analog  = 0;
   unsigned twoPin  = 0;
@@ -1491,7 +1473,7 @@ int BusManager::add(const BusConfig &bc, bool placeholder) {
   // replace it with a BusPlaceholder so the configuration is preserved for the next reboot,
   // where memory may be available and the bus can initialize successfully.
   if (!placeholder && !busses.back()->isOk()) {
-    DEBUG_PRINTF_P(PSTR("Bus %u (type %u) failed initialization; replacing with placeholder.\n"), (unsigned)busses.size(), (unsigned)bc.type);
+    DEBUG_PRINTF_P("Bus %u (type %u) failed initialization; replacing with placeholder.\n", (unsigned)busses.size(), (unsigned)bc.type);
     errorFlag = ERR_NORAM;
     busses.back() = make_unique<BusPlaceholder>(bc);
   }
@@ -1508,7 +1490,7 @@ void BusManager::setExpectedRmtChannelCount(uint8_t count) {
 
 //do not call this method from system context (network callback)
 void BusManager::removeAll() {
-  DEBUGBUS_PRINTLN(F("Removing all."));
+  DEBUGBUS_PRINTLN("Removing all.");
   //prevents crashes due to deleting busses while in use.
   while (!canAllShow()) yield();
   busses.clear();
