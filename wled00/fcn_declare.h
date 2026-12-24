@@ -510,7 +510,7 @@ void prepareHostname(char* hostname, size_t maxLen);                        // l
 [[gnu::pure]] bool isAsterisksOnly(const char* str, byte maxLen);
 uint32_t utf8_decode(const char *s, uint8_t *len);
 size_t utf8_strlen(const char *s);
-bool requestJSONBufferLock(uint8_t moduleID=JSON_LOCK_UNKNOWN);
+bool requestJSONBufferLock(uint8_t moduleID=JSON_LOCK_UNKNOWN, unsigned maxWait=250); // maxWait in ms, 0 = do not wait
 void releaseJSONBufferLock();
 uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen);
 uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var = nullptr);
