@@ -2575,8 +2575,7 @@ function saveP(i,pl)
 	}
 	const bpc = gId(`p${i}bps`);
 	if (bpc.checked) obj.bootps = pI;
-	else if (i==pI && bpc.defaultChecked) obj.bootps = 0; // user unticked it: clear boot preset (not when saving a copy to another ID)
-	if (obj.bootps !== undefined) lastinfo.leds.bootps = obj.bootps; // the editor may be reopened before the next info update
+	else if (pI == lastinfo.leds.bootps) obj.bootps = 0; // saving to the current boot preset's ID with the box unticked: clear boot preset
 	obj.psave = pI;
 	obj.n = pN;
 	var pQN = gId(`p${i}ql`).value;
@@ -2585,8 +2584,9 @@ function saveP(i,pl)
 	showToast("Saving " + esc(pN) +" (" + pI + ")");
 	requestJson(obj);
 	if (obj.o) {
-		pJson[pI] = obj;
+		pJson[pI] = Object.assign({}, obj); // copy, requestJson() still needs the unmodified object for retries
 		delete pJson[pI].psave;
+		delete pJson[pI].bootps;
 		delete pJson[pI].o;
 		delete pJson[pI].v;
 		delete pJson[pI].time;
