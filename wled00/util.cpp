@@ -328,7 +328,7 @@ static SemaphoreHandle_t jsonBufferLockMutex = xSemaphoreCreateRecursiveMutex();
 static volatile uint8_t jsonBufferLock = 0;
 
 //threading/network callback details: https://github.com/wled-dev/WLED/pull/2336#discussion_r762276994
-bool requestJSONBufferLock(uint8_t moduleID, unsigned maxWait)
+bool requestJSONBufferLock(uint8_t moduleID, bool wait)
 {
   if (pDoc == nullptr) {
     DEBUG_PRINTLN("ERROR: JSON buffer not allocated!");
@@ -339,13 +339,13 @@ bool requestJSONBufferLock(uint8_t moduleID, unsigned maxWait)
   // Use a recursive mutex type in case our task is the one holding the JSON buffer.
   // This can happen during large JSON web transactions.  In this case, we continue immediately
   // and then will return out below if the lock is still held.
-  if (xSemaphoreTakeRecursive(jsonBufferLockMutex, pdMS_TO_TICKS(maxWait)) == pdFALSE) return false;  // timed out waiting
+  if (xSemaphoreTakeRecursive(jsonBufferLockMutex, wait ? 250 : 0) == pdFALSE) return false;  // lock is taken (timed out if waiting)
 #elif defined(ARDUINO_ARCH_ESP8266)
   // If we're in system context, delay() won't return control to the user context, so there's
   // no point in waiting.
-  if (can_yield()) {
+  if (wait && can_yield()) {
     unsigned long now = millis();
-    while (jsonBufferLock && (millis()-now < maxWait)) delay(1); // wait for fraction for buffer lock
+    while (jsonBufferLock && (millis()-now < 250)) delay(1); // wait for fraction for buffer lock
   }
 #else
   #error Unsupported task framework - fix requestJSONBufferLock
