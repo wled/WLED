@@ -2138,7 +2138,7 @@ ${makePlSel(i, plJson[i].end?plJson[i].end:0)}
 <div class="po1" id="p${i}o1">${content}</div>
 <label class="check revchkl">
 	<span class="lstIname">Apply at boot</span>
-	<input type="checkbox" id="p${i}bps" ${i==bps?"checked":""}>
+	<input type="checkbox" id="p${i}bps" ${i>0&&i==bps?"checked":""}>
 	<span class="checkmark"></span>
 </label>
 <div class="c m6">Save to ID <input id="p${i}id" type="number" oninput="checkUsed(${i})" max=250 min=1 value=${(i>0)?i:getLowestUnusedP()}></div>
@@ -2573,7 +2573,9 @@ function saveP(i,pl)
 			if (gId(`p${i}lmp`) && gId(`p${i}lmp`).value!=="") obj.ledmap = parseInt(gId(`p${i}lmp`).value);
 		}
 	}
-	if (gId(`p${i}bps`).checked) obj.bootps = pI;
+	const bpc = gId(`p${i}bps`);
+	if (bpc.checked) obj.bootps = pI;
+	else if (pI == lastinfo.leds.bootps) obj.bootps = 0; // saving to the current boot preset's ID with the box unticked: clear boot preset
 	obj.psave = pI;
 	obj.n = pN;
 	var pQN = gId(`p${i}ql`).value;
@@ -2582,8 +2584,9 @@ function saveP(i,pl)
 	showToast("Saving " + esc(pN) +" (" + pI + ")");
 	requestJson(obj);
 	if (obj.o) {
-		pJson[pI] = obj;
+		pJson[pI] = Object.assign({}, obj); // copy, requestJson() still needs the unmodified object for retries
 		delete pJson[pI].psave;
+		delete pJson[pI].bootps;
 		delete pJson[pI].o;
 		delete pJson[pI].v;
 		delete pJson[pI].time;
