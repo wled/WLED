@@ -2941,11 +2941,11 @@ void mode_spots_fade()
 }
 static const char _data_FX_MODE_SPOTS_FADE[] PROGMEM = "Spots Fade@Spread,Width,,,,,Overlay;!,!;!";
 
-//each needs 12 bytes
+//each needs 12 bytes (Q16.16 fixed-point velocity & height)
 typedef struct Ball {
   unsigned long lastBounceTime;
-  float impactVelocity;
-  float height;
+  int32_t impactVelocity;
+  int32_t height;
 } ball;
 
 /*
@@ -2971,31 +2971,34 @@ void mode_bouncing_balls(void) {
       // number of balls based on intensity setting to max of 7 (cycles colors)
       // non-chosen color is a random color
       unsigned numBalls = (SEGMENT.intensity * (maxNumBalls - 1)) / 255 + 1; // minimum 1 ball
-      const float gravity = -9.81f; // standard value of gravity
-      const bool hasCol2 = SEGCOLOR(2);
-      const unsigned long time = strip.now;
+      int32_t gravityHalfQ16 = -321454; // 0.5 * -9.81 in Q16.16 (standard value of gravity)
+      int32_t impactStartStep = 29029;  // sqrt(2 * 9.81) * 65536 / 10 in Q16.16
+      uint32_t speedDiv = ((255U - SEGMENT.speed) >> 6) + 1U;
+      int32_t numBallsSq = (int32_t)(numBalls * numBalls);
+      bool hasCol2 = SEGCOLOR(2);
+      unsigned long time = strip.now;
 
       if (SEGENV.call == 0) {
         for (size_t i = 0; i < maxNumBalls; i++) balls[i].lastBounceTime = time;
       }
 
       for (size_t i = 0; i < numBalls; i++) {
-        float timeSinceLastBounce = (time - balls[i].lastBounceTime)/((255-SEGMENT.speed)/64 +1);
-        float timeSec = timeSinceLastBounce/1000.0f;
-        balls[i].height = (0.5f * gravity * timeSec + balls[i].impactVelocity) * timeSec; // avoid use pow(x, 2) - its extremely slow !
+        uint32_t dtMs = (time - balls[i].lastBounceTime) / speedDiv;
+        int64_t term = ((int64_t)gravityHalfQ16 * (int64_t)dtMs) / 1000 + balls[i].impactVelocity;
+        int64_t h64 = (term * (int64_t)dtMs) / 1000; // avoid use pow(x, 2) - its extremely slow !
+        balls[i].height = (h64 <= 0) ? 0 : ((h64 > 65536) ? 65537 : (int32_t)h64);
 
-        if (balls[i].height <= 0.0f) {
-          balls[i].height = 0.0f;
+        if (balls[i].height <= 0) {
+          balls[i].height = 0;
           //damping for better effect using multiple balls
-          float dampening = 0.9f - float(i)/float(numBalls * numBalls); // avoid use pow(x, 2) - its extremely slow !
-          balls[i].impactVelocity = dampening * balls[i].impactVelocity;
+          int32_t dampQ16 = 58982 - (((int32_t)i << 16) / numBallsSq); // 0.9 - i / numBalls^2 in Q16.16
+          balls[i].impactVelocity = (int32_t)(((int64_t)balls[i].impactVelocity * dampQ16 + 32768) >> 16);
           balls[i].lastBounceTime = time;
 
-          if (balls[i].impactVelocity < 0.015f) {
-            float impactVelocityStart = sqrtf(-2.0f * gravity) * hw_random8(5,11)/10.0f; // randomize impact velocity
-            balls[i].impactVelocity = impactVelocityStart;
+          if (balls[i].impactVelocity < 983) { // 0.015 in Q16.16
+            balls[i].impactVelocity = impactStartStep * (int32_t)hw_random8(5, 11); // randomize impact velocity
           }
-        } else if (balls[i].height > 1.0f) {
+        } else if (balls[i].height > 65536) {
           continue; // do not draw OOB ball
         }
 
@@ -3006,10 +3009,10 @@ void mode_bouncing_balls(void) {
           color = SEGCOLOR(i % NUM_COLORS);
         }
 
-        int pos = roundf(balls[i].height * (SEGLEN - 1));
+        int pos = (int)(((int64_t)balls[i].height * (SEGLEN - 1) + 32768) >> 16);
         #ifdef WLED_USE_AA_PIXELS
         if (SEGLEN<32) SEGMENT.setPixelColor(indexToVStrip(pos, stripNr), color); // encode virtual strip into index
-        else           SEGMENT.setPixelColor(balls[i].height + (stripNr+1)*10.0f, color);
+        else           SEGMENT.setPixelColor((float)balls[i].height * (1.0f / 65536.0f) + (stripNr+1)*10.0f, color);
         #else
         SEGMENT.setPixelColor(indexToVStrip(pos, stripNr), color); // encode virtual strip into index
         #endif
@@ -5776,9 +5779,12 @@ void mode_2DHiphotic() {                        //  By: ldirko  https://editor.s
   const int rows = SEG_H;
   const uint32_t a = strip.now / ((SEGMENT.custom3>>1)+1);
 
+  uint32_t a3 = a / 3;
+  uint32_t a4 = a >> 2;
   for (int x = 0; x < cols; x++) {
+    const uint8_t xTerm = cos8_t(((x * SEGMENT.speed) >> 4) + a3) + a;
     for (int y = 0; y < rows; y++) {
-      SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(sin8_t(cos8_t(x * SEGMENT.speed/16 + a / 3) + sin8_t(y * SEGMENT.intensity/16 + a / 4) + a), false, PALETTE_SOLID_WRAP, 0));
+      SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(sin8_t(xTerm + sin8_t(((y * SEGMENT.intensity) >> 4) + a4)), false, PALETTE_SOLID_WRAP, 0));
     }
   }
 } // mode_2DHiphotic()
@@ -8075,6 +8081,12 @@ void mode_2Ddistortionwaves() {
   for (int x = 0; x < cols; x++) {
     xoffs += scale;
     unsigned yoffs = 0;
+    uint8_t xcosR = SEGMENT.check3 ? 0 : cos8_t(((x<<3)+a )&255);
+    uint8_t xcosG = SEGMENT.check3 ? 0 : cos8_t(((x<<3)-a2)&255);
+    uint8_t xcosB = SEGMENT.check3 ? 0 : cos8_t(((x<<3)+a3)&255);
+    unsigned dxSq  = (xoffs - cx)  * (xoffs - cx);
+    unsigned dx1Sq = (xoffs - cx1) * (xoffs - cx1);
+    unsigned dx2Sq = (xoffs - cx2) * (xoffs - cx2);
 
     for (int y = 0; y < rows; y++) {
        yoffs += scale;
@@ -8085,14 +8097,14 @@ void mode_2Ddistortionwaves() {
         gdistort = cos8_t (((x+y)*8+a3+32)&255)>>1;
         bdistort = cos8_t (((x+y)*8+a+64)&255)>>1;
       } else {
-        rdistort = cos8_t((cos8_t(((x<<3)+a )&255)+cos8_t(((y<<3)-a2)&255)+a3   )&255)>>1;
-        gdistort = cos8_t((cos8_t(((x<<3)-a2)&255)+cos8_t(((y<<3)+a3)&255)+a+32 )&255)>>1;
-        bdistort = cos8_t((cos8_t(((x<<3)+a3)&255)+cos8_t(((y<<3)-a) &255)+a2+64)&255)>>1;
+        rdistort = cos8_t((xcosR+cos8_t(((y<<3)-a2)&255)+a3   )&255)>>1;
+        gdistort = cos8_t((xcosG+cos8_t(((y<<3)+a3)&255)+a+32 )&255)>>1;
+        bdistort = cos8_t((xcosB+cos8_t(((y<<3)-a) &255)+a2+64)&255)>>1;
       }
 
-      byte valueR = rdistort + ((a- ( ((xoffs - cx)  * (xoffs - cx)  + (yoffs - cy)  * (yoffs - cy))>>7  ))<<1);
-      byte valueG = gdistort + ((a2-( ((xoffs - cx1) * (xoffs - cx1) + (yoffs - cy1) * (yoffs - cy1))>>7 ))<<1);
-      byte valueB = bdistort + ((a3-( ((xoffs - cx2) * (xoffs - cx2) + (yoffs - cy2) * (yoffs - cy2))>>7 ))<<1);
+      byte valueR = rdistort + ((a- ( (dxSq  + (yoffs - cy)  * (yoffs - cy))>>7  ))<<1);
+      byte valueG = gdistort + ((a2-( (dx1Sq + (yoffs - cy1) * (yoffs - cy1))>>7 ))<<1);
+      byte valueB = bdistort + ((a3-( (dx2Sq + (yoffs - cy2) * (yoffs - cy2))>>7 ))<<1);
 
       valueR = cos8_t(valueR);
       valueG = cos8_t(valueG);
@@ -8103,7 +8115,7 @@ void mode_2Ddistortionwaves() {
         SEGMENT.setPixelColorXY(x, y, RGBW32(valueR, valueG, valueB, 0));
       } else {
         // use palette
-        uint8_t brightness = (valueR + valueG + valueB) / 3;
+        uint8_t brightness = ((unsigned)(valueR + valueG + valueB) * 43691U) >> 17; // (x * 43691U) >> 17 = x/3 without using slow division
         if(SEGMENT.check1) { // map brightness to palette index
           SEGMENT.setPixelColorXY(x, y, ColorFromPalette(SEGPALETTE, brightness, 255, LINEARBLEND_NOWRAP));
         } else {
@@ -10090,7 +10102,7 @@ void mode_particleFireworks1D(void) {
       PartSys->sources[0].minLife = 180;
       PartSys->sources[0].maxLife = SEGMENT.check2 ? 700 : 240; // exhaust particle life
       PartSys->sources[0].source.x = SEGENV.aux0 * PartSys->maxX; // start from bottom or top
-      uint32_t speed = sqrtf((gravity * ((PartSys->maxX >> 2) + hw_random16(PartSys->maxX >> 1))) >> 4); // set speed such that rocket explods in frame
+      uint32_t speed = sqrt32_bw((gravity * ((PartSys->maxX >> 2) + hw_random16(PartSys->maxX >> 1))) >> 4); // set speed such that rocket explods in frame
       PartSys->sources[0].source.vx = min(speed, (uint32_t)127);
       PartSys->sources[0].source.ttl = 4000;
       PartSys->sources[0].sat = 30; // low saturation exhaust
