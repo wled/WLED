@@ -507,9 +507,10 @@ class Segment {
     static unsigned      _vLength;            // 1D dimension used for current effect
     static unsigned      _vWidth, _vHeight;   // 2D dimensions used for current effect
     static uint32_t      _currentColors[NUM_COLORS]; // colors used for current effect (faster access from effect functions)
-    static CRGBPalette16 _currentPalette;     // palette used for current effect (includes transition, used in color_from_palette())
-    static CRGBPalette16 _randomPalette;      // actual random palette
-    static CRGBPalette16 _newRandomPalette;   // target random palette
+    static WLEDpalette       _currentPalette;     // palette used for current effect (includes transition, used in color_from_palette())
+    static WLEDpalette4      _randomPalette;      // actual random palette (4 keys, 16 B)
+    static WLEDpalette4      _newRandomPalette;   // target random palette (4 keys, 16 B)
+    static WLEDpalette4      _randomFromPalette;  // start snapshot for smooth transition morph (4 keys, 16 B)
     static uint16_t      _lastPaletteChange;  // last random palette change time (in seconds)
     static uint16_t      _lastPaletteBlend;   // last random palette morph step (in millis(), 16 bit)
     // clipping rectangle used for blending
@@ -523,12 +524,13 @@ class Segment {
       unsigned long _spatialStart;        // spatial channel start, must accommodate millis()
       unsigned long _fadeStart;           // fade channel start
       uint32_t      _colors[NUM_COLORS];  // colors at the start of fade channel
-      CRGBPalette16 _palT;                // temporary palette (slowly being morphed from old to new)
+      WLEDpalette16 _palFrom;             // start palette for fade transition (equalized with _palTo)
+      WLEDpalette16 _palTo;               // target palette for fade transition (equalized with _palFrom)
       uint16_t      _spatialDur;          // duration of spatial channel in ms
       uint16_t      _fadeDur;             // duration of fade channel in ms
       uint16_t      _spatialProgress;            // spatial channel progress (0-65535); pre-calculated in updateTransitionProgress()
       uint16_t      _fadeProgress;        // fade channel progress (0-65535)
-      uint8_t       _prevPaletteBlends;   // number of previous palette blends (there are max 255 blends possible)
+      bool          _palEqualized;        // true once _palFrom and _palTo have been equalized for the current target
       uint8_t       _palette, _bri, _cct; // palette ID, brightness and CCT at the start of fade channel (brightness will be 0 if segment was off)
       uint8_t       _flags;               // TRANSITION_FLAG_* power state
       Transition(uint16_t dur=750)
@@ -536,12 +538,13 @@ class Segment {
       , _spatialStart(millis())
       , _fadeStart(_spatialStart)
       , _colors{0,0,0}
-      , _palT(CRGBPalette16())
+      , _palFrom(WLEDpalette16())
+      , _palTo(WLEDpalette16())
       , _spatialDur(dur)
       , _fadeDur(dur)
       , _spatialProgress(0)
       , _fadeProgress(0)
-      , _prevPaletteBlends(0)
+      , _palEqualized(false)
       , _palette(0)
       , _bri(0)
       , _cct(0)
@@ -680,8 +683,11 @@ class Segment {
     inline static unsigned vWidth()                        { return Segment::_vWidth; }
     inline static unsigned vHeight()                       { return Segment::_vHeight; }
     inline static uint32_t getCurrentColor(unsigned i)     { return Segment::_currentColors[i<NUM_COLORS?i:0]; }
-    inline static const CRGBPalette16 &getCurrentPalette() { return Segment::_currentPalette; }
-    void loadPalette(CRGBPalette16 &tgt, uint8_t pal);
+    inline static const WLEDpalette &getCurrentPalette() { return Segment::_currentPalette; }
+    // Load palette stops into a WLEDpalette16 (does not build lookup tables)
+    void loadPalette(WLEDpalette16 &tgt, uint8_t pal);
+    // Load palette stops into a WLEDpalette (or CRGBPalette16) and rebuild lookup tables
+    inline void loadPalette(WLEDpalette &tgt, uint8_t pal) { loadPalette(static_cast<WLEDpalette16&>(tgt), pal); tgt.buildTables(); }
 
     inline void setDrawDimensions() const { Segment::_vWidth = virtualWidth(); Segment::_vHeight = virtualHeight(); Segment::_vLength = virtualLength(); }
 

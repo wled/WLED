@@ -4176,7 +4176,7 @@ static const char _data_FX_MODE_HEARTBEAT[] PROGMEM = "Heartbeat@!,!;!,!;!;01;m1
 // Modified for WLED, based on https://github.com/FastLED/FastLED/blob/master/examples/Pacifica/Pacifica.ino
 //
 // Add one layer of waves into the led array
-static CRGB pacifica_one_layer(uint16_t i, const CRGBPalette16& p, uint16_t cistart, uint16_t wavescale, uint8_t bri, uint16_t ioff)
+static CRGB pacifica_one_layer(uint16_t i, const WLEDpalette& p, uint16_t cistart, uint16_t wavescale, uint8_t bri, uint16_t ioff)
 {
   unsigned ci = cistart;
   unsigned waveangle = ioff;
@@ -4195,19 +4195,25 @@ void mode_pacifica()
 {
   uint32_t nowOld = strip.now;
 
-  static const TProgmemRGBPalette16 pacifica_palette_1_p PROGMEM =
+  static const uint32_t pacifica_colors_1[16] PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,  // note: palettes are gamma inverted using gamma 2.0 to get closer to pre 16.0 looks
       0x00004F, 0x000054, 0x000062, 0x00006F, 0x00007A, 0x000085, 0x47938A, 0x64D08E };
-  static const TProgmemRGBPalette16 pacifica_palette_2_p PROGMEM =
+  static const uint32_t pacifica_colors_2[16] PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,
       0x00004F, 0x000054, 0x000062, 0x00006F, 0x00007A, 0x000085, 0x369B90, 0x4FDC9B };
-  static const TProgmemRGBPalette16 pacifica_palette_3_p PROGMEM =
+  static const uint32_t pacifica_colors_3[16] PROGMEM =
     { 0x00142C, 0x00193B, 0x002247, 0x002551, 0x002C5A, 0x002F63, 0x00346B, 0x003671,
       0x003B78, 0x003F7F, 0x00478E, 0x004D9C, 0x0054A9, 0x005AB4, 0x3F7FDC, 0x5A9CFF };
 
-  CRGBPalette16 pacifica_palette_1 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_1_p);
-  CRGBPalette16 pacifica_palette_2 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_2_p);
-  CRGBPalette16 pacifica_palette_3 = SEGMENT.palette ? SEGPALETTE : CRGBPalette16(pacifica_palette_3_p);
+  WLEDpalette p1, p2, p3;
+  if (!SEGMENT.palette) {
+    p1.loadFromProgmem16Colors(pacifica_colors_1); p1.buildTables();
+    p2.loadFromProgmem16Colors(pacifica_colors_2); p2.buildTables();
+    p3.loadFromProgmem16Colors(pacifica_colors_3); p3.buildTables();
+  }
+  const WLEDpalette& pacifica_palette_1 = SEGMENT.palette ? SEGPALETTE : p1;
+  const WLEDpalette& pacifica_palette_2 = SEGMENT.palette ? SEGPALETTE : p2;
+  const WLEDpalette& pacifica_palette_3 = SEGMENT.palette ? SEGPALETTE : p3;
 
   // Increment the four "color index start" counters, one for each wave layer.
   // Each is incremented at a different speed, and the speeds vary over time.
@@ -4374,29 +4380,45 @@ void mode_noisepal(void) {                                    // Slow noise pale
   unsigned scale = 15 + (SEGMENT.intensity >> 2); //default was 30
   //#define scale 30
 
-  unsigned dataSize = sizeof(CRGBPalette16) * 2; //allocate space for 2 Palettes (2 * 16 * 3 = 96 bytes)
+  constexpr unsigned BLEND_TIME_MS = 1500; // ~64 frames at 42 FPS (matches legacy nblend step of 4/frame)
+  unsigned dataSize = sizeof(WLEDpalette4) * 3; //allocate space for 3 4-key palettes: current, target, from (3 * 16 = 48 bytes)
   if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
 
-  CRGBPalette16* palettes = reinterpret_cast<CRGBPalette16*>(SEGENV.data);
+  WLEDpalette4* palettes = reinterpret_cast<WLEDpalette4*>(SEGENV.data);
+  if (SEGENV.call == 0) {
+    palettes[0] = WLEDpalette4();
+    palettes[1] = WLEDpalette4();
+    palettes[2] = WLEDpalette4();
+  }
 
   unsigned changePaletteMs = 4000 + SEGMENT.speed *10; //between 4 - 6.5sec
-  if (strip.now - SEGENV.step > changePaletteMs)
+  uint32_t elapsed = strip.now - SEGENV.step;
+  if (elapsed > changePaletteMs)
   {
     SEGENV.step = strip.now;
+    elapsed = 0;
+    palettes[2] = palettes[0];
 
     unsigned baseI = hw_random8();
     uint32_t minBri = gamma8inv(128); // use gamma inversion on min brightness value to restore pre 16.0 looks (more brilliant palettes)
-    palettes[1] = CRGBPalette16(CHSV(baseI+hw_random8(64), 255, hw_random8(minBri,255)), CHSV(baseI+128, 255, hw_random8(minBri,255)), CHSV(baseI+hw_random8(92), 192, hw_random8(minBri,255)), CHSV(baseI+hw_random8(92), 255, hw_random8(minBri,255)));
+    palettes[1] = WLEDpalette4((uint32_t)CRGB(CHSV(baseI+hw_random8(64), 255, hw_random8(minBri,255))),
+                               (uint32_t)CRGB(CHSV(baseI+128, 255, hw_random8(minBri,255))),
+                               (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 192, hw_random8(minBri,255))),
+                               (uint32_t)CRGB(CHSV(baseI+hw_random8(92), 255, hw_random8(minBri,255))));
   }
 
-  //EVERY_N_MILLIS(10) { //(don't have to time this, effect function is only called every 24ms)
-  nblendPaletteTowardPalette(palettes[0], palettes[1], 48);               // Blend towards the target palette over 48 iterations.
+  uint16_t prog16 = (elapsed >= BLEND_TIME_MS) ? 0xFFFFU : (uint16_t)(((uint32_t)elapsed * 65535UL) / BLEND_TIME_MS);
+  WLEDpalette16 from(palettes[2]), to(palettes[1]);
+  morphPalette(from, from, to, prog16);
+  memcpy(palettes[0].clrKeys, from.clrKeys, sizeof(palettes[0].clrKeys));
 
-  if (SEGMENT.palette > 0) palettes[0] = SEGPALETTE;
+  WLEDpalette localPal;
+  if (SEGMENT.palette == 0) localPal.loadFromClrKeys(WLEDpalette16(palettes[0]));
+  const WLEDpalette& activePal = (SEGMENT.palette > 0) ? SEGPALETTE : localPal;
 
   for (unsigned i = 0; i < SEGLEN; i++) {
     unsigned index = perlin8(i*scale, SEGENV.aux0+i*scale);                // Get a value from the noise function. I'm using both x and y axis.
-    SEGMENT.setPixelColor(i,  ColorFromPalette(palettes[0], index, 255, LINEARBLEND));  // Use my own palette.
+    SEGMENT.setPixelColor(i,  ColorFromPalette(activePal, index, 255, LINEARBLEND));  // Use my own palette.
   }
 
   SEGENV.aux0 += beatsin8_t(10,1,4);                                        // Moving along the distance. Vary it a bit with a sine wave.
@@ -5553,13 +5575,15 @@ void mode_2Dfirenoise(void) {               // firenoise2d. By Andrew Tuline. Ye
   unsigned yscale = SEGMENT.speed*8;
   unsigned indexx = 0;
 
-  static const TProgmemRGBPalette16 fire_palette_p PROGMEM = {
+  static const uint32_t fireColors[16] PROGMEM = {
     CRGB::Black,      CRGB::Black,      CRGB::Black,  CRGB::Black,
     CRGB::Red,        CRGB::Red,        CRGB::Red,    CRGB::DarkOrange,
     CRGB::DarkOrange, CRGB::DarkOrange, CRGB::Orange, CRGB::Orange,
     CRGB::Yellow,     CRGB::Orange,     CRGB::Yellow, CRGB::Yellow
   };
-  CRGBPalette16 pal = SEGMENT.check1 ? SEGPALETTE : CRGBPalette16(fire_palette_p);
+  WLEDpalette localPal;
+  if (!SEGMENT.check1) { localPal.loadFromProgmem16Colors(fireColors); localPal.buildTables(); }
+  const WLEDpalette& pal = SEGMENT.check1 ? SEGPALETTE : localPal;
   for (int j=0; j < cols; j++) {
     for (int i=0; i < rows; i++) {
       indexx = perlin8(j*yscale*rows/255, i*xscale+strip.now/4);                                               // We're moving along our Perlin map.
@@ -7254,10 +7278,15 @@ static const char _data_FX_MODE_MIDNOISE[] PROGMEM = "Midnoise@Fade rate,Max. le
 //////////////////////
 // I am the god of hellfire. . . Volume (only) reactive fire routine. Oh, look how short this is.
 void mode_noisefire(void) {                 // Noisefire. By Andrew Tuline.
-  CRGBPalette16 myPal = CRGBPalette16(CHSV(0,255,20),    CHSV(0,255,30),    CHSV(0,255,40), CHSV(0, 255, 44),  // Fire palette definition. Lower value = darker.
-                                      CHSV(0, 255, 64), CRGB::Red,        CRGB::Red,     CRGB::Red,
-                                      CRGB::DarkOrange, CRGB::DarkOrange, CRGB::Orange,  CRGB::Orange,
-                                      CRGB::Yellow,     CRGB::Orange,     CRGB::Yellow,  CRGB::Yellow);
+  const uint32_t fireColors[16] = {
+    (uint32_t)CRGB(CHSV(0,255,20)), (uint32_t)CRGB(CHSV(0,255,30)), (uint32_t)CRGB(CHSV(0,255,40)), (uint32_t)CRGB(CHSV(0,255,44)),  // Fire palette definition. Lower value = darker.
+    (uint32_t)CRGB(CHSV(0,255,64)), CRGB::Red,        CRGB::Red,     CRGB::Red,
+    CRGB::DarkOrange,               CRGB::DarkOrange, CRGB::Orange,  CRGB::Orange,
+    CRGB::Yellow,                   CRGB::Orange,     CRGB::Yellow,  CRGB::Yellow
+  };
+  WLEDpalette myPal;
+  myPal.loadFrom16Colors(fireColors);
+  myPal.buildTables();
 
   um_data_t *um_data = getAudioData();
   float   volumeSmth   = *(float*)  um_data->u_data[0];
@@ -11117,9 +11146,8 @@ static const char _data_FX_MODE_PS_SPRINGY[] PROGMEM = "PS Springy@Stiffness,Dam
  * by DedeHai
  */
 typedef struct SlowTransitionData {
-  CRGBPalette16 startPalette;        // initial palette
-  CRGBPalette16 currentPalette;      // blended palette for current frame, need permanent storage so we can start from this if target changes mid transition
-  CRGBPalette16 endPalette;          // target palette
+  WLEDpalette16 startPalette;        // initial palette
+  WLEDpalette16 endPalette;          // target palette
   uint8_t startWhite;
   uint8_t currentWhite;
   uint8_t endWhite;
@@ -11130,9 +11158,9 @@ typedef struct SlowTransitionData {
 
 void mode_slow_transition(void) {
   // aliases
-  uint32_t* startTime = &SEGMENT.step;  // use step to store start time of transition
-  uint16_t* stepsDone = &SEGMENT.aux0;
-  uint16_t* startSpeed = &SEGMENT.aux1; // speed setting at the start of the transition, used to detect changes
+  uint32_t* startTime  = &SEGMENT.step;  // use step to store start time of transition
+  uint16_t* lastProg   = &SEGMENT.aux0;  // 16-bit progress (0..0xFFFF)
+  uint16_t* startSpeed = &SEGMENT.aux1;  // speed setting at the start of the transition, used to detect changes
 
   size_t dataSize = sizeof(slow_transition_data);
   if (!SEGMENT.allocateData(dataSize)) FX_FALLBACK_STATIC;
@@ -11143,69 +11171,97 @@ void mode_slow_transition(void) {
   // (re) init
   if (changed || SEGMENT.call == 0) {
     if (SEGMENT.call == 0) {
-      data->startPalette = SEGPALETTE;
-      data->currentPalette = SEGPALETTE;
-      data->endPalette = SEGPALETTE;
+      data->startPalette = data->endPalette = SEGPALETTE;
       data->startWhite = data->currentWhite = data->endWhite = W(SEGCOLOR(0));
       data->startCCT = data->currentCCT = data->endCCT = SEGMENT.cct;
-      *stepsDone = 0xFFFF; // set to max, fading will start once a change is detected
-    }
-    else {
-      data->startPalette = data->currentPalette;
+      *lastProg = 0xFFFF; // set to max, fading will start once a change is detected
+    } else {
+      if (*lastProg >= 0xFFFF) {
+        data->startPalette = data->endPalette;
+      } else {
+        WLEDpalette16 startEq = data->startPalette, endEq = data->endPalette;
+        equalizePaletteKeys(startEq, endEq);
+        morphPalette(data->startPalette, startEq, endEq, *lastProg);
+      }
       data->endPalette = SEGPALETTE;
-      data->startWhite = data->currentWhite;
-      data->endWhite = W(SEGCOLOR(0));
-      data->startCCT = data->currentCCT;
-      data->endCCT = SEGMENT.cct;
-      *stepsDone = 0; // reset counter
+      data->startWhite = data->currentWhite; data->endWhite = W(SEGCOLOR(0));
+      data->startCCT   = data->currentCCT;   data->endCCT   = SEGMENT.cct;
+      *lastProg = 0; // reset progress
     }
     *startSpeed = SEGMENT.speed;
     *startTime = millis(); // set start time note: intentionally not using strip.now as this is based on real time
   }
 
-  uint32_t totalSteps = SEGMENT.check2 ? 16 * 255 : 255;
   uint32_t duration = (SEGMENT.speed == 0) ? 10000 : (uint32_t)SEGMENT.speed * 60000; // 10s if zero (good for testing), otherwise map 1-255 to 1-255 minutes
   uint32_t elapsed = millis() - *startTime; // note: will overflow after ~50 days if just left alone (edge case unhandled)
-  uint32_t expectedSteps = (uint64_t)elapsed * totalSteps / duration;
-  expectedSteps = min(expectedSteps, totalSteps); // limit to total steps
+  uint16_t prog16 = (*lastProg == 0xFFFF || elapsed >= duration) ? 0xFFFFU : (uint16_t)(((uint64_t)elapsed * 0xFFFFU) / duration);
+  *lastProg = prog16;
 
-  if (*stepsDone > expectedSteps)
-    *stepsDone = expectedSteps;// in case sweep was disabled mid transition
+  uint8_t blendAmount = prog16 >> 8;
+  data->currentWhite = (prog16 == 0xFFFFU) ? data->endWhite : (data->startWhite * (255 - blendAmount) + data->endWhite * blendAmount) / 255;
+  data->currentCCT   = (prog16 == 0xFFFFU) ? data->endCCT   : (data->startCCT   * (255 - blendAmount) + data->endCCT   * blendAmount) / 255;
 
-  if (*stepsDone < expectedSteps) {
-    *stepsDone = expectedSteps; // jump to expected steps to make sure timing is correct (need up to 4080 frames, at 20fps that is ~200 seconds)
-    uint8_t blendAmount;
-    if (SEGMENT.check2) {
-      // sweep: one palette entry at a time
-      uint8_t i = *stepsDone % 16;
-      blendAmount  = *stepsDone / 16;
-      data->currentPalette[i] = CRGB(color_blend(CRGBW(data->startPalette[i]), CRGBW(data->endPalette[i]), blendAmount));
-    } else {
-      // full palette at once
-      blendAmount = (uint8_t)*stepsDone;
-      for (uint8_t i = 0; i < 16; i++) {
-        data->currentPalette[i] = CRGB(color_blend(CRGBW(data->startPalette[i]), CRGBW(data->endPalette[i]), blendAmount));
-      }
-    }
-    data->currentWhite = (data->startWhite * (255 - blendAmount) + data->endWhite * blendAmount) / 255;
-    data->currentCCT = (data->startCCT * (255 - blendAmount) + data->endCCT * blendAmount) / 255;
-    if (*stepsDone >= totalSteps) {
-      // transition complete, apply end palette
-      data->currentPalette = data->endPalette; // set to end palette (sweep may not have set all entries)
-      data->currentWhite = data->endWhite;
-      data->currentCCT = data->endCCT;
-    }
+  const bool useDither = SEGMENT.check3, useSweep = SEGMENT.check2;
+  const bool stepMode  = (prog16 < 0xFFFFU) && (useSweep || useDither); // active Sweep/Dither transition
+  const uint8_t bri    = gamma8inv(strip.getBrightness()); // match BusDigital's pre-gamma brightness scaling
+  WLEDpalette palStart(stepMode ? data->startPalette : data->endPalette);
+  WLEDpalette palEnd;
+  if (stepMode) {
+    palEnd.loadFromClrKeys(data->endPalette);
+  } else if (prog16 < 0xFFFFU) {
+    WLEDpalette16 startEq = data->startPalette, endEq = data->endPalette;
+    equalizePaletteKeys(startEq, endEq);
+    morphPalette(palStart, startEq, endEq, prog16);
+    palStart.buildTables();
   }
-  // display current palette (plus white) over segment
+
   for (unsigned i = 0; i < SEGLEN; i++) {
     uint8_t paletteIndex = (i * 255) / SEGLEN;
-    CRGBW palcol = ColorFromPalette(data->currentPalette, paletteIndex, 255, LINEARBLEND_NOWRAP);
-    palcol.w = data->currentWhite; // TODO: currently "sweep mode" does not support white sweep
-    SEGMENT.setPixelColor(i, palcol.color32);
+    if (!stepMode) {
+      CRGBW palcol = ColorFromPalette(palStart, paletteIndex, 255, LINEARBLEND_NOWRAP);
+      palcol.w = data->currentWhite;
+      SEGMENT.setPixelColor(i, palcol.color32);
+      continue;
+    }
+    // AI: below section was generated by an AI
+    // Hue-locked integer gamma8/gamma8inv step (linear when gamma is off); Dither uses R1 golden-ratio order
+    uint32_t colStart = ColorFromPalette(palStart, paletteIndex, 255, LINEARBLEND_NOWRAP);
+    uint32_t colEnd   = ColorFromPalette(palEnd,   paletteIndex, 255, LINEARBLEND_NOWRAP);
+    uint8_t outStart[4] = { R(colStart), G(colStart), B(colStart), data->startWhite };
+    uint8_t outEnd[4]   = { R(colEnd),   G(colEnd),   B(colEnd),   data->endWhite };
+    uint8_t maxDelta = 0;                                         // largest post-gamma channel delta (step count)
+    int32_t sumStart = 0, sumEnd = 0;                             // total output sum to detect fade-up vs fade-down
+    for (uint8_t ch = 0; ch < 4; ch++) {
+      outStart[ch] = gamma8((uint8_t)(((uint16_t)outStart[ch] * bri + 127U) / 255U)); // effective 8-bit LED output at start
+      outEnd[ch]   = gamma8((uint8_t)(((uint16_t)outEnd[ch]   * bri + 127U) / 255U)); // effective 8-bit LED output at end
+      maxDelta = max(maxDelta, (uint8_t)abs((int)outEnd[ch] - (int)outStart[ch]));
+      sumStart += outStart[ch]; sumEnd += outEnd[ch];
+    }
+    if (!maxDelta) { SEGMENT.setPixelColor(i, (colEnd & 0x00FFFFFFU) | ((uint32_t)data->endWhite << 24)); continue; } // no visible change
+    uint32_t prog = prog16;
+    if (sumEnd < sumStart) { prog = 65535U - prog; for (uint8_t ch = 0; ch < 4; ch++) std::swap(outStart[ch], outEnd[ch]); } // flip when dimming down so slow steps stay at low light
+    uint8_t step = (uint8_t)(((uint16_t)gamma8(prog >> 8) * maxDelta) / 255U); // initial estimate of active output step (0..maxDelta-1)
+    if (step >= maxDelta) step = maxDelta - 1;
+    while (step + 1 < maxDelta && ((uint32_t)gamma8inv(((step + 1) * 255U) / maxDelta) << 8) <= prog) step++; // advance if estimate is below prog
+    while (step > 0 && ((uint32_t)gamma8inv((step * 255U) / maxDelta) << 8) > prog) step--;                   // step back if estimate is above prog
+    uint32_t stepStart = (uint32_t)gamma8inv((step * 255U) / maxDelta) << 8;                                  // progress where step begins
+    uint32_t stepEnd = (step + 1 >= maxDelta) ? 65535U : ((uint32_t)gamma8inv(((step + 1) * 255U) / maxDelta) << 8); // progress where step+1 begins
+    uint16_t frac16 = (stepEnd > stepStart && prog > stepStart) ? (uint16_t)min((uint32_t)65535U, ((prog - stepStart) * 65535U) / (stepEnd - stepStart)) : 0; // linear 0..65535 progress within step
+    uint16_t threshold = useDither ? (uint16_t)(i * 40503U) : (uint16_t)((i * 65535U) / SEGLEN); // R1 golden-ratio hash (Dither) or sequential order (Sweep)
+    uint32_t pixStep = step + ((threshold < frac16) ? 1U : 0U);   // pick step or step+1 for this pixel (single threshold keeps hue locked)
+    uint8_t res[4];
+    for (uint8_t ch = 0; ch < 4; ch++) {
+      int32_t delta = (int32_t)outEnd[ch] - (int32_t)outStart[ch]; // signed output range for this channel
+      int32_t bias = (delta >= 0) ? (int32_t)(maxDelta >> 1) : -(int32_t)(maxDelta >> 1); // symmetric rounding bias
+      uint8_t level = (uint8_t)(outStart[ch] + (delta * (int32_t)pixStep + bias) / maxDelta); // interpolated post-gamma output level
+      res[ch] = (level && bri) ? (uint8_t)min((uint32_t)255U, ((uint32_t)gamma8inv(level) * 255U + (bri >> 1)) / bri) : 0; // map output back to pre-gamma input
+    }
+    SEGMENT.setPixelColor(i, RGBW32(res[0], res[1], res[2], res[3]));
+    // AI: end
   }
   SEGMENT.cct = data->currentCCT;
 }
-static const char _data_FX_MODE_SLOW_TRANSITION[] PROGMEM = "Slow Transition@Time (min),,,,,,Sweep;!;!;1;pal=2,sx=0,ix=0";
+static const char _data_FX_MODE_SLOW_TRANSITION[] PROGMEM = "Slow Transition@Time (min),,,,,,Sweep,Dither;!;!;1;pal=2,sx=0,ix=0";
 
 
 // Xmas Twinkle
