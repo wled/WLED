@@ -1450,6 +1450,14 @@ void WS2812FX::service() {
     // reset the segment runtime data if needed; a frozen segment keeps its pixels until unfrozen
     const bool frozen = seg.freeze; // read once: freeze can change outside suspend()
     if (!frozen) seg.resetIfRequired();
+    else if (seg.reset && seg.call) {
+      // frozen with a reset pending: release what the old effect holds, once (call stays 0 until an effect runs again)
+      seg.deallocateData();
+      #ifdef WLED_ENABLE_GIF
+      endImagePlayback(&seg);
+      #endif
+      seg.call = 0;
+    }
 
     if (seg.isActive()) {
       // current segment is active -> re-run effect, and remember that show() call is necessary
