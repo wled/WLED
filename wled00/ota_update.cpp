@@ -9,7 +9,7 @@
 
 // Platform-specific metadata locations
 constexpr size_t METADATA_OFFSET = 256;          // ESP32: metadata appears after Espressif metadata
-constexpr size_t PARTITION_TABLE_OFFSET = 0x8000; // directly follows the bootloader region
+constexpr size_t PARTITION_TABLE_OFFSET = CONFIG_PARTITION_TABLE_OFFSET; // directly follows the bootloader region (0x8000 unless changed in the IDF config)
 #define UPDATE_ERROR errorString
 
 // Bootloader is at fixed offset 0x1000 (4KB), 0x0000 (0KB), or 0x2000 (8KB), and is typically 32KB
