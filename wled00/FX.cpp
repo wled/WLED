@@ -4193,8 +4193,6 @@ static CRGB pacifica_one_layer(uint16_t i, const CRGBPalette16& p, uint16_t cist
 
 void mode_pacifica()
 {
-  uint32_t nowOld = strip.now;
-
   static const TProgmemRGBPalette16 pacifica_palette_1_p PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,  // note: palettes are gamma inverted using gamma 2.0 to get closer to pre 16.0 looks
       0x00004F, 0x000054, 0x000062, 0x00006F, 0x00007A, 0x000085, 0x47938A, 0x64D08E };
@@ -4214,33 +4212,33 @@ void mode_pacifica()
   unsigned sCIStart1 = SEGENV.aux0, sCIStart2 = SEGENV.aux1, sCIStart3 = SEGENV.step & 0xFFFF, sCIStart4 = (SEGENV.step >> 16);
   uint32_t deltams = (FRAMETIME >> 2) + ((FRAMETIME * SEGMENT.speed) >> 7);
   uint64_t deltat = (strip.now >> 2) + (((uint64_t)strip.now * SEGMENT.speed) >> 7);
-  strip.now = deltat;
+  const uint32_t tb = strip.now - (uint32_t)deltat; // timebase that gives the beat functions the speed-scaled time
 
-  unsigned speedfactor1 = beatsin16_t(3, 179, 269);
-  unsigned speedfactor2 = beatsin16_t(4, 179, 269);
+  unsigned speedfactor1 = beatsin16_t(3, 179, 269, tb);
+  unsigned speedfactor2 = beatsin16_t(4, 179, 269, tb);
   uint32_t deltams1 = (deltams * speedfactor1) / 256;
   uint32_t deltams2 = (deltams * speedfactor2) / 256;
   uint32_t deltams21 = (deltams1 + deltams2) / 2;
-  sCIStart1 += (deltams1 * beatsin88_t(1011,10,13));
-  sCIStart2 -= (deltams21 * beatsin88_t(777,8,11));
-  sCIStart3 -= (deltams1 * beatsin88_t(501,5,7));
-  sCIStart4 -= (deltams2 * beatsin88_t(257,4,6));
+  sCIStart1 += (deltams1 * beatsin88_t(1011,10,13,tb));
+  sCIStart2 -= (deltams21 * beatsin88_t(777,8,11,tb));
+  sCIStart3 -= (deltams1 * beatsin88_t(501,5,7,tb));
+  sCIStart4 -= (deltams2 * beatsin88_t(257,4,6,tb));
   SEGENV.aux0 = sCIStart1; SEGENV.aux1 = sCIStart2;
   SEGENV.step = (sCIStart4 << 16) | (sCIStart3 & 0xFFFF);
 
   // Clear out the LED array to a dim background blue-green
   //SEGMENT.fill(132618);
 
-  unsigned basethreshold = beatsin8_t( 9, 55, 65);
-  unsigned wave = beat8( 7 );
+  unsigned basethreshold = beatsin8_t( 9, 55, 65, tb);
+  unsigned wave = beat8( 7, tb );
 
   for (unsigned i = 0; i < SEGLEN; i++) {
     CRGB c = CRGB(2, 6, 10);
     // Render each of four layers, with different scales and speeds, that vary over time
-    c += pacifica_one_layer(i, pacifica_palette_1, sCIStart1, beatsin16_t(3, 11 * 256, 14 * 256), beatsin8_t(10, 70, 130), 0-beat16(301));
-    c += pacifica_one_layer(i, pacifica_palette_2, sCIStart2, beatsin16_t(4,  6 * 256,  9 * 256), beatsin8_t(17, 40,  80),   beat16(401));
-    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart3,                         6 * 256 , beatsin8_t(9, 10,38)   , 0-beat16(503));
-    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart4,                         5 * 256 , beatsin8_t(8, 10,28)   ,   beat16(601));
+    c += pacifica_one_layer(i, pacifica_palette_1, sCIStart1, beatsin16_t(3, 11 * 256, 14 * 256, tb), beatsin8_t(10, 70, 130, tb), 0-beat16(301, tb));
+    c += pacifica_one_layer(i, pacifica_palette_2, sCIStart2, beatsin16_t(4,  6 * 256,  9 * 256, tb), beatsin8_t(17, 40,  80, tb),   beat16(401, tb));
+    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart3,                         6 * 256 , beatsin8_t(9, 10,38, tb)   , 0-beat16(503, tb));
+    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart4,                         5 * 256 , beatsin8_t(8, 10,28, tb)   ,   beat16(601, tb));
 
     // Add extra 'white' to areas where the four layers of light have lined up brightly
     unsigned threshold = scale8( sin8_t( wave), 20) + basethreshold;
@@ -4259,8 +4257,6 @@ void mode_pacifica()
 
     SEGMENT.setPixelColor(i, c);
   }
-
-  strip.now = nowOld;
 }
 static const char _data_FX_MODE_PACIFICA[] PROGMEM = "Pacifica@!,Angle;;!;;pal=51";
 
