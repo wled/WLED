@@ -117,8 +117,11 @@ void WLED::loop()
   handleAlexa();
   #endif
 
-  if (doCloseFile) {
+  // hold the JSON lock while closing: the file system yields during flash writes, so a request saving a preset
+  // could otherwise replace the file handle in the middle of close(). If the lock is taken, retry next loop
+  if (doCloseFile && requestJSONBufferLock(JSON_LOCK_FILE_CLOSE)) {
     closeFile();
+    releaseJSONBufferLock();
     yield();
   }
 
