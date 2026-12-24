@@ -4213,7 +4213,7 @@ void mode_pacifica()
   // Each is incremented at a different speed, and the speeds vary over time.
   unsigned sCIStart1 = SEGENV.aux0, sCIStart2 = SEGENV.aux1, sCIStart3 = SEGENV.step & 0xFFFF, sCIStart4 = (SEGENV.step >> 16);
   uint32_t deltams = (FRAMETIME >> 2) + ((FRAMETIME * SEGMENT.speed) >> 7);
-  uint64_t deltat = (strip.now >> 2) + ((strip.now * SEGMENT.speed) >> 7);
+  uint64_t deltat = (strip.now >> 2) + (((uint64_t)strip.now * SEGMENT.speed) >> 7);
   strip.now = deltat;
 
   unsigned speedfactor1 = beatsin16_t(3, 179, 269);
