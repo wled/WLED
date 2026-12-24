@@ -1407,8 +1407,17 @@ class CoreS3DisplayUsermod : public Usermod {
     StaticJsonDocument<JSON_OBJECT_SIZE(1) + sizeof(key)> filter;
     if ( filter.createNestedObject(key).isNull() ) return PRESET_SAVE_OP_FAILED; // Keep the key without its contents.
 
-    if ( !readObjectFromFile( getPresetsFileName(), nullptr, pDoc, &filter ) ||
-         pDoc->overflowed() || !pDoc->is<JsonObject>() ) return PRESET_SAVE_OP_FAILED;
+    // Close WLED's pending file handle so the read sees the latest preset data.
+    if ( doCloseFile ) closeFile();
+    File presetsFile = WLED_FS.open( FPSTR(getPresetsFileName()), "r" );
+    if ( !presetsFile ) return PRESET_SAVE_OP_FAILED;
+
+    // The file's root object adds one level compared with a per-ID read.
+    const DeserializationError readError = deserializeJson(
+      *pDoc, presetsFile, DeserializationOption::Filter(filter),
+      DeserializationOption::NestingLimit(ARDUINOJSON_DEFAULT_NESTING_LIMIT + 1) );
+    presetsFile.close();
+    if ( readError || pDoc->overflowed() || !pDoc->is<JsonObject>() ) return PRESET_SAVE_OP_FAILED;
 
     if ( pDoc->containsKey(key) ) {
       jsonGuard.release();
