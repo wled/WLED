@@ -4,10 +4,11 @@
 // to configurable preset after a change to any enabled one of
 //
 // * brightness
-// * effect speed
-// * effect intensity
-// * mode (effect)
+// * colors (off by default)
+// * effect (mode)
+// * effect parameters (speed, intensity, custom sliders and checkmarks)
 // * palette
+// * segment (bounds, opacity and options; off by default)
 //
 // but it will wait for configurable number of seconds, a "settle" 
 // period in case there are other changes (any enabled change will 
@@ -21,7 +22,7 @@
 // by setting autoSaveIgnorePresets=false
 //
 // Each monitored event can be individually enabled or disabled in
-// the usermod settings (all enabled by default).
+// the usermod settings.
 //
 // AutoSaveUsermod is standalone, but if FourLineDisplayUsermod 
 // is installed, it will notify the user of the saved changes.
@@ -58,21 +59,14 @@ class AutoSaveUsermod : public Usermod {
 
     bool autoSaveIgnorePresets = true;     // ignore by default to not duplicate presets
 
-    // per-event triggers (all enabled by default to preserve existing behavior)
-    bool autoSaveOnBrightness = true;
-    bool autoSaveOnEffectSpeed = true;
-    bool autoSaveOnEffectIntensity = true;
-    bool autoSaveOnMode = true;
-    bool autoSaveOnPalette = true;
+    // events that can trigger a save, each has its own checkbox in the usermod settings
+    enum Trigger : uint8_t { ON_BRIGHTNESS, ON_COLORS, ON_EFFECT, ON_EFFECT_PARAMS, ON_PALETTE, ON_SEGMENT, TRIGGER_COUNT };
+    bool triggers[TRIGGER_COUNT] = {true, false, true, true, true, false};
 
     // If we've detected the need to auto save, this will be non zero.
     unsigned long autoSaveAfter = 0;
 
-    uint8_t knownBrightness = 0;
-    uint8_t knownEffectSpeed = 0;
-    uint8_t knownEffectIntensity = 0;
-    uint8_t knownMode = 0;
-    uint8_t knownPalette = 0;
+    uint32_t known[TRIGGER_COUNT] = {}; // last seen state of each trigger, see readState()
 
     #ifdef USERMOD_FOUR_LINE_DISPLAY
     FourLineDisplayUsermod* display;
@@ -86,10 +80,39 @@ class AutoSaveUsermod : public Usermod {
     static const char _autoSaveApplyOnBoot[];
     static const char _autoSaveIgnorePresets[];
     static const char _autoSaveOnBrightness[];
-    static const char _autoSaveOnEffectSpeed[];
-    static const char _autoSaveOnEffectIntensity[];
-    static const char _autoSaveOnMode[];
+    static const char _autoSaveOnColors[];
+    static const char _autoSaveOnEffect[];
+    static const char _autoSaveOnEffectParams[];
     static const char _autoSaveOnPalette[];
+    static const char _autoSaveOnSegment[];
+    static const char* const _triggerKeys[TRIGGER_COUNT];
+
+    // changing a single value always changes the result
+    static void addToHash(uint32_t &hash, uint32_t value) {
+      hash = (hash ^ value) * 16777619U; // FNV prime
+    }
+
+    // brightness, and one hash over all active segments for each of the other triggers
+    static void readState(uint32_t (&state)[TRIGGER_COUNT]) {
+      // freeze is left out because WLED also sets it while receiving realtime data
+      constexpr uint16_t ignoredOptions = (1U << SEG_OPTION_SELECTED) | (1U << SEG_OPTION_FREEZE) | (1U << SEG_OPTION_RESET);
+      memset(state, 0, sizeof(state));
+      state[ON_BRIGHTNESS] = bri;
+      for (size_t i = 0; i < strip.getSegmentsNum(); i++) {
+        const Segment &seg = strip.getSegment(i);
+        if (!seg.isActive()) continue;
+        for (uint32_t color : seg.colors) addToHash(state[ON_COLORS], color);
+        addToHash(state[ON_COLORS], seg.cct);
+        addToHash(state[ON_EFFECT], seg.mode);
+        addToHash(state[ON_EFFECT_PARAMS], seg.speed | seg.intensity << 8 | seg.custom1 << 16 | (uint32_t)seg.custom2 << 24);
+        addToHash(state[ON_EFFECT_PARAMS], seg.custom3 | seg.check1 << 5 | seg.check2 << 6 | seg.check3 << 7);
+        addToHash(state[ON_PALETTE], seg.palette);
+        addToHash(state[ON_SEGMENT], seg.start | (uint32_t)seg.stop << 16);
+        addToHash(state[ON_SEGMENT], seg.startY | (uint32_t)seg.stopY << 16);
+        addToHash(state[ON_SEGMENT], seg.offset | seg.grouping << 16 | (uint32_t)seg.spacing << 24);
+        addToHash(state[ON_SEGMENT], seg.opacity | seg.blendMode << 8 | (uint32_t)(seg.options & ~ignoredOptions) << 16);
+      }
+    }
 
     void inline saveSettings() {
       char presetNameBuffer[PRESET_NAME_BUFFER_SIZE];
@@ -127,11 +150,7 @@ class AutoSaveUsermod : public Usermod {
       #endif
       initDone = true;
       if (enabled && applyAutoSaveOnBoot) applyPreset(autoSavePreset);
-      knownBrightness = bri;
-      knownEffectSpeed = effectSpeed;
-      knownEffectIntensity = effectIntensity;
-      knownMode = strip.getMainSegment().mode;
-      knownPalette = strip.getMainSegment().palette;
+      readState(known);
     }
 
     // gets called every time WiFi is (re-)connected. Initialize own network
@@ -144,33 +163,19 @@ class AutoSaveUsermod : public Usermod {
     void loop() {
       static unsigned long lastRun = 0;
       unsigned long now = millis();
-      if (!autoSaveAfterSec || !enabled || (autoSaveIgnorePresets && currentPreset>0) || (strip.isUpdating() && now - lastRun < 240)) return;  // setting 0 as autosave seconds disables autosave
+      if (!autoSaveAfterSec || !enabled || (strip.isUpdating() && now - lastRun < 240)) return;  // setting 0 as autosave seconds disables autosave
       lastRun = now;
-      uint8_t currentMode = strip.getMainSegment().mode;
-      uint8_t currentPalette = strip.getMainSegment().palette;
+      const bool ignoreChanges = autoSaveIgnorePresets && currentPreset > 0;
 
-      unsigned long wouldAutoSaveAfter = now + autoSaveAfterSec*1000;
-      // Update each known* value unconditionally so re-enabling a trigger won't save a stale change
-      if (knownBrightness != bri) {
-        knownBrightness = bri;
-        if (autoSaveOnBrightness) autoSaveAfter = wouldAutoSaveAfter;
+      // Always update known, so that a change ignored now does not cause a save later
+      uint32_t state[TRIGGER_COUNT];
+      readState(state);
+      for (size_t i = 0; i < TRIGGER_COUNT; i++) {
+        if (known[i] == state[i]) continue;
+        known[i] = state[i];
+        if (triggers[i] && !ignoreChanges) autoSaveAfter = now + autoSaveAfterSec*1000;
       }
-      if (knownEffectSpeed != effectSpeed) {
-        knownEffectSpeed = effectSpeed;
-        if (autoSaveOnEffectSpeed) autoSaveAfter = wouldAutoSaveAfter;
-      }
-      if (knownEffectIntensity != effectIntensity) {
-        knownEffectIntensity = effectIntensity;
-        if (autoSaveOnEffectIntensity) autoSaveAfter = wouldAutoSaveAfter;
-      }
-      if (knownMode != currentMode) {
-        knownMode = currentMode;
-        if (autoSaveOnMode) autoSaveAfter = wouldAutoSaveAfter;
-      }
-      if (knownPalette != currentPalette) {
-        knownPalette = currentPalette;
-        if (autoSaveOnPalette) autoSaveAfter = wouldAutoSaveAfter;
-      }
+      if (ignoreChanges) return;
 
       if (autoSaveAfter && now > autoSaveAfter) {
         autoSaveAfter = 0;
@@ -252,11 +257,7 @@ class AutoSaveUsermod : public Usermod {
       top[FPSTR(_autoSavePreset)]        = autoSavePreset;    // usermodparam
       top[FPSTR(_autoSaveApplyOnBoot)]   = applyAutoSaveOnBoot;
       top[FPSTR(_autoSaveIgnorePresets)] = autoSaveIgnorePresets;
-      top[FPSTR(_autoSaveOnBrightness)]      = autoSaveOnBrightness;
-      top[FPSTR(_autoSaveOnEffectSpeed)]     = autoSaveOnEffectSpeed;
-      top[FPSTR(_autoSaveOnEffectIntensity)] = autoSaveOnEffectIntensity;
-      top[FPSTR(_autoSaveOnMode)]            = autoSaveOnMode;
-      top[FPSTR(_autoSaveOnPalette)]         = autoSaveOnPalette;
+      for (size_t i = 0; i < TRIGGER_COUNT; i++) top[FPSTR(_triggerKeys[i])] = triggers[i];
       DEBUG_PRINTLN(F("Autosave config saved."));
     }
 
@@ -286,16 +287,12 @@ class AutoSaveUsermod : public Usermod {
       autoSavePreset        = (uint8_t) min(250,max(100,(int)autoSavePreset)); // bounds checking
       applyAutoSaveOnBoot   = top[FPSTR(_autoSaveApplyOnBoot)] | applyAutoSaveOnBoot;
       autoSaveIgnorePresets = top[FPSTR(_autoSaveIgnorePresets)] | autoSaveIgnorePresets;
-      autoSaveOnBrightness      = top[FPSTR(_autoSaveOnBrightness)] | autoSaveOnBrightness;
-      autoSaveOnEffectSpeed     = top[FPSTR(_autoSaveOnEffectSpeed)] | autoSaveOnEffectSpeed;
-      autoSaveOnEffectIntensity = top[FPSTR(_autoSaveOnEffectIntensity)] | autoSaveOnEffectIntensity;
-      autoSaveOnMode            = top[FPSTR(_autoSaveOnMode)] | autoSaveOnMode;
-      autoSaveOnPalette         = top[FPSTR(_autoSaveOnPalette)] | autoSaveOnPalette;
+      for (size_t i = 0; i < TRIGGER_COUNT; i++) triggers[i] = top[FPSTR(_triggerKeys[i])] | triggers[i];
       DEBUG_PRINT(FPSTR(_name));
       DEBUG_PRINTLN(F(" config (re)loaded."));
 
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[FPSTR(_autoSaveOnPalette)].isNull();
+      return !top[FPSTR(_autoSaveOnSegment)].isNull();
   }
 
     /*
@@ -314,11 +311,16 @@ const char AutoSaveUsermod::_autoSaveAfterSec[]      PROGMEM = "autoSaveAfterSec
 const char AutoSaveUsermod::_autoSavePreset[]        PROGMEM = "autoSavePreset";
 const char AutoSaveUsermod::_autoSaveApplyOnBoot[]   PROGMEM = "autoSaveApplyOnBoot";
 const char AutoSaveUsermod::_autoSaveIgnorePresets[] PROGMEM = "autoSaveIgnorePresets";
-const char AutoSaveUsermod::_autoSaveOnBrightness[]      PROGMEM = "autoSaveOnBrightness";
-const char AutoSaveUsermod::_autoSaveOnEffectSpeed[]     PROGMEM = "autoSaveOnEffectSpeed";
-const char AutoSaveUsermod::_autoSaveOnEffectIntensity[] PROGMEM = "autoSaveOnEffectIntensity";
-const char AutoSaveUsermod::_autoSaveOnMode[]            PROGMEM = "autoSaveOnMode";
-const char AutoSaveUsermod::_autoSaveOnPalette[]         PROGMEM = "autoSaveOnPalette";
+const char AutoSaveUsermod::_autoSaveOnBrightness[]   PROGMEM = "autoSaveOnBrightness";
+const char AutoSaveUsermod::_autoSaveOnColors[]       PROGMEM = "autoSaveOnColors";
+const char AutoSaveUsermod::_autoSaveOnEffect[]       PROGMEM = "autoSaveOnEffect";
+const char AutoSaveUsermod::_autoSaveOnEffectParams[] PROGMEM = "autoSaveOnEffectParams";
+const char AutoSaveUsermod::_autoSaveOnPalette[]      PROGMEM = "autoSaveOnPalette";
+const char AutoSaveUsermod::_autoSaveOnSegment[]      PROGMEM = "autoSaveOnSegment";
+// same order as Trigger
+const char* const AutoSaveUsermod::_triggerKeys[] = {
+  _autoSaveOnBrightness, _autoSaveOnColors, _autoSaveOnEffect, _autoSaveOnEffectParams, _autoSaveOnPalette, _autoSaveOnSegment
+};
 
 static AutoSaveUsermod autosave;
 REGISTER_USERMOD(autosave);

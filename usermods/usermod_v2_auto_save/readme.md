@@ -4,10 +4,11 @@ v2 Usermod to automatically save settings
 to preset number AUTOSAVE_PRESET_NUM after a change to any of:
 
 * brightness
-* effect speed
-* effect intensity
-* mode (effect)
+* colors (off by default)
+* effect (mode)
+* effect parameters (speed, intensity, custom sliders and checkmarks)
 * palette
+* segment (bounds, opacity and options; off by default)
 
 but it will wait for AUTOSAVE_AFTER_SEC seconds,
 a "settle" period in case there are other changes (any change will extend the "settle" period).
@@ -40,7 +41,7 @@ Example to add in platformio_override:
   -D AUTOSAVE_PRESET_NUM=100
   -D USERMOD_AUTO_SAVE_ON_BOOT=true
 
-You can also configure auto-save parameters using Usermods settings page, including checkboxes to choose which events (brightness, effect speed, effect intensity, mode, palette) trigger an auto-save (all enabled by default). Changing the effect can also change its speed, intensity and palette, so for brightness-only saving uncheck the other four. A save stores the whole state, including changes to unchecked items.
+You can also configure auto-save parameters using Usermods settings page, including a checkbox for each of the changes above. All segments are monitored. Changing the effect can also change its parameters and palette, so for brightness-only saving uncheck the other three as well. A save stores the whole state, including changes to unchecked items.
 
 ### PlatformIO requirements
 
