@@ -3513,7 +3513,7 @@ void candle(bool multi)
   if (multi && SEGLEN > 1) {
     //allocate segment data
     unsigned dataSize = sizeof(uint32_t) + max(1, (int)SEGLEN -1) *3;
-    if (!SEGENV.allocateData(dataSize)) candle(false); //allocation failed
+    if (!SEGENV.allocateData(dataSize)) { candle(false); return; } //allocation failed: single candle uses only the 4-byte timestamp
   } else {
     unsigned dataSize = sizeof(uint32_t); // for last call timestamp
     if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
@@ -8222,7 +8222,7 @@ void mode_2Doctopus() {
       for (int y = 0; y < rows; y++) {
         int dx = (x - C_X);
         int dy = (y - C_Y);
-        rMap[XY(x, y)].angle  = int(40.7436f * atan2_t(dy, dx));  // avoid 128*atan2()/PI
+        rMap[XY(x, y)].angle  = (atan2_16(dy, dx) + 128u) >> 8;
         rMap[XY(x, y)].radius = sqrtf(dx * dx + dy * dy) * mapp; //thanks Sutaburosu
       }
     }

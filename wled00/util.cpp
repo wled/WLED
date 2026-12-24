@@ -41,6 +41,26 @@ void trimString(char* inOut) {
   }
 }
 
+// helper to escape a HTML String - same escaping rules as esc() in common.js
+String htmlEscape(const String& input) {
+  if (strpbrk(input.c_str(), "&<>\"'") == nullptr) return input; // no escaping needed - return unmodified input
+
+  String escaped;
+  size_t inputLen = input.length();
+  escaped.reserve(inputLen + 16); // normally only very few chars need escaping
+  for (size_t i = 0; i < inputLen; i++) {
+    switch (input[i]) {
+      case '&':  escaped += "&amp;";  break;
+      case '<':  escaped += "&lt;";   break;
+      case '>':  escaped += "&gt;";   break;
+      case '"':  escaped += "&quot;"; break;
+      case '\'': escaped += "&#39;";  break;
+      default:   escaped += input[i]; break;
+    }
+  }
+  return escaped;
+}
+
 //helper to get int value at a position in string
 int getNumVal(const String &req, uint16_t pos)
 {

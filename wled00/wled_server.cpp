@@ -269,9 +269,9 @@ static String dmxProcessor(const String& var)
 static String msgProcessor(const String& var)
 {
   if (var == "MSG") {
-    String messageBody = messageHead;
+    String messageBody = htmlEscape(messageHead);
     messageBody += "</h2>";
-    messageBody += messageSub;
+    messageBody += htmlEscape(messageSub);
     uint32_t optt = optionType;
 
     if (optt < 60) //redirect to settings after optionType seconds
