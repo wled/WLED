@@ -4193,7 +4193,7 @@ static CRGB pacifica_one_layer(uint16_t i, const CRGBPalette16& p, uint16_t cist
 
 void mode_pacifica()
 {
-  uint32_t nowOld = strip.now;
+  uint32_t properStripNow = strip.now;
 
   static const TProgmemRGBPalette16 pacifica_palette_1_p PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,  // note: palettes are gamma inverted using gamma 2.0 to get closer to pre 16.0 looks
@@ -4214,6 +4214,7 @@ void mode_pacifica()
   unsigned sCIStart1 = SEGENV.aux0, sCIStart2 = SEGENV.aux1, sCIStart3 = SEGENV.step & 0xFFFF, sCIStart4 = (SEGENV.step >> 16);
   uint32_t deltams = (FRAMETIME >> 2) + ((FRAMETIME * SEGMENT.speed) >> 7);
   uint64_t deltat = (strip.now >> 2) + ((strip.now * SEGMENT.speed) >> 7);
+  // temporarily override strip.now for beat function speed scaling
   strip.now = deltat;
 
   unsigned speedfactor1 = beatsin16_t(3, 179, 269);
@@ -4260,7 +4261,7 @@ void mode_pacifica()
     SEGMENT.setPixelColor(i, c);
   }
 
-  strip.now = nowOld;
+  strip.now = properStripNow;
 }
 static const char _data_FX_MODE_PACIFICA[] PROGMEM = "Pacifica@!,Angle;;!;;pal=51";
 
