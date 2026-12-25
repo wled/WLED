@@ -15,7 +15,7 @@
 
 /*
  * color blend function
- * the calculation for each color is: result = (C1*(256-blend)+C2*blend) / 256
+ * the calculation for each color is: result = (C1*(256-blend)+C2+C2*blend) / 256
  */
 uint32_t WLED_O2_ATTR IRAM_ATTR color_blend(uint32_t color1, uint32_t color2, uint8_t blend) {
   // min / max blend checking is omitted: calls with 0 or 255 are rare, checking lowers overall performance
@@ -417,8 +417,7 @@ CHSV rgb2hsv(const CRGB c) {  // CRGB to CHSV
   return CHSV(hsv);
 }
 
-void colorHStoRGB(uint16_t hue, byte sat, CRGBW &rgb) { //hue, sat to rgb
-  rgb = 0; // init to black, white is unused so make sure it does not contain garbage
+void colorHStoRGB(uint16_t hue, byte sat, CRGBW &rgb) { //hue, sat to rgb (white channel stays unmodified)
   hsv2rgb_spectrum(CHSV32(hue, sat, 255), rgb);
 }
 
@@ -447,9 +446,8 @@ void colorKtoRGB(uint16_t kelvin, CRGBW &rgb) //white spectrum to rgb, calc
   rgb.b = (uint8_t) constrain(b, 0, 255);
 }
 
-void colorCTtoRGB(uint16_t mired, CRGBW &rgb) //white spectrum to rgb, bins
+void colorCTtoRGB(uint16_t mired, CRGBW &rgb) //white spectrum to rgb, bins (white channel stays unmodified)
 {
-  rgb = 0; // init to black, white is unused so make sure it does not contain garbage
   //this is only an approximation using WS2812B with gamma correction enabled
   if (mired > 475) {
     rgb.r=255;rgb.g=199;rgb.b=92;//500
@@ -522,7 +520,7 @@ void colorXYtoRGB(float x, float y, CRGBW &rgb) //coordinates to rgb (https://ww
       b = 1.0f;
     }
   }
-  rgb = 0; // init to black, white is unused so make sure it does not contain garbage
+  // note: white channel stays unmodified
   rgb.r = byte(255.0f*r);
   rgb.g = byte(255.0f*g);
   rgb.b = byte(255.0f*b);

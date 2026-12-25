@@ -102,7 +102,9 @@ public:
               new_val += 255; // roll-over if smaller than 0
             prim_hsv.h = (byte)new_val;
             fastled_col = prim_hsv ;
-            colPri = fastled_col;
+            colPri.r = fastled_col.red; // set channels individually to keep white
+            colPri.g = fastled_col.green;
+            colPri.b = fastled_col.blue;
           }
         }
         else if (Enc_B == LOW)
@@ -123,7 +125,9 @@ public:
               new_val += 255; // roll-over if smaller than 0
             prim_hsv.h = (byte)new_val;
             fastled_col = prim_hsv;
-            colPri = fastled_col;
+            colPri.r = fastled_col.red; // set channels individually to keep white
+            colPri.g = fastled_col.green;
+            colPri.b = fastled_col.blue;
           }
         }
         //call for notifier -> 0: init 1: direct change 2: button 3: notification 4: nightlight 5: other (No notification)

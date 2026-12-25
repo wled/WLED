@@ -246,10 +246,10 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
         } else { //Array of ints (RGB or RGBW color), e.g. [255,160,0]
           byte sz = colX.size();
           if (sz == 0) continue; //do nothing on empty array
-          rgbw.r = colX[0] | 0;
-          rgbw.g = colX[1] | 0;
-          rgbw.b = colX[2] | 0;
-          rgbw.w = colX[3] | 0;
+          rgbw.r = colX[0].as<int>(); // as<>() also converts floats and numeric strings, missing elements are 0
+          rgbw.g = colX[1].as<int>();
+          rgbw.b = colX[2].as<int>();
+          rgbw.w = colX[3].as<int>();
           colValid = true;
         }
 
@@ -346,10 +346,10 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
         if (!icol.isNull()) { //array, e.g. [255,0,0]
           byte sz = icol.size();
           if (sz > 0 && sz < 5) {
-            rgbw.r = icol[0] | 0;
-            rgbw.g = icol[1] | 0;
-            rgbw.b = icol[2] | 0;
-            rgbw.w = icol[3] | 0;
+            rgbw.r = icol[0].as<uint8_t>();
+            rgbw.g = icol[1].as<uint8_t>();
+            rgbw.b = icol[2].as<uint8_t>();
+            rgbw.w = icol[3].as<uint8_t>();
           }
         } else { //hex string, e.g. "FF0000"
           CRGBW brgbw = 0;

@@ -1172,7 +1172,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
   }
   pos = req.indexOf("C3=");
   if (pos > 0) {
-    CRGBW tmpCol;
+    CRGBW tmpCol = 0;
     colorFromDecOrHexString(tmpCol, (char*)req.substring(pos + 3).c_str());
     col2 = tmpCol.color32;
     selseg.setColor(2, col2); // defined above (SS= or main)

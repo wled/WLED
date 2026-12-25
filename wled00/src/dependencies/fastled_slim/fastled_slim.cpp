@@ -109,8 +109,6 @@ __attribute__((optimize("O2"))) void hsv2rgb_rainbow(uint16_t h, uint8_t s, uint
     rgbdata[1] = g;
     rgbdata[2] = b;
   }
-  
-
 }
 
 
