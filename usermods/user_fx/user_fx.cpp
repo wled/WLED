@@ -1093,8 +1093,7 @@ static void mode_2D_perlinscape(void) {
       angle = ((angle + (int32_t)SEGMENT.custom3 * dt) & 0xFFFF);
     } else {
       // rotation on direction change
-      float moveAngle = atan2f((float)stepY, (float)stepX);
-      dirOffset = (int32_t)(moveAngle * 32768.0f / (float)M_PI);
+      dirOffset = atan2_16(stepY, stepX);
       int8_t rotDir = (stepX >= 0) ? 1 : -1;  // clockwise vs counter-clockwise
       angle = ((angle + rotDir * (int32_t)SEGMENT.custom3 * dt) & 0xFFFF);
     }
