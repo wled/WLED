@@ -56,7 +56,7 @@
   float    *fftBin = nullptr;
   um_data_t *um_data = getAudioData();
   volumeSmth    = *(float*)   um_data->u_data[0];
-  volumeRaw     = *(int16_t*)   um_data->u_data[1];
+  volumeRaw     = *(int16_t*) um_data->u_data[1];
   fftResult     =  (uint8_t*) um_data->u_data[2];
   samplePeak    = *(uint8_t*) um_data->u_data[3];
   FFT_MajorPeak = *(float*)   um_data->u_data[4];
@@ -2032,28 +2032,6 @@ static const char _data_FX_MODE_JUGGLE[] PROGMEM = "Juggle@!,Trail;;!;;sx=64,ix=
 
 
 void mode_palette() {
-  // Set up some compile time constants so that we can handle integer and float based modes using the same code base.
-#ifdef ESP8266
-  using mathType = int32_t;
-  using wideMathType = int64_t;
-  using angleType = unsigned;
-  constexpr mathType sInt16Scale             = 0x7FFF;
-  constexpr mathType maxAngle                = 0x8000;
-  constexpr mathType staticRotationScale     = 256;
-  constexpr mathType animatedRotationScale   = 1;
-  constexpr int16_t (*sinFunction)(uint16_t) = &sin16_t;
-  constexpr int16_t (*cosFunction)(uint16_t) = &cos16_t;
-#else
-  using mathType = float;
-  using wideMathType = float;
-  using angleType = float;
-  constexpr mathType sInt16Scale           = 1.0f;
-  constexpr mathType maxAngle              = M_PI / 256.0;
-  constexpr mathType staticRotationScale   = 1.0f;
-  constexpr mathType animatedRotationScale = M_TWOPI / double(0xFFFF);
-  constexpr float (*sinFunction)(float)    = &sin_t;
-  constexpr float (*cosFunction)(float)    = &cos_t;
-#endif
   const bool isMatrix = strip.isMatrix;
   const int cols = SEG_W;
   const int rows = isMatrix ? SEG_H : strip.getActiveSegmentsNum();
@@ -2065,58 +2043,54 @@ void mode_palette() {
   const bool inputAnimateRotation = SEGMENT.check2;
   const bool inputAssumeSquare    = SEGMENT.check3;
 
-  const angleType theta = (!inputAnimateRotation) ? ((inputRotation + 128) * maxAngle / staticRotationScale) : (((strip.now * ((inputRotation >> 4) +1)) & 0xFFFF) * animatedRotationScale);
-  const mathType sinTheta = sinFunction(theta);
-  const mathType cosTheta = cosFunction(theta);
+  const uint16_t theta = (!inputAnimateRotation) ? (uint16_t)((inputRotation + 128) << 7) : (uint16_t)((strip.now * ((inputRotation >> 4) + 1)) & 0xFFFFU);
+  const int32_t sinTheta = sin16_t(theta);
+  const int32_t cosTheta = cos16_t(theta);
 
-  const mathType maxX    = std::max(1, cols-1);
-  const mathType maxY    = std::max(1, rows-1);
+  const int32_t maxX    = std::max(1, cols - 1);
+  const int32_t maxY    = std::max(1, rows - 1);
   // Set up some parameters according to inputAssumeSquare, so that we can handle anamorphic mode using the same code base.
-  const mathType maxXIn  =  inputAssumeSquare ? maxX : mathType(1);
-  const mathType maxYIn  =  inputAssumeSquare ? maxY : mathType(1);
-  const mathType maxXOut = !inputAssumeSquare ? maxX : mathType(1);
-  const mathType maxYOut = !inputAssumeSquare ? maxY : mathType(1);
-  const mathType centerX = sInt16Scale * maxXOut / mathType(2);
-  const mathType centerY = sInt16Scale * maxYOut / mathType(2);
+  const int32_t maxXIn  =  inputAssumeSquare ? maxX : 1;
+  const int32_t maxYIn  =  inputAssumeSquare ? maxY : 1;
+  const int32_t maxXOut = !inputAssumeSquare ? maxX : 1;
+  const int32_t maxYOut = !inputAssumeSquare ? maxY : 1;
   // The basic idea for this effect is to rotate a rectangle that is filled with the palette along one axis, then map our
   // display to it, to find what color a pixel should have.
   // However, we want a) no areas of solid color (in front of or behind the palette), and b) we want to make use of the full palette.
   // So the rectangle needs to have exactly the right size. That size depends on the rotation.
   // This scale computation here only considers one dimension. You can think of it like the rectangle is always scaled so that
   // the left and right most points always match the left and right side of the display.
-  const mathType scale = std::abs(sinTheta) + (std::abs(cosTheta) * maxYOut / maxXOut);
+  int64_t denom = (int64_t)std::abs(sinTheta) * maxXOut + (int64_t)std::abs(cosTheta) * maxYOut;
+  if (denom == 0) denom = 1;
+  // Precompute Q16.16 affine increments mapping pixel coordinates directly to colorIndex in [0, 255<<16] (0 per-pixel divisions/floats).
+  const int32_t stepX  = (int32_t)(((int64_t)sinTheta * (255LL << 16)) / (maxXIn * denom));
+  const int32_t stepY  = (int32_t)(((int64_t)cosTheta * (255LL << 16)) / (maxYIn * denom));
+  const int32_t origin = (255 << 15) - ((stepX * maxX + stepY * maxY) / 2);
+
+  // inputSize determines by how much we want to scale the palette:
+  // values < 128 display a fraction of a palette,
+  // values > 128 display multiple palettes.
+  // Linear function that maps colorIndex 128=>1, 256=>9.
+  // With this function every full palette repetition is exactly 16 configuration steps wide.
+  // That allows displaying exactly 2 repetitions for example.
+  const int sizeMult  = (inputSize <= 128) ? inputSize : (inputSize - 112);
+  const int sizeShift = (inputSize <= 128) ? 7 : 4;
+  // Finally, shift the palette a bit.
+  const int paletteOffset = (!inputAnimateShift) ? inputShift : (int)(((strip.now * ((inputShift >> 3) + 1)) & 0xFFFFU) >> 8);
+
   // 2D simulation:
   // If we are dealing with a 1D setup, we assume that each segment represents one line on a 2-dimensional display.
   // The function is called once per segments, so we need to handle one line at a time.
   const int yFrom = isMatrix ? 0 : strip.getCurrSegmentId();
   const int yTo   = isMatrix ? maxY : yFrom;
-  for (int y = yFrom; y <= yTo; ++y) {
-    // translate, scale, rotate
-    const mathType ytCosTheta = mathType((wideMathType(cosTheta) * wideMathType(y * sInt16Scale - centerY * maxYIn))/wideMathType(maxYIn * scale));
-    for (int x = 0; x < cols; ++x) {
-      // translate, scale, rotate
-      const mathType xtSinTheta = mathType((wideMathType(sinTheta) * wideMathType(x * sInt16Scale - centerX * maxXIn))/wideMathType(maxXIn * scale));
-      // Map the pixel coordinate to an imaginary-rectangle-coordinate.
-      // The y coordinate doesn't actually matter, as our imaginary rectangle is filled with the palette from left to right,
-      // so all points at a given x-coordinate have the same color.
-      const mathType sourceX = xtSinTheta + ytCosTheta + centerX;
-      // The computation was scaled just right so that the result should always be in range [0, maxXOut], but enforce this anyway
-      // to account for imprecision. Then scale it so that the range is [0, 255], which we can use with the palette.
-      int colorIndex = (std::min(std::max(sourceX, mathType(0)), maxXOut * sInt16Scale) * wideMathType(255)) / (sInt16Scale * maxXOut);
-      // inputSize determines by how much we want to scale the palette:
-      // values < 128 display a fraction of a palette,
-      // values > 128 display multiple palettes.
-      if (inputSize <= 128) {
-        colorIndex = (colorIndex * inputSize) / 128;
-      } else {
-        // Linear function that maps colorIndex 128=>1, 256=>9.
-        // With this function every full palette repetition is exactly 16 configuration steps wide.
-        // That allows displaying exactly 2 repetitions for example.
-        colorIndex = ((inputSize - 112) * colorIndex) / 16;
-      }
-      // Finally, shift the palette a bit.
-      const int paletteOffset = (!inputAnimateShift) ? (inputShift) : (((strip.now * ((inputShift >> 3) +1)) & 0xFFFF) >> 8);
-      colorIndex -= paletteOffset;
+  int32_t rowAcc  = origin + yFrom * stepY;
+  for (int y = yFrom; y <= yTo; ++y, rowAcc += stepY) {
+    int32_t acc = rowAcc;
+    for (int x = 0; x < cols; ++x, acc += stepX) {
+      // The computation was scaled just right so that the result should always be in range [0, 255], but enforce this anyway
+      // to account for imprecision.
+      int32_t clamped = (acc < 0) ? 0 : ((acc > (255 << 16)) ? (255 << 16) : acc);
+      int colorIndex = (((clamped >> 16) * sizeMult) >> sizeShift) - paletteOffset;
       const uint32_t color = SEGMENT.color_wheel((uint8_t)colorIndex);
       if (isMatrix) {
         SEGMENT.setPixelColorXY(x, y, color);
@@ -2241,12 +2215,12 @@ void mode_noise16_1() {
   unsigned scale = 320;                                       // the "zoom factor" for the noise
   SEGENV.step += (1 + SEGMENT.speed/16);
 
+  const unsigned shift_x = beatsin8_t(11);                    // the x position of the noise field swings @ 17 bpm
+  const unsigned shift_y = SEGENV.step / 42;                  // the y position becomes slowly incremented
+  const uint32_t real_z = SEGENV.step;                        // the z position becomes quickly incremented
   for (unsigned i = 0; i < SEGLEN; i++) {
-    unsigned shift_x = beatsin8_t(11);                          // the x position of the noise field swings @ 17 bpm
-    unsigned shift_y = SEGENV.step/42;                        // the y position becomes slowly incremented
-    unsigned real_x = (i + shift_x) * scale;                  // the x position of the noise field swings @ 17 bpm
-    unsigned real_y = (i + shift_y) * scale;                  // the y position becomes slowly incremented
-    uint32_t real_z = SEGENV.step;                            // the z position becomes quickly incremented
+    unsigned real_x = (i + shift_x) * scale;
+    unsigned real_y = (i + shift_y) * scale;
     unsigned noise = perlin16(real_x, real_y, real_z) >> 8;   // get the noise data and scale it down
     unsigned index = sin8_t(noise * 3);                         // map LED color based on noise data
 
@@ -2967,11 +2941,11 @@ void mode_spots_fade()
 }
 static const char _data_FX_MODE_SPOTS_FADE[] PROGMEM = "Spots Fade@Spread,Width,,,,,Overlay;!,!;!";
 
-//each needs 12 bytes
+//each needs 12 bytes (Q16.16 fixed-point velocity & height)
 typedef struct Ball {
   unsigned long lastBounceTime;
-  float impactVelocity;
-  float height;
+  int32_t impactVelocity;
+  int32_t height;
 } ball;
 
 /*
@@ -2997,31 +2971,34 @@ void mode_bouncing_balls(void) {
       // number of balls based on intensity setting to max of 7 (cycles colors)
       // non-chosen color is a random color
       unsigned numBalls = (SEGMENT.intensity * (maxNumBalls - 1)) / 255 + 1; // minimum 1 ball
-      const float gravity = -9.81f; // standard value of gravity
-      const bool hasCol2 = SEGCOLOR(2);
-      const unsigned long time = strip.now;
+      int32_t gravityHalfQ16 = -321454; // 0.5 * -9.81 in Q16.16 (standard value of gravity)
+      int32_t impactStartStep = 29029;  // sqrt(2 * 9.81) * 65536 / 10 in Q16.16
+      uint32_t speedDiv = ((255U - SEGMENT.speed) >> 6) + 1U;
+      int32_t numBallsSq = (int32_t)(numBalls * numBalls);
+      bool hasCol2 = SEGCOLOR(2);
+      unsigned long time = strip.now;
 
       if (SEGENV.call == 0) {
         for (size_t i = 0; i < maxNumBalls; i++) balls[i].lastBounceTime = time;
       }
 
       for (size_t i = 0; i < numBalls; i++) {
-        float timeSinceLastBounce = (time - balls[i].lastBounceTime)/((255-SEGMENT.speed)/64 +1);
-        float timeSec = timeSinceLastBounce/1000.0f;
-        balls[i].height = (0.5f * gravity * timeSec + balls[i].impactVelocity) * timeSec; // avoid use pow(x, 2) - its extremely slow !
+        uint32_t dtMs = (time - balls[i].lastBounceTime) / speedDiv;
+        int64_t term = ((int64_t)gravityHalfQ16 * (int64_t)dtMs) / 1000 + balls[i].impactVelocity;
+        int64_t h64 = (term * (int64_t)dtMs) / 1000; // avoid use pow(x, 2) - its extremely slow !
+        balls[i].height = (h64 <= 0) ? 0 : ((h64 > 65536) ? 65537 : (int32_t)h64);
 
-        if (balls[i].height <= 0.0f) {
-          balls[i].height = 0.0f;
+        if (balls[i].height <= 0) {
+          balls[i].height = 0;
           //damping for better effect using multiple balls
-          float dampening = 0.9f - float(i)/float(numBalls * numBalls); // avoid use pow(x, 2) - its extremely slow !
-          balls[i].impactVelocity = dampening * balls[i].impactVelocity;
+          int32_t dampQ16 = 58982 - (((int32_t)i << 16) / numBallsSq); // 0.9 - i / numBalls^2 in Q16.16
+          balls[i].impactVelocity = (int32_t)(((int64_t)balls[i].impactVelocity * dampQ16 + 32768) >> 16);
           balls[i].lastBounceTime = time;
 
-          if (balls[i].impactVelocity < 0.015f) {
-            float impactVelocityStart = sqrtf(-2.0f * gravity) * hw_random8(5,11)/10.0f; // randomize impact velocity
-            balls[i].impactVelocity = impactVelocityStart;
+          if (balls[i].impactVelocity < 983) { // 0.015 in Q16.16
+            balls[i].impactVelocity = impactStartStep * (int32_t)hw_random8(5, 11); // randomize impact velocity
           }
-        } else if (balls[i].height > 1.0f) {
+        } else if (balls[i].height > 65536) {
           continue; // do not draw OOB ball
         }
 
@@ -3032,10 +3009,10 @@ void mode_bouncing_balls(void) {
           color = SEGCOLOR(i % NUM_COLORS);
         }
 
-        int pos = roundf(balls[i].height * (SEGLEN - 1));
+        int pos = (int)(((int64_t)balls[i].height * (SEGLEN - 1) + 32768) >> 16);
         #ifdef WLED_USE_AA_PIXELS
         if (SEGLEN<32) SEGMENT.setPixelColor(indexToVStrip(pos, stripNr), color); // encode virtual strip into index
-        else           SEGMENT.setPixelColor(balls[i].height + (stripNr+1)*10.0f, color);
+        else           SEGMENT.setPixelColor((float)balls[i].height * (1.0f / 65536.0f) + (stripNr+1)*10.0f, color);
         #else
         SEGMENT.setPixelColor(indexToVStrip(pos, stripNr), color); // encode virtual strip into index
         #endif
@@ -3054,12 +3031,12 @@ static const char _data_FX_MODE_BOUNCINGBALLS[] PROGMEM = "Bouncing Balls@Gravit
  *  Courtesy of pjhatch (https://github.com/pjhatch)
  *  https://github.com/wled-dev/WLED/pull/1039
  */
-// modified for balltrack mode
+// modified for balltrack mode (integer fixed-point: height 0..1000000, velocity +/-2000..20000, mass 1000..10000)
 typedef struct RollingBall {
   unsigned long lastBounceUpdate;
-  float mass; // could fix this to be = 1. if memory is an issue
-  float velocity;
-  float height;
+  int32_t velocity;
+  int32_t height;
+  uint16_t mass; // could fix this to be = 1. if memory is an issue
 } rball_t;
 
 static void mode_rolling_balls(void) {
@@ -3079,14 +3056,14 @@ static void mode_rolling_balls(void) {
     SEGMENT.fill(hasCol2 ? BLACK : SEGCOLOR(1));                    // start clean
     for (unsigned i = 0; i < maxNumBalls; i++) {
       balls[i].lastBounceUpdate = strip.now;
-      balls[i].velocity = 20.0f * float(hw_random16(1000, 10000))/10000.0f;  // number from 1 to 10
-      if (hw_random8()<128) balls[i].velocity = -balls[i].velocity;    // 50% chance of reverse direction
-      balls[i].height = (float(hw_random16(0, 10000)) / 10000.0f);     // from 0. to 1.
-      balls[i].mass   = (float(hw_random16(1000, 10000)) / 10000.0f);  // from .1 to 1.
+      balls[i].velocity = (int32_t)hw_random16(1000, 10000) * 2;    // scaled by 1000 (2.0..20.0)
+      if (hw_random8()<128) balls[i].velocity = -balls[i].velocity; // 50% chance of reverse direction
+      balls[i].height = (int32_t)hw_random16(0, 10000) * 100;       // from 0. to 1. (scaled by 1000000)
+      balls[i].mass   = hw_random16(1000, 10000);                   // from .1 to 1. (scaled by 10000)
     }
   }
 
-  float cfac = float(scale8(8, 255-SEGMENT.speed) +1)*20000.0f; // this uses the Aircoookie conversion factor for scaling time using speed slider
+  int32_t cfac = (int32_t)(scale8(8, 255-SEGMENT.speed) + 1) * 20000; // this uses the Aircoookie conversion factor for scaling time using speed slider
 
   if (SEGMENT.check3) SEGMENT.fade_out(250); // 2-8 pixel trails (optional)
   else {
@@ -3094,15 +3071,15 @@ static void mode_rolling_balls(void) {
   }
 
   for (unsigned i = 0; i < numBalls; i++) {
-    float timeSinceLastUpdate = float((strip.now - balls[i].lastBounceUpdate))/cfac;
-    float thisHeight = balls[i].height + balls[i].velocity * timeSinceLastUpdate; // this method keeps higher resolution
+    int32_t dt = (int32_t)(strip.now - balls[i].lastBounceUpdate);
+    int32_t thisHeight = balls[i].height + (int32_t)(((int64_t)balls[i].velocity * 1000 * dt) / cfac); // this method keeps higher resolution
     // test if intensity level was increased and some balls are way off the track then put them back
-    if (thisHeight < -0.5f || thisHeight > 1.5f) {
-      thisHeight = balls[i].height = (float(hw_random16(0, 10000)) / 10000.0f); // from 0. to 1.
+    if (thisHeight < -500000 || thisHeight > 1500000) {
+      thisHeight = balls[i].height = (int32_t)hw_random16(0, 10000) * 100; // from 0. to 1.
       balls[i].lastBounceUpdate = strip.now;
     }
     // check if reached ends of the strip
-    if ((thisHeight <= 0.0f && balls[i].velocity < 0.0f) || (thisHeight >= 1.0f && balls[i].velocity > 0.0f)) {
+    if ((thisHeight <= 0 && balls[i].velocity < 0) || (thisHeight >= 1000000 && balls[i].velocity > 0)) {
       balls[i].velocity = -balls[i].velocity; // reverse velocity
       balls[i].lastBounceUpdate = strip.now;
       balls[i].height = thisHeight;
@@ -3111,19 +3088,28 @@ static void mode_rolling_balls(void) {
     if (SEGMENT.check1) {
       for (unsigned j = i+1; j < numBalls; j++) {
         if (balls[j].velocity != balls[i].velocity) {
-          //  tcollided + balls[j].lastBounceUpdate is acutal time of collision (this keeps precision with long to float conversions)
-          float tcollided = (cfac*(balls[i].height - balls[j].height) +
-                balls[i].velocity*float(balls[j].lastBounceUpdate - balls[i].lastBounceUpdate))/(balls[j].velocity - balls[i].velocity);
+          //  tcollided + balls[j].lastBounceUpdate is acutal time of collision
+          int32_t dtJI = (int32_t)(balls[j].lastBounceUpdate - balls[i].lastBounceUpdate);
+          if (dtJI < 0) continue; // ball i already bounced/collided later in this frame
+          int64_t num = (int64_t)cfac * (balls[i].height - balls[j].height) + (int64_t)balls[i].velocity * 1000 * dtJI;
+          int64_t den = (int64_t)(balls[j].velocity - balls[i].velocity) * 1000;
+          if (den < 0) { num = -num; den = -den; }
+          int64_t maxDtQ8 = (int64_t)(int32_t)(strip.now - balls[j].lastBounceUpdate) << 8;
+          int64_t tCollQ8 = (num > 0) ? ((num << 8) / den) : 0;
 
-          if ((tcollided > 2.0f) && (tcollided < float(strip.now - balls[j].lastBounceUpdate))) { // 2ms minimum to avoid duplicate bounces
-            balls[i].height = balls[i].height + balls[i].velocity*(tcollided + float(balls[j].lastBounceUpdate - balls[i].lastBounceUpdate))/cfac;
+          if ((tCollQ8 > 512) && (tCollQ8 < maxDtQ8)) { // 2ms minimum to avoid duplicate bounces
+            balls[i].height = balls[i].height + (int32_t)(((int64_t)balls[i].velocity * 1000 * (tCollQ8 + ((int64_t)dtJI << 8))) / ((int64_t)cfac << 8));
             balls[j].height = balls[i].height;
-            balls[i].lastBounceUpdate = (unsigned long)(tcollided + 0.5f) + balls[j].lastBounceUpdate;
+            balls[i].lastBounceUpdate = (unsigned long)((tCollQ8 + 128) >> 8) + balls[j].lastBounceUpdate;
             balls[j].lastBounceUpdate = balls[i].lastBounceUpdate;
-            float vtmp = balls[i].velocity;
-            balls[i].velocity = ((balls[i].mass - balls[j].mass)*vtmp              + 2.0f*balls[j].mass*balls[j].velocity)/(balls[i].mass + balls[j].mass);
-            balls[j].velocity = ((balls[j].mass - balls[i].mass)*balls[j].velocity + 2.0f*balls[i].mass*vtmp)             /(balls[i].mass + balls[j].mass);
-            thisHeight = balls[i].height + balls[i].velocity*(strip.now - balls[i].lastBounceUpdate)/cfac;
+            int32_t vtmp = balls[i].velocity;
+            int32_t mSum = (int32_t)balls[i].mass + balls[j].mass;
+            int32_t mDiff = (int32_t)balls[i].mass - balls[j].mass;
+            int64_t viNum = (int64_t)mDiff * vtmp + 2LL * balls[j].mass * balls[j].velocity;
+            int64_t vjNum = (int64_t)(-mDiff) * balls[j].velocity + 2LL * balls[i].mass * vtmp;
+            balls[i].velocity = (int32_t)((viNum >= 0 ? viNum + (mSum >> 1) : viNum - (mSum >> 1)) / mSum);
+            balls[j].velocity = (int32_t)((vjNum >= 0 ? vjNum + (mSum >> 1) : vjNum - (mSum >> 1)) / mSum);
+            thisHeight = balls[i].height + (int32_t)(((int64_t)balls[i].velocity * 1000 * (int32_t)(strip.now - balls[i].lastBounceUpdate)) / cfac);
           }
         }
       }
@@ -3137,9 +3123,9 @@ static void mode_rolling_balls(void) {
       color = SEGCOLOR(i % NUM_COLORS);
     }
 
-    if (thisHeight < 0.0f) thisHeight = 0.0f;
-    if (thisHeight > 1.0f) thisHeight = 1.0f;
-    unsigned pos = round(thisHeight * (SEGLEN - 1));
+    if (thisHeight < 0) thisHeight = 0;
+    if (thisHeight > 1000000) thisHeight = 1000000;
+    unsigned pos = (unsigned)(((uint64_t)thisHeight * (SEGLEN - 1) + 500000ULL) / 1000000ULL);
     SEGMENT.setPixelColor(pos, color);
     balls[i].lastBounceUpdate = strip.now;
     balls[i].height = thisHeight;
@@ -3431,11 +3417,11 @@ void mode_solid_glitter()
 }
 static const char _data_FX_MODE_SOLID_GLITTER[] PROGMEM = "Solid Glitter@,!;Bg,,Glitter color;;;m12=0";
 
-//each needs 20 bytes
+//each needs 20 bytes (Q16.16 fixed-point positions and velocities)
 //Spark type is used for popcorn, 1D fireworks, and drip
 typedef struct Spark {
-  float pos, posX;
-  float vel, velX;
+  int32_t pos, posX;
+  int32_t vel, velX;
   uint16_t col;
   uint8_t colIndex;
 } spark;
@@ -3461,23 +3447,24 @@ void mode_popcorn(void) {
 
   struct virtualStrip {
     static void runStrip(uint16_t stripNr, Spark* popcorn, unsigned usablePopcorns) {
-      float gravity = -0.0001f - (SEGMENT.speed/200000.0f); // m/s/s
-      gravity *= SEGLEN;
+      int32_t gravity = -((int32_t)(((uint32_t)SEGLEN * (20U + SEGMENT.speed) * 168U) >> 9)); // m/s/s in Q16.16
+      if (gravity == 0) gravity = -1;
 
       unsigned numPopcorn = SEGMENT.intensity * usablePopcorns / 255;
       if (numPopcorn == 0) numPopcorn = 1;
 
       for (unsigned i = 0; i < numPopcorn; i++) {
-        if (popcorn[i].pos >= 0.0f) { // if kernel is active, update its position
+        if (popcorn[i].pos >= 0) { // if kernel is active, update its position
           popcorn[i].pos += popcorn[i].vel;
           popcorn[i].vel += gravity;
         } else { // if kernel is inactive, randomly pop it
           if (hw_random8() < 2) { // POP!!!
-            popcorn[i].pos = 0.01f;
+            popcorn[i].pos = 655; // 0.01 in Q16.16
 
             unsigned peakHeight = 128 + hw_random8(128); //0-255
             peakHeight = (peakHeight * (SEGLEN -1)) >> 8;
-            popcorn[i].vel = sqrtf(-2.0f * gravity * peakHeight);
+            uint32_t rad = (uint32_t)(-2 * gravity) * peakHeight;
+            popcorn[i].vel = (rad < 0x1000000U) ? (int32_t)(sqrt32_bw(rad << 8) << 4) : (int32_t)(sqrt32_bw(rad) << 8);
 
             if (SEGMENT.palette)
             {
@@ -3489,10 +3476,10 @@ void mode_popcorn(void) {
             }
           }
         }
-        if (popcorn[i].pos >= 0.0f) { // draw now active popcorn (either active before or just popped)
+        if (popcorn[i].pos >= 0) { // draw now active popcorn (either active before or just popped)
           uint32_t col = SEGMENT.color_wheel(popcorn[i].colIndex);
           if (!SEGMENT.palette && popcorn[i].colIndex < NUM_COLORS) col = SEGCOLOR(popcorn[i].colIndex);
-          unsigned ledIndex = popcorn[i].pos;
+          unsigned ledIndex = (unsigned)(popcorn[i].pos >> 16);
           if (ledIndex < SEGLEN) SEGMENT.setPixelColor(indexToVStrip(ledIndex, stripNr), col);
         }
       }
@@ -3613,14 +3600,14 @@ static const char _data_FX_MODE_CANDLE_MULTI[] PROGMEM = "Candle Multi@!,!;!,!;!
 #else
   #define STARBURST_MAX_FRAG  10 //60 bytes / star
 #endif
-//each needs 20+STARBURST_MAX_FRAG*4 bytes
+//each needs 20+STARBURST_MAX_FRAG*4 bytes (Q8 fixed-point vel & fragments)
 typedef struct particle {
   CRGB     color;
   uint32_t birth  =0;
   uint32_t last   =0;
-  float    vel    =0;
+  int32_t  vel    =0;
   uint16_t pos    =-1;
-  float    fragment[STARBURST_MAX_FRAG];
+  int32_t  fragment[STARBURST_MAX_FRAG];
 } star;
 
 void mode_starburst(void) {
@@ -3641,9 +3628,9 @@ void mode_starburst(void) {
 
   star* stars = reinterpret_cast<star*>(SEGENV.data);
 
-  float          maxSpeed                = 375.0f;  // Max velocity
-  float          particleIgnition        = 250.0f;  // How long to "flash"
-  float          particleFadeTime        = 1500.0f; // Fade out time
+  const uint32_t maxSpeed                = 375U;  // Max velocity (px/s)
+  const uint32_t particleIgnition        = 250U;  // How long to "flash" (ms)
+  const uint32_t particleFadeTime        = 1500U; // Fade out time (ms)
 
   for (unsigned j = 0; j < numStars; j++)
   {
@@ -3652,18 +3639,18 @@ void mode_starburst(void) {
     {
       // Pick a random color and location.
       unsigned startPos = hw_random16(SEGLEN-1);
-      float multiplier = (float)(hw_random8())/255.0f * 1.0f;
+      uint32_t multiplier = hw_random8();
 
       stars[j].color = CRGB(SEGMENT.color_wheel(hw_random8()));
       stars[j].pos = startPos;
-      stars[j].vel = maxSpeed * (float)(hw_random8())/255.0f * multiplier;
+      stars[j].vel = (int32_t)((maxSpeed * hw_random8() * multiplier) >> 8); // Q8 px/s
       stars[j].birth = it;
       stars[j].last = it;
       // more fragments means larger burst effect
       int num = hw_random8(3,6 + (SEGMENT.intensity >> 5));
 
       for (int i=0; i < STARBURST_MAX_FRAG; i++) {
-        if (i < num) stars[j].fragment[i] = startPos;
+        if (i < num) stars[j].fragment[i] = (int32_t)startPos << 8;
         else stars[j].fragment[i] = -1;
       }
     }
@@ -3674,57 +3661,58 @@ void mode_starburst(void) {
   for (unsigned j=0; j<numStars; j++)
   {
     if (stars[j].birth != 0) {
-      float dt = (it-stars[j].last)/1000.0;
+      uint32_t dtMs = it - stars[j].last;
+      int32_t stepQ8 = (int32_t)(((int64_t)stars[j].vel * dtMs) / 3000);
 
       for (int i=0; i < STARBURST_MAX_FRAG; i++) {
         int var = i >> 1;
 
         if (stars[j].fragment[i] > 0) {
           //all fragments travel right, will be mirrored on other side
-          stars[j].fragment[i] += stars[j].vel * dt * (float)var/3.0;
+          stars[j].fragment[i] += stepQ8 * var;
         }
       }
       stars[j].last = it;
-      stars[j].vel -= 3*stars[j].vel*dt;
+      stars[j].vel -= (int32_t)(((int64_t)3 * stars[j].vel * dtMs) / 1000);
     }
 
     CRGB c = stars[j].color;
 
     // If the star is brand new, it flashes white briefly.
     // Otherwise it just fades over time.
-    float fade = 0.0f;
-    float age = it-stars[j].birth;
+    uint8_t fade255 = 0;
+    uint32_t age = it - stars[j].birth;
 
     if (age < particleIgnition) {
-      c = CRGB(color_blend(WHITE, RGBW32(c.r,c.g,c.b,0), uint8_t(254.5f*((age / particleIgnition)))));
+      c = CRGB(color_blend(WHITE, RGBW32(c.r,c.g,c.b,0), (uint8_t)((age * 255U) / particleIgnition)));
     } else {
       // Figure out how much to fade and shrink the star based on
       // its age relative to its lifetime
       if (age > particleIgnition + particleFadeTime) {
-        fade = 1.0f;                  // Black hole, all faded out
+        fade255 = 255;                // Black hole, all faded out
         stars[j].birth = 0;
         c = CRGB(SEGCOLOR(1));
       } else {
         age -= particleIgnition;
-        fade = (age / particleFadeTime);  // Fading star
-        c = CRGB(color_blend(RGBW32(c.r,c.g,c.b,0), SEGCOLOR(1), uint8_t(254.5f*fade)));
+        fade255 = (uint8_t)((age * 255U) / particleFadeTime); // Fading star
+        c = CRGB(color_blend(RGBW32(c.r,c.g,c.b,0), SEGCOLOR(1), fade255));
       }
     }
 
-    float particleSize = (1.0f - fade) * 2.0f;
+    int32_t particleSizeQ8 = ((int32_t)(255 - fade255) * 514 + 128) >> 8;
 
     for (size_t index=0; index < STARBURST_MAX_FRAG*2; index++) {
       bool mirrored = index & 0x1;
       unsigned i = index >> 1;
       if (stars[j].fragment[i] > 0) {
-        float loc = stars[j].fragment[i];
-        if (mirrored) loc -= (loc-stars[j].pos)*2;
-        unsigned start = loc - particleSize;
-        unsigned end = loc + particleSize;
+        int32_t locQ8 = stars[j].fragment[i];
+        if (mirrored) locQ8 -= (locQ8 - ((int32_t)stars[j].pos << 8)) * 2;
+        int start = (locQ8 - particleSizeQ8) >> 8;
+        int end = (locQ8 + particleSizeQ8) >> 8;
         if (start < 0) start = 0;
         if (start == end) end++;
-        if (end > SEGLEN) end = SEGLEN;
-        for (unsigned p = start; p < end; p++) {
+        if (end > (int)SEGLEN) end = SEGLEN;
+        for (int p = start; p < end; p++) {
           SEGMENT.setPixelColor(p, c);
         }
       }
@@ -3756,11 +3744,11 @@ void mode_exploding_fireworks(void)
 
   unsigned numSparks = min(5 + ((rows*cols) >> 1), maxSparks);
   unsigned dataSize = sizeof(spark) * numSparks;
-  if (!SEGENV.allocateData(dataSize + sizeof(float))) FX_FALLBACK_STATIC; //allocation failed
-  float *dying_gravity = reinterpret_cast<float*>(SEGENV.data + dataSize);
+  if (!SEGENV.allocateData(dataSize + sizeof(int32_t))) FX_FALLBACK_STATIC; //allocation failed
+  int32_t *dying_gravity = reinterpret_cast<int32_t*>(SEGENV.data + dataSize);
 
   if (dataSize != SEGENV.aux1) { //reset to flare if sparks were reallocated (it may be good idea to reset segment if bounds change)
-    *dying_gravity = 0.0f;
+    *dying_gravity = 0;
     SEGENV.aux0 = 0;
     SEGENV.aux1 = dataSize;
   }
@@ -3770,17 +3758,18 @@ void mode_exploding_fireworks(void)
   Spark* sparks = reinterpret_cast<Spark*>(SEGENV.data);
   Spark* flare = sparks; //first spark is flare data
 
-  float gravity = -0.0004f - (SEGMENT.speed/800000.0f); // m/s/s
-  gravity *= rows;
+  int32_t gravity = -((int32_t)(((uint32_t)rows * (320U + SEGMENT.speed) * 42U) >> 9)); // m/s/s in Q16.16
+  if (gravity == 0) gravity = -1;
 
   if (SEGENV.aux0 < 2) { //FLARE
     if (SEGENV.aux0 == 0) { //init flare
       flare->pos = 0;
-      flare->posX = SEGMENT.is2D() ? hw_random16(2,cols-3) : (SEGMENT.intensity > hw_random8()); // will enable random firing side on 1D
+      flare->posX = SEGMENT.is2D() ? ((int32_t)hw_random16(2,cols-3) << 16) : ((SEGMENT.intensity > hw_random8()) ? 65536 : 0); // will enable random firing side on 1D
       unsigned peakHeight = 75 + hw_random8(180); //0-255
       peakHeight = (peakHeight * (rows -1)) >> 8;
-      flare->vel = sqrtf(-2.0f * gravity * peakHeight);
-      flare->velX = SEGMENT.is2D() ? (hw_random8(9)-4)/64.0f : 0; // no X velocity on 1D
+      uint32_t rad = (uint32_t)(-2 * gravity) * peakHeight;
+      flare->vel = (rad < 0x1000000U) ? (int32_t)(sqrt32_bw(rad << 8) << 4) : (int32_t)(sqrt32_bw(rad) << 8);
+      flare->velX = SEGMENT.is2D() ? (((int32_t)hw_random8(9)-4) << 10) : 0; // no X velocity on 1D
       flare->col = 255; //brightness
       SEGENV.aux0 = 1;
     }
@@ -3788,13 +3777,13 @@ void mode_exploding_fireworks(void)
     // launch
     if (flare->vel > 12 * gravity) {
       // flare
-      if (SEGMENT.is2D()) SEGMENT.setPixelColorXY(unsigned(flare->posX), rows - uint16_t(flare->pos) - 1, flare->col, flare->col, flare->col);
-      else                SEGMENT.setPixelColor((flare->posX > 0.0f) ? rows - int(flare->pos) - 1 : int(flare->pos), flare->col, flare->col, flare->col);
+      if (SEGMENT.is2D()) SEGMENT.setPixelColorXY((unsigned)(flare->posX >> 16), rows - (uint16_t)(flare->pos >> 16) - 1, flare->col, flare->col, flare->col);
+      else                SEGMENT.setPixelColor((flare->posX > 0) ? rows - (flare->pos >> 16) - 1 : (flare->pos >> 16), flare->col, flare->col, flare->col);
       flare->pos  += flare->vel;
-      flare->pos  = constrain(flare->pos, 0, rows-1);
+      flare->pos  = constrain(flare->pos, 0, (int32_t)(rows - 1) << 16);
       if (SEGMENT.is2D()) {
         flare->posX += flare->velX;
-        flare->posX = constrain(flare->posX, 0, cols-1);
+        flare->posX = constrain(flare->posX, 0, (int32_t)(cols - 1) << 16);
       }
       flare->vel  += gravity;
       flare->col  -= 2;
@@ -3808,31 +3797,33 @@ void mode_exploding_fireworks(void)
      * Explosion happens where the flare ended.
      * Size is proportional to the height.
      */
-    unsigned nSparks = flare->pos + hw_random8(4);
+    unsigned nSparks = (unsigned)(flare->pos >> 16) + hw_random8(4);
     nSparks = std::max(nSparks, 4U);  // This is not a standard constrain; numSparks is not guaranteed to be at least 4
     nSparks = std::min(nSparks, numSparks);
 
     // initialize sparks
     if (SEGENV.aux0 == 2) {
+      const int32_t flareRow = flare->pos >> 16;
+      const int32_t flareCol = flare->posX >> 16;
       for (unsigned i = 1; i < nSparks; i++) {
         sparks[i].pos  = flare->pos;
         sparks[i].posX = flare->posX;
-        sparks[i].vel  = (float(hw_random16(20001)) / 10000.0f) - 0.9f; // from -0.9 to 1.1
-        sparks[i].vel *= rows<32 ? 0.5f : 1; // reduce velocity for smaller strips
-        sparks[i].velX = SEGMENT.is2D() ? (float(hw_random16(20001)) / 10000.0f) - 1.0f : 0; // from -1 to 1
+        int32_t v = (((int32_t)hw_random16(20001) - 9000) * 419) >> 6; // from -0.9 to 1.1 in Q16.16
+        if (rows < 32) v >>= 1; // reduce velocity for smaller strips
+        sparks[i].vel  = (int32_t)((((int64_t)v * flareRow / rows) * (-gravity * 50)) >> 16); // proportional to height
+        sparks[i].velX = SEGMENT.is2D() ? (int32_t)(((((int32_t)hw_random16(20001) - 10000) * 419) >> 6) * flareCol / cols) : 0; // from -1 to 1, proportional to width
         sparks[i].col  = 345;//abs(sparks[i].vel * 750.0); // set colors before scaling velocity to keep them bright
         //sparks[i].col = constrain(sparks[i].col, 0, 345);
         sparks[i].colIndex = hw_random8();
-        sparks[i].vel  *= flare->pos/rows; // proportional to height
-        sparks[i].velX *= SEGMENT.is2D() ? flare->posX/cols : 0; // proportional to width
-        sparks[i].vel  *= -gravity *50;
       }
       //sparks[1].col = 345; // this will be our known spark
-      *dying_gravity = gravity/2;
+      *dying_gravity = gravity / 2;
       SEGENV.aux0 = 3;
     }
 
     if (sparks[1].col > 4) {//&& sparks[1].pos > 0) { // as long as our known spark is lit, work with all the sparks
+      const int32_t rowsQ16 = (int32_t)rows << 16;
+      const int32_t colsQ16 = (int32_t)cols << 16;
       for (unsigned i = 1; i < nSparks; i++) {
         sparks[i].pos  += sparks[i].vel;
         sparks[i].posX += sparks[i].velX;
@@ -3840,8 +3831,8 @@ void mode_exploding_fireworks(void)
         sparks[i].velX += SEGMENT.is2D() ? *dying_gravity : 0;
         if (sparks[i].col > 3) sparks[i].col -= 4;
 
-        if (sparks[i].pos > 0 && sparks[i].pos < rows) {
-          if (SEGMENT.is2D() && !(sparks[i].posX >= 0 && sparks[i].posX < cols)) continue;
+        if (sparks[i].pos > 0 && sparks[i].pos < rowsQ16) {
+          if (SEGMENT.is2D() && !(sparks[i].posX >= 0 && sparks[i].posX < colsQ16)) continue;
           unsigned prog = sparks[i].col;
           uint32_t spColor = (SEGMENT.palette) ? SEGMENT.color_wheel(sparks[i].colIndex) : SEGCOLOR(0);
           CRGBW c = BLACK; //HeatColor(sparks[i].col);
@@ -3853,12 +3844,12 @@ void mode_exploding_fireworks(void)
             c.g = qsub8(c.g, cooling);
             c.b = qsub8(c.b, cooling * 2);
           }
-          if (SEGMENT.is2D()) SEGMENT.setPixelColorXY(int(sparks[i].posX), rows - int(sparks[i].pos) - 1, c);
-          else                SEGMENT.setPixelColor(int(sparks[i].posX) ? rows - int(sparks[i].pos) - 1 : int(sparks[i].pos), c);
+          if (SEGMENT.is2D()) SEGMENT.setPixelColorXY(int(sparks[i].posX >> 16), int(rows - (sparks[i].pos >> 16) - 1), c);
+          else                SEGMENT.setPixelColor((sparks[i].posX >> 16) ? int(rows - (sparks[i].pos >> 16) - 1) : int(sparks[i].pos >> 16), c);
         }
       }
       if (SEGMENT.check3) SEGMENT.blur(16);
-      *dying_gravity *= .8f; // as sparks burn out they fall slower
+      *dying_gravity = (*dying_gravity * 205) / 256; // * 0.8: as sparks burn out they fall slower
     } else {
       SEGENV.aux0 = 6 + hw_random8(10); //wait for this many frames
     }
@@ -3894,13 +3885,13 @@ void mode_drip(void)
 
       unsigned numDrops = 1 + (SEGMENT.intensity >> 6); // 255>>6 = 3
 
-      float gravity = -0.0005f - (SEGMENT.speed/50000.0f);
-      gravity *= max(1, (int)SEGLEN-1);
+      int32_t gravity = -((int32_t)(((uint32_t)max(1, (int)SEGLEN - 1) * (25U + SEGMENT.speed) * 671U) >> 9)); // Q16.16
+      if (gravity == 0) gravity = -1;
       int sourcedrop = 12;
 
       for (unsigned j=0;j<numDrops;j++) {
         if (drops[j].colIndex == 0) { //init
-          drops[j].pos = SEGLEN-1;    // start at end
+          drops[j].pos = (int32_t)(SEGLEN-1) << 16; // start at end
           drops[j].vel = 0;           // speed
           drops[j].col = sourcedrop;  // brightness
           drops[j].colIndex = 1;      // drop state (0 init, 1 forming, 2 falling, 5 bouncing)
@@ -3909,7 +3900,7 @@ void mode_drip(void)
         SEGMENT.setPixelColor(indexToVStrip(SEGLEN-1, stripNr), color_blend(BLACK,SEGCOLOR(0), uint8_t(sourcedrop)));// water source
         if (drops[j].colIndex==1) {
           if (drops[j].col>255) drops[j].col=255;
-          SEGMENT.setPixelColor(indexToVStrip(uint16_t(drops[j].pos), stripNr), color_blend(BLACK,SEGCOLOR(0),uint8_t(drops[j].col)));
+          SEGMENT.setPixelColor(indexToVStrip((uint16_t)(drops[j].pos >> 16), stripNr), color_blend(BLACK,SEGCOLOR(0),uint8_t(drops[j].col)));
 
           drops[j].col += map(SEGMENT.speed, 0, 255, 1, 6); // swelling
 
@@ -3925,7 +3916,7 @@ void mode_drip(void)
             drops[j].vel += gravity;           // gravity is negative
 
             for (int i=1;i<7-drops[j].colIndex;i++) { // some minor math so we don't expand bouncing droplets
-              unsigned pos = constrain(unsigned(drops[j].pos) +i, 0, SEGLEN-1); //this is BAD, returns a pos >= SEGLEN occasionally
+              unsigned pos = constrain((unsigned)(drops[j].pos >> 16) + i, 0U, (unsigned)(SEGLEN-1)); //this is BAD, returns a pos >= SEGLEN occasionally
               SEGMENT.setPixelColor(indexToVStrip(pos, stripNr), color_blend(BLACK,SEGCOLOR(0),uint8_t(drops[j].col/i))); //spread pixel with fade while falling
             }
 
@@ -4059,10 +4050,14 @@ void mode_plasma(void) {
   unsigned thisPhase = beatsin8_t(6+SEGENV.aux0,-64,64);
   unsigned thatPhase = beatsin8_t(7+SEGENV.aux0,-64,64);
 
-  for (unsigned i = 0; i < SEGLEN; i++) {   // For each of the LED's in the strand, set color &  brightness based on a wave as follows:
-    unsigned colorIndex = cubicwave8((i*(2+ 3*(SEGMENT.speed >> 5))+thisPhase) & 0xFF)/2   // factor=23 // Create a wave and add a phase change and add another wave with its own phase change.
-                              + cos8_t((i*(1+ 2*(SEGMENT.speed >> 5))+thatPhase) & 0xFF)/2;  // factor=15 // Hey, you can even change the frequencies if you wish.
-    unsigned thisBright = qsub8(colorIndex, beatsin8_t(7,0, (128 - (SEGMENT.intensity>>1))));
+  uint8_t brightSub = beatsin8_t(7, 0, (128 - (SEGMENT.intensity >> 1)));
+  unsigned speedShift = SEGMENT.speed >> 5;
+  unsigned freq1 = 2 + 3 * speedShift;
+  unsigned freq2 = 1 + 2 * speedShift;
+  for (unsigned i = 0; i < SEGLEN; i++) {   // For each of the LED's in the strand, set color & brightness based on a wave as follows:
+    unsigned colorIndex = (cubicwave8((i * freq1 + thisPhase) & 0xFF) >> 1)
+                        + (cos8_t((i * freq2 + thatPhase) & 0xFF) >> 1);
+    unsigned thisBright = qsub8(colorIndex, brightSub);
     SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(colorIndex, false, PALETTE_SOLID_WRAP, 0, thisBright));
   }
 }
@@ -4084,28 +4079,22 @@ void mode_percent(void) {
   if (SEGMENT.speed == 255) size = 255;
 
   if (percent <= 100) {
+    uint32_t flatCol = SEGMENT.check1 ? SEGMENT.color_from_palette(map(percent, 0, 100, 0, 255), false, false, 0) : 0;
     for (unsigned i = 0; i < SEGLEN; i++) {
-    	if (i < SEGENV.aux1) {
-        if (SEGMENT.check1)
-          SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(map(percent,0,100,0,255), false, false, 0));
-        else
-          SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0));
-    	}
-    	else {
+      if (i < SEGENV.aux1) {
+        SEGMENT.setPixelColor(i, SEGMENT.check1 ? flatCol : SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0));
+      } else {
         SEGMENT.setPixelColor(i, SEGCOLOR(1));
-    	}
+      }
     }
   } else {
+    uint32_t flatCol = SEGMENT.check1 ? SEGMENT.color_from_palette(map(percent, 100, 200, 255, 0), false, false, 0) : 0;
     for (unsigned i = 0; i < SEGLEN; i++) {
-    	if (i < (SEGLEN - SEGENV.aux1)) {
+      if (i < (SEGLEN - SEGENV.aux1)) {
         SEGMENT.setPixelColor(i, SEGCOLOR(1));
-    	}
-    	else {
-        if (SEGMENT.check1)
-          SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(map(percent,100,200,255,0), false, false, 0));
-        else
-          SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0));
-    	}
+      } else {
+        SEGMENT.setPixelColor(i, SEGMENT.check1 ? flatCol : SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0));
+      }
     }
   }
 
@@ -4231,16 +4220,26 @@ void mode_pacifica()
   // Clear out the LED array to a dim background blue-green
   //SEGMENT.fill(132618);
 
-  unsigned basethreshold = beatsin8_t( 9, 55, 65);
-  unsigned wave = beat8( 7 );
+  const unsigned basethreshold = beatsin8_t(9, 55, 65);
+  unsigned wave = beat8(7);
+  const uint16_t ws1 = beatsin16_t(3, 11 * 256, 14 * 256);
+  const uint16_t ws2 = beatsin16_t(4,  6 * 256,  9 * 256);
+  const uint8_t  br1 = beatsin8_t(10, 70, 130);
+  const uint8_t  br2 = beatsin8_t(17, 40,  80);
+  const uint8_t  br3 = beatsin8_t(9,  10,  38);
+  const uint8_t  br4 = beatsin8_t(8,  10,  28);
+  const uint16_t io1 = (uint16_t)(0 - beat16(301));
+  const uint16_t io2 = beat16(401);
+  const uint16_t io3 = (uint16_t)(0 - beat16(503));
+  const uint16_t io4 = beat16(601);
 
   for (unsigned i = 0; i < SEGLEN; i++) {
     CRGB c = CRGB(2, 6, 10);
     // Render each of four layers, with different scales and speeds, that vary over time
-    c += pacifica_one_layer(i, pacifica_palette_1, sCIStart1, beatsin16_t(3, 11 * 256, 14 * 256), beatsin8_t(10, 70, 130), 0-beat16(301));
-    c += pacifica_one_layer(i, pacifica_palette_2, sCIStart2, beatsin16_t(4,  6 * 256,  9 * 256), beatsin8_t(17, 40,  80),   beat16(401));
-    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart3,                         6 * 256 , beatsin8_t(9, 10,38)   , 0-beat16(503));
-    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart4,                         5 * 256 , beatsin8_t(8, 10,28)   ,   beat16(601));
+    c += pacifica_one_layer(i, pacifica_palette_1, sCIStart1, ws1,     br1, io1);
+    c += pacifica_one_layer(i, pacifica_palette_2, sCIStart2, ws2,     br2, io2);
+    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart3, 6 * 256, br3, io3);
+    c += pacifica_one_layer(i, pacifica_palette_3, sCIStart4, 5 * 256, br4, io4);
 
     // Add extra 'white' to areas where the four layers of light have lined up brightly
     unsigned threshold = scale8( sin8_t( wave), 20) + basethreshold;
@@ -4497,12 +4496,12 @@ static const char _data_FX_MODE_CHUNCHUN[] PROGMEM = "Chunchun@!,Gap size;!,!;!"
 #endif
 
 #ifdef WLED_PS_DONT_REPLACE_1D_FX
-//13 bytes
+//12 bytes
 typedef struct Spotlight {
-  float speed;
-  uint8_t colorIdx;
-  int16_t position;
   unsigned long lastUpdateTime;
+  int16_t position;
+  int8_t period; // signed inverse speed (+/-4..49)
+  uint8_t colorIdx;
   uint8_t width;
   uint8_t type;
 } spotlight;
@@ -4533,31 +4532,31 @@ void mode_dancing_shadows(void)
   for (size_t i = 0; i < numSpotlights; i++) {
     if (!initialize) {
       // advance the position of the spotlight
-      int delta = (float)(time - spotlights[i].lastUpdateTime) *
-                  (spotlights[i].speed * ((1.0 + SEGMENT.speed)/100.0));
+      int delta = (int)(((int32_t)(time - spotlights[i].lastUpdateTime) * (1 + SEGMENT.speed)) /
+                        ((int32_t)spotlights[i].period * 100));
 
       if (abs(delta) >= 1) {
         spotlights[i].position += delta;
         spotlights[i].lastUpdateTime = time;
       }
 
-      respawn = (spotlights[i].speed > 0.0 && spotlights[i].position > (int)(SEGLEN + 2))
-             || (spotlights[i].speed < 0.0 && spotlights[i].position < -(spotlights[i].width + 2));
+      respawn = (spotlights[i].period > 0 && spotlights[i].position > (int)(SEGLEN + 2))
+             || (spotlights[i].period < 0 && spotlights[i].position < -(spotlights[i].width + 2));
     }
 
     if (initialize || respawn) {
       spotlights[i].colorIdx = hw_random8();
       spotlights[i].width = hw_random8(1, 10);
 
-      spotlights[i].speed = 1.0/hw_random8(4, 50);
+      spotlights[i].period = (int8_t)hw_random8(4, 50);
 
       if (initialize) {
         spotlights[i].position = hw_random16(SEGLEN);
-        spotlights[i].speed *= hw_random8(2) ? 1.0 : -1.0;
+        if (!hw_random8(2)) spotlights[i].period = -spotlights[i].period;
       } else {
         if (hw_random8(2)) {
           spotlights[i].position = SEGLEN + spotlights[i].width;
-          spotlights[i].speed *= -1.0;
+          spotlights[i].period = -spotlights[i].period;
         }else {
           spotlights[i].position = -spotlights[i].width;
         }
@@ -5062,11 +5061,14 @@ static const char _data_FX_MODE_PERLINMOVE[] PROGMEM = "Perlin Move@!,# of pixel
 /////////////////////////
 // Uses beatsin8() + phase shifting. By: Andrew Tuline
 void mode_wavesins(void) {
-
+  uint8_t baseBeat = beat8(SEGMENT.speed);
+  uint8_t low = SEGMENT.custom1;
+  uint8_t range = (uint8_t)(low + SEGMENT.custom2) - low;
+  uint8_t phaseStep = SEGMENT.custom3 << 3; // custom3 is reduced resolution slider
+  uint8_t briBase = strip.now >> 2;
   for (unsigned i = 0; i < SEGLEN; i++) {
-    uint8_t bri = sin8_t(strip.now/4 + i * SEGMENT.intensity);
-    uint8_t index = beatsin8_t(SEGMENT.speed, SEGMENT.custom1, SEGMENT.custom1+SEGMENT.custom2, 0, i * (SEGMENT.custom3<<3)); // custom3 is reduced resolution slider
-    //SEGMENT.setPixelColor(i, ColorFromPalette(SEGPALETTE, index, bri, LINEARBLEND));
+    uint8_t bri = sin8_t(briBase + i * SEGMENT.intensity);
+    uint8_t index = low + scale8(sin8_t(baseBeat + (uint8_t)(i * phaseStep)), range);
     SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(index, false, PALETTE_SOLID_WRAP, 0, bri));
   }
 } // mode_waveins()
@@ -5339,21 +5341,21 @@ void mode_2DAnalogClock(void) {                  // By Andras Fekete (bandi13)
   unsigned minutesInDay = minute(localTime);
   unsigned secondsInDay = second(localTime);
 
-  float hourAngle = radians(30.0f * (hoursInDay + minutesInDay / 60.0f) - 90.0f);
+  uint16_t hourAngle = (uint16_t)(((hoursInDay * 60U + minutesInDay) * 65536U) / 720U - 16384U);
   int hourLen = radius / 2;
-  int hourX = centerX + hourLen * cos_t(hourAngle);
-  int hourY = centerY + hourLen * sin_t(hourAngle);
+  int hourX = ((int32_t)centerX * 32767 + (int32_t)hourLen * cos16_t(hourAngle)) / 32767;
+  int hourY = ((int32_t)centerY * 32767 + (int32_t)hourLen * sin16_t(hourAngle)) / 32767;
 
-  float minuteAngle = radians(6.0f * (minutesInDay + secondsInDay / 60.0f) - 90.0f);
+  uint16_t minuteAngle = (uint16_t)(((minutesInDay * 60U + secondsInDay) * 65536U) / 3600U - 16384U);
   int minuteLen = (radius * 7) / 10;
-  int minuteX = centerX + minuteLen * cos_t(minuteAngle);
-  int minuteY = centerY + minuteLen * sin_t(minuteAngle);
+  int minuteX = ((int32_t)centerX * 32767 + (int32_t)minuteLen * cos16_t(minuteAngle)) / 32767;
+  int minuteY = ((int32_t)centerY * 32767 + (int32_t)minuteLen * sin16_t(minuteAngle)) / 32767;
 
   if (SEGMENT.check1) {
-    float secondAngle = radians(6.0f * secondsInDay - 90.0f);
+    uint16_t secondAngle = (uint16_t)((secondsInDay * 65536U) / 60U - 16384U);
     int secondLen = (radius * 9) / 10;
-    int secondX = centerX + secondLen * cos_t(secondAngle);
-    int secondY = centerY + secondLen * sin_t(secondAngle);
+    int secondX = ((int32_t)centerX * 32767 + (int32_t)secondLen * cos16_t(secondAngle)) / 32767;
+    int secondY = ((int32_t)centerY * 32767 + (int32_t)secondLen * sin16_t(secondAngle)) / 32767;
     SEGMENT.drawLine(centerX, centerY, secondX, secondY, SEGCOLOR(2) != BLACK ? SEGCOLOR(2) : BLUE, soft);
   }
 
@@ -5414,11 +5416,14 @@ void mode_2DColoredBursts() {              // By: ldirko   https://editor.soulma
 
   SEGENV.aux0++;  // hue
   SEGMENT.fadeToBlackBy(40 - SEGMENT.check2 * 8);
+  unsigned spd = SEGMENT.speed >> 4;
+  unsigned x1 = beatsin8_t(2 + spd, 0, cols - 1);
+  unsigned x2 = beatsin8_t(1 + spd, 0, rows - 1);
+  uint8_t baseY1 = beat8(5 + spd);
+  uint8_t baseY2 = beat8(3 + spd);
   for (size_t i = 0; i < numLines; i++) {
-    unsigned x1 = beatsin8_t(2 + SEGMENT.speed/16, 0, (cols - 1));
-    unsigned x2 = beatsin8_t(1 + SEGMENT.speed/16, 0, (rows - 1));
-    unsigned y1 = beatsin8_t(5 + SEGMENT.speed/16, 0, (cols - 1), 0, i * 24);
-    unsigned y2 = beatsin8_t(3 + SEGMENT.speed/16, 0, (rows - 1), 0, i * 48 + 64);
+    unsigned y1 = scale8(sin8_t(baseY1 + (uint8_t)(i * 24)), cols - 1);
+    unsigned y2 = scale8(sin8_t(baseY2 + (uint8_t)(i * 48 + 64)), rows - 1);
     uint32_t color = ColorFromPalette(SEGPALETTE, i * 255 / numLines + (SEGENV.aux0&0xFF), 255, LINEARBLEND);
 
     unsigned xsteps = abs(int(x1) - int(y1)) + 1;
@@ -5454,9 +5459,17 @@ void mode_2Ddna(void) {         // dna originally by by ldirko at https://pasteb
   const int rows = SEG_H;
 
   SEGMENT.fadeToBlackBy(64);
+  uint8_t yBase = beat8(SEGMENT.speed >> 3);
+  uint8_t briBase = beat8(5);
+  uint8_t hueBase = strip.now / 17;
   for (int i = 0; i < cols; i++) {
-    SEGMENT.setPixelColorXY(i, beatsin8_t(SEGMENT.speed/8, 0, rows-1, 0, i*4    ), ColorFromPalette(SEGPALETTE, i*5+strip.now/17, beatsin8_t(5, 55, 255, 0, i*10), LINEARBLEND));
-    SEGMENT.setPixelColorXY(i, beatsin8_t(SEGMENT.speed/8, 0, rows-1, 0, i*4+128), ColorFromPalette(SEGPALETTE, i*5+128+strip.now/17, beatsin8_t(5, 55, 255, 0, i*10+128), LINEARBLEND));
+    uint8_t y1 = scale8(sin8_t(yBase + (uint8_t)(i * 4)), rows - 1);
+    uint8_t y2 = scale8(sin8_t(yBase + (uint8_t)(i * 4 + 128)), rows - 1);
+    uint8_t b1 = 55 + scale8(sin8_t(briBase + (uint8_t)(i * 10)), 200);
+    uint8_t b2 = 55 + scale8(sin8_t(briBase + (uint8_t)(i * 10 + 128)), 200);
+    uint8_t h = (uint8_t)(i * 5) + hueBase;
+    SEGMENT.setPixelColorXY(i, y1, ColorFromPalette(SEGPALETTE, h, b1, LINEARBLEND));
+    SEGMENT.setPixelColorXY(i, y2, ColorFromPalette(SEGPALETTE, h + 128, b2, LINEARBLEND));
   }
   SEGMENT.blur(SEGMENT.intensity / (8 - (SEGMENT.check1 * 2)), SEGMENT.check1);
 } // mode_2Ddna()
@@ -5481,23 +5494,25 @@ void mode_2DDNASpiral() {               // By: ldirko  https://editor.soulmateli
   uint32_t ms = strip.now / 20;
   SEGMENT.fadeToBlackBy(135);
 
+  uint8_t b1 = beat8(speeds);
+  uint8_t b2 = beat8(speeds - 7);
+  uint32_t hueStep = (128U << 8) / (unsigned)rows;
   for (int i = 0; i < rows; i++) {
-    int x  = beatsin8_t(speeds, 0, cols - 1, 0, i * freq) + beatsin8_t(speeds - 7, 0, cols - 1, 0, i * freq + 128);
-    int x1 = beatsin8_t(speeds, 0, cols - 1, 0, 128 + i * freq) + beatsin8_t(speeds - 7, 0, cols - 1, 0, 128 + 64 + i * freq);
-    unsigned hue = (i * 128 / rows) + ms;
     // skip every 4th row every now and then (fade it more)
-    if ((i + ms / 8) & 3) {
+    if (((unsigned)i + (ms >> 3)) & 3) {
       // draw a gradient line between x and x1
-      x = x / 2; x1 = x1 / 2;
+      uint8_t ph = (uint8_t)(i * freq);
+      int x  = (scale8(sin8_t(b1 + ph), cols - 1) + scale8(sin8_t(b2 + ph + 128), cols - 1)) >> 1;
+      int x1 = (scale8(sin8_t(b1 + ph + 128), cols - 1) + scale8(sin8_t(b2 + ph + 192), cols - 1)) >> 1;
+      uint32_t col = ColorFromPalette(SEGPALETTE, ((i * hueStep) >> 8) + ms, 255, LINEARBLEND);
       unsigned steps = abs(x - x1) + 1;
-      bool positive = (x1 >= x);                         // direction of drawing
-      for (size_t k = 1; k <= steps; k++) {
-        unsigned rate = k * 255 / steps;
-        //unsigned dx = lerp8by8(x, x1, rate);
-        unsigned dx = positive? (x + k-1) : (x - k+1);   // behaves the same as "lerp8by8" but does not create holes
-        //SEGMENT.setPixelColorXY(dx, i, ColorFromPalette(SEGPALETTE, hue, 255, LINEARBLEND).nscale8_video(rate));
-        SEGMENT.addPixelColorXY(dx, i, ColorFromPalette(SEGPALETTE, hue, 255, LINEARBLEND)); // use setPixelColorXY for different look
-        SEGMENT.fadePixelColorXY(dx, i, rate);
+      uint32_t rateStep = (255U << 8) / steps;
+      int dir = (x1 >= x) ? 1 : -1;
+      int dx = x;
+      uint32_t rateAcc = rateStep;
+      for (size_t k = 1; k <= steps; k++, dx += dir, rateAcc += rateStep) {
+        SEGMENT.addPixelColorXY(dx, i, col);
+        SEGMENT.fadePixelColorXY(dx, i, rateAcc >> 8);
       }
       SEGMENT.setPixelColorXY(x, i, DARKSLATEGRAY);
       SEGMENT.setPixelColorXY(x1, i, WHITE);
@@ -5521,15 +5536,18 @@ void mode_2DDrift() {              // By: Stepko   https://editor.soulmatelights
   const int rowsCenter = (rows>>1) + (rows%2);
 
   SEGMENT.fadeToBlackBy(128);
-  const float maxDim = MAX(cols, rows)/2;
-  unsigned long t = strip.now / (32 - (SEGMENT.speed>>3));
-  unsigned long t_20 = t/20; // softhack007: pre-calculating this gives about 10% speedup
-  for (float i = 1.0f; i < maxDim; i += 0.25f) {
-    float angle = radians(t * (maxDim - i));
-    int mySin = sin_t(angle) * i;
-    int myCos = cos_t(angle) * i;
-    SEGMENT.setPixelColorXY(colsCenter + mySin, rowsCenter + myCos, ColorFromPalette(SEGPALETTE, (i * 20) + t_20, 255, LINEARBLEND));
-    if (SEGMENT.check1) SEGMENT.setPixelColorXY(colsCenter + myCos, rowsCenter + mySin, ColorFromPalette(SEGPALETTE, (i * 20) + t_20, 255, LINEARBLEND));
+  int maxDim4 = (MAX(cols, rows) >> 1) * 4; // quarter-pixel units (matches float step 0.25f)
+  uint32_t t = strip.now / (32 - (SEGMENT.speed >> 3));
+  uint8_t t_20 = t / 20;
+  // 1 degree in 16-bit phase = 65536 / 360 = 182.044; in quarter-steps = 182.044 / 4 = 45.511 ~= 2913 >> 6
+  uint32_t tPhaseQ6 = t * 2913U;
+  for (int i4 = 4; i4 < maxDim4; i4++) {
+    uint16_t angle = (uint16_t)((tPhaseQ6 * (uint32_t)(maxDim4 - i4)) >> 6);
+    int mySin = ((int32_t)sin16_t(angle) * i4) / (32768 * 4);
+    int myCos = ((int32_t)cos16_t(angle) * i4) / (32768 * 4);
+    uint32_t col = ColorFromPalette(SEGPALETTE, (uint8_t)(i4 * 5) + t_20, 255, LINEARBLEND);
+    SEGMENT.setPixelColorXY(colsCenter + mySin, rowsCenter + myCos, col);
+    if (SEGMENT.check1) SEGMENT.setPixelColorXY(colsCenter + myCos, rowsCenter + mySin, col);
   }
   SEGMENT.blur(SEGMENT.intensity>>(3 - SEGMENT.check2), SEGMENT.check2);
 } // mode_2DDrift()
@@ -5580,10 +5598,11 @@ void mode_2DFrizzles(void) {                 // By: Stepko https://editor.soulma
   const int rows = SEG_H;
 
   SEGMENT.fadeToBlackBy(16 + SEGMENT.check1 * 10);
+  uint32_t col = ColorFromPalette(SEGPALETTE, beatsin8_t(12, 0, 255), 255, LINEARBLEND);
   for (size_t i = 8; i > 0; i--) {
     SEGMENT.addPixelColorXY(beatsin8_t(SEGMENT.speed/8 + i, 0, cols - 1),
                             beatsin8_t(SEGMENT.intensity/8 - i, 0, rows - 1),
-                            ColorFromPalette(SEGPALETTE, beatsin8_t(12, 0, 255), 255, LINEARBLEND));
+                            col);
   }
   SEGMENT.blur(SEGMENT.custom1 >> (3 + SEGMENT.check1), SEGMENT.check1);
 } // mode_2DFrizzles()
@@ -5760,9 +5779,12 @@ void mode_2DHiphotic() {                        //  By: ldirko  https://editor.s
   const int rows = SEG_H;
   const uint32_t a = strip.now / ((SEGMENT.custom3>>1)+1);
 
+  uint32_t a3 = a / 3;
+  uint32_t a4 = a >> 2;
   for (int x = 0; x < cols; x++) {
+    const uint8_t xTerm = cos8_t(((x * SEGMENT.speed) >> 4) + a3) + a;
     for (int y = 0; y < rows; y++) {
-      SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(sin8_t(cos8_t(x * SEGMENT.speed/16 + a / 3) + sin8_t(y * SEGMENT.intensity/16 + a / 4) + a), false, PALETTE_SOLID_WRAP, 0));
+      SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(sin8_t(xTerm + sin8_t(((y * SEGMENT.intensity) >> 4) + a4)), false, PALETTE_SOLID_WRAP, 0));
     }
   }
 } // mode_2DHiphotic()
@@ -6004,37 +6026,37 @@ void mode_2Dmetaballs(void) {   // Metaballs by Stefan Petrick. Cannot have one 
   int y1 = beatsin8_t(28 * speed, 0, rows-1);
   int baseDist = (max(cols, rows) <= 32) ? 1000 : (max(cols, rows) <= 48) ? 1800: 4800; // use larger distance calibration for big panels
 
+  uint32_t bgColor = SEGMENT.color_from_palette(0, false, PALETTE_SOLID_WRAP, 0);
   for (int y = 0; y < rows; y++) {
+    unsigned dy1 = (unsigned)abs(y - y1), dy1Sq = dy1 * dy1;
+    unsigned dy2 = (unsigned)abs(y - y2), dy2Sq = dy2 * dy2;
+    unsigned dy3 = (unsigned)abs(y - y3), dy3Sq = dy3 * dy3;
     for (int x = 0; x < cols; x++) {
-      // calculate distances of the 3 points from actual pixel
-      // and add them together with weightening
-      unsigned dx = abs(x - x1);
-      unsigned dy = abs(y - y1);
-      unsigned dist = 2 * sqrt32_bw((dx * dx) + (dy * dy));
+      // calculate distances of the 3 points from actual pixel and add them together with weighting
+      unsigned dx = (unsigned)abs(x - x1);
+      unsigned dist = 2 * sqrt32_bw(dx * dx + dy1Sq);
 
-      dx = abs(x - x2);
-      dy = abs(y - y2);
-      dist += sqrt32_bw((dx * dx) + (dy * dy));
+      dx = (unsigned)abs(x - x2);
+      dist += sqrt32_bw(dx * dx + dy2Sq);
 
-      dx = abs(x - x3);
-      dy = abs(y - y3);
-      dist += sqrt32_bw((dx * dx) + (dy * dy));
+      dx = (unsigned)abs(x - x3);
+      dist += sqrt32_bw(dx * dx + dy3Sq);
 
       // inverse result
       int color = dist ? baseDist / dist : 255;
 
-      // map color between thresholds
-      if (color > 0 and color < 60) {
-        SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(map(color * 9, 9, 531, 0, 255), false, PALETTE_SOLID_WRAP, 0));
+      // map color between thresholds: map(color*9, 9, 531, 0, 255) == (color - 1) * 255 / 58
+      if (color > 0 && color < 60) {
+        SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(((unsigned)(color - 1) * 1126U) >> 8, false, PALETTE_SOLID_WRAP, 0));
       } else {
-        SEGMENT.setPixelColorXY(x, y, SEGMENT.color_from_palette(0, false, PALETTE_SOLID_WRAP, 0));
+        SEGMENT.setPixelColorXY(x, y, bgColor);
       }
-      // show the 3 points, too
-      SEGMENT.setPixelColorXY(x1, y1, WHITE);
-      SEGMENT.setPixelColorXY(x2, y2, WHITE);
-      SEGMENT.setPixelColorXY(x3, y3, WHITE);
     }
   }
+  // show the 3 points, too
+  SEGMENT.setPixelColorXY(x1, y1, WHITE);
+  SEGMENT.setPixelColorXY(x2, y2, WHITE);
+  SEGMENT.setPixelColorXY(x3, y3, WHITE);
 } // mode_2Dmetaballs()
 static const char _data_FX_MODE_2DMETABALLS[] PROGMEM = "Metaballs@!;;!;2";
 
@@ -6084,12 +6106,15 @@ void mode_2DPlasmaball(void) {                   // By: Stepko https://editor.so
   // cache for inner loop noise, so we avoid calculating the same values for each row
   for (int j = 0; j < rows; j++) noisebuf[j] = perlin8(t, j * noiseInterval, t);
 
+  uint8_t palIdx = beat8(5);
   for (int i = 0; i < cols; i++) {
     unsigned colNoise = perlin8(i * noiseInterval, t, t);
-    int yShift = map(colNoise, 0, 255, 0, rows-1);        // column-driven wobble moves lines vertically
+    unsigned yn = colNoise * (unsigned)(rows - 1);
+    int yShift = (int)((yn + 1U + (yn >> 8)) >> 8);              // exact map(colNoise, 0, 255, 0, rows-1)
+    uint32_t colColor = ColorFromPalette(SEGPALETTE, palIdx, colNoise, LINEARBLEND);
     for (int j = 0; j < rows; j++) {
-      unsigned rowNoise = noisebuf[j];                    // use cached noise - 50% speedup
-      int xShift = map(rowNoise, 0, 255, 0, cols-1);      // row-driven wobble moves lines horizontally
+      unsigned xn = (unsigned)noisebuf[j] * (unsigned)(cols - 1);
+      int xShift = (int)((xn + 1U + (xn >> 8)) >> 8);            // exact map(rowNoise, 0, 255, 0, cols-1)
       // position relative to the panel center (plus wobble)
       int dx = i + xShift - cols;
       int dy = j + yShift - rows;
@@ -6098,7 +6123,7 @@ void mode_2DPlasmaball(void) {                   // By: Stepko https://editor.so
                    (abs(dx + dy + 1) < 2) ||
                    (dx == 0) || (dx == -1) ||
                    (dy == 0) || (dy == -1);
-      if (isLit) SEGMENT.addPixelColorXY(i, j, ColorFromPalette(SEGPALETTE, beat8(5), colNoise, LINEARBLEND)); // optimization: only add non-black pixels 
+      if (isLit) SEGMENT.addPixelColorXY(i, j, colColor);
     }
   }
   SEGMENT.blur(SEGMENT.custom2>>5);
@@ -6123,8 +6148,7 @@ void mode_2DPolarLights(void) {        // By: Kostyantyn Matviyevskyy  https://e
   }
 
   // size-based mappings
-  float adjustHeight = (rows > 32) ? 12.0f * 32.0f / rows : mapf(max(rows, 8), 8, 32, 28, 12); // scale height inversely for larger matrices
-  unsigned adjustHeight256 = adjustHeight * 256.0f;                                            // speedup for in inner loop
+  unsigned adjustHeight256 = (rows > 32) ? (12U * 32U * 256U) / rows : (unsigned)map(max(rows, 8), 8, 32, 28 * 256, 12 * 256); // scale height inversely for larger matrices
 
   unsigned adjScale = (cols > 64) ? (112 * 64) / cols : map(max(cols, 8), 8, 64, 310, 63);     // reduced scaling on larger matrices
   adjScale          = constrain(adjScale, 31, 310);                                            // keep scale in a meaningful range
@@ -6255,6 +6279,7 @@ void mode_2DSunradiation(void) {                   // By: ldirko https://editor.
   }
 
   int yindex = cols + 3;
+  const uint16_t heatScale = (256U * 128U) / (384U - SEGMENT.intensity); // 1 / (3 - intensity/128) in Q8
   int vly = -(rows / 2 + 1);
   for (int y = 0; y < rows; y++) {
     ++vly;
@@ -6268,7 +6293,7 @@ void mode_2DSunradiation(void) {                   // By: ldirko https://editor.
       int temp = difx * difx + dify * dify;
       int col = 255 - temp / magnify; // size adjusts to matrix dimensions
       if (col < 0) col = 0;
-      SEGMENT.setPixelColorXY(x, y, HeatColor(col / (3.0f-(float)(SEGMENT.intensity)/128.f)));
+      SEGMENT.setPixelColorXY(x, y, HeatColor((col * heatScale) >> 8));
     }
     yindex += (cols + 2);
   }
@@ -6289,24 +6314,26 @@ void mode_2Dtartan(void) {          // By: Elliott Kember  https://editor.soulma
     SEGMENT.fill(BLACK);
   }
 
-  uint8_t hue, bri;
-  size_t intensity;
   int offsetX = beatsin16_t(3, -360, 360);
   int offsetY = beatsin16_t(2, -360, 360);
-  int sharpness = SEGMENT.custom3 / 8; // 0-3
-
+  int hueScale = beatsin16_t(10, 1, 10);
+  int sharpness = SEGMENT.custom3 >> 3; // 0-3
   for (int x = 0; x < cols; x++) {
+    uint8_t xHue = (uint8_t)(x * hueScale + offsetY);
+    uint8_t xBri = sin8_t(((x * SEGMENT.speed) >> 1) + offsetX);
+    size_t xInt = xBri;
+    for (int i = 0; i < sharpness; i++) xInt *= xBri;
+    xInt >>= 8 * sharpness;
+    uint32_t xCol = ColorFromPalette(SEGPALETTE, xHue, xInt, LINEARBLEND);
+
     for (int y = 0; y < rows; y++) {
-      hue = x * beatsin16_t(10, 1, 10) + offsetY;
-      intensity = bri = sin8_t(x * SEGMENT.speed/2 + offsetX);
-      for (int i=0; i<sharpness; i++) intensity *= bri;
-      intensity >>= 8*sharpness;
-      SEGMENT.setPixelColorXY(x, y, ColorFromPalette(SEGPALETTE, hue, intensity, LINEARBLEND));
-      hue = y * 3 + offsetX;
-      intensity = bri = sin8_t(y * SEGMENT.intensity/2 + offsetY);
-      for (int i=0; i<sharpness; i++) intensity *= bri;
-      intensity >>= 8*sharpness;
-      SEGMENT.addPixelColorXY(x, y, ColorFromPalette(SEGPALETTE, hue, intensity, LINEARBLEND));
+      uint8_t yHue = (uint8_t)(y * 3 + offsetX);
+      uint8_t yBri = sin8_t(((y * SEGMENT.intensity) >> 1) + offsetY);
+      size_t yInt = yBri;
+      for (int i = 0; i < sharpness; i++) yInt *= yBri;
+      yInt >>= 8 * sharpness;
+      SEGMENT.setPixelColorXY(x, y, xCol);
+      SEGMENT.addPixelColorXY(x, y, ColorFromPalette(SEGPALETTE, yHue, yInt, LINEARBLEND));
     }
   }
 } // mode_2DTartan()
@@ -6482,8 +6509,9 @@ void mode_2Dghostrider(void) {
     CRGB color = CRGB::White;
     SEGMENT.wu_pixel(lighter->gPosX * 256 / 10, lighter->gPosY * 256 / 10, color);
 
-    lighter->gPosX += lighter->Vspeed * sin_t(radians(lighter->gAngle));
-    lighter->gPosY += lighter->Vspeed * cos_t(radians(lighter->gAngle));
+    uint16_t gAng16 = (uint16_t)(((uint64_t)(uint16_t)lighter->gAngle * 11930465ULL) >> 16);
+    lighter->gPosX = ((int32_t)lighter->gPosX * 32767 + (int32_t)lighter->Vspeed * sin16_t(gAng16)) / 32767;
+    lighter->gPosY = ((int32_t)lighter->gPosY * 32767 + (int32_t)lighter->Vspeed * cos16_t(gAng16)) / 32767;
     lighter->gAngle += lighter->angleSpeed;
     if (lighter->gPosX < 0)               lighter->gPosX = (cols - 1) * 10;
     if (lighter->gPosX > (cols - 1) * 10) lighter->gPosX = 0;
@@ -6505,8 +6533,9 @@ void mode_2Dghostrider(void) {
         lighter->time[i] = 0;
         lighter->reg[i] = false;
       } else {
-        lighter->lightersPosX[i] += -7 * sin_t(radians(lighter->Angle[i]));
-        lighter->lightersPosY[i] += -7 * cos_t(radians(lighter->Angle[i]));
+        uint16_t lAng16 = (uint16_t)(((uint64_t)(uint16_t)lighter->Angle[i] * 11930465ULL) >> 16);
+        lighter->lightersPosX[i] = ((int32_t)lighter->lightersPosX[i] * 32767 - 7 * (int32_t)sin16_t(lAng16)) / 32767;
+        lighter->lightersPosY[i] = ((int32_t)lighter->lightersPosY[i] * 32767 - 7 * (int32_t)cos16_t(lAng16)) / 32767;
       }
       SEGMENT.wu_pixel(lighter->lightersPosX[i] * 256 / 10, lighter->lightersPosY[i] * 256 / 10, ColorFromPalette(SEGPALETTE, (256 - lighter->time[i])));
     }
@@ -6528,9 +6557,9 @@ void mode_2Dfloatingblobs(void) {
   const int rows = SEG_H;
 
   typedef struct Blob {
-    float x[MAX_BLOBS], y[MAX_BLOBS];
-    float sX[MAX_BLOBS], sY[MAX_BLOBS]; // speed
-    float r[MAX_BLOBS];
+    int32_t x[MAX_BLOBS], y[MAX_BLOBS];   // Q16.16 fixed-point
+    int32_t sX[MAX_BLOBS], sY[MAX_BLOBS]; // speed in Q16.16
+    int32_t r[MAX_BLOBS];                 // radius in Q16.16
     bool grow[MAX_BLOBS];
     byte color[MAX_BLOBS];
   } blob_t;
@@ -6540,20 +6569,25 @@ void mode_2Dfloatingblobs(void) {
   if (!SEGENV.allocateData(sizeof(blob_t))) FX_FALLBACK_STATIC; //allocation failed
   blob_t *blob = reinterpret_cast<blob_t*>(SEGENV.data);
 
+  const int32_t speedDiv = 256 - SEGMENT.speed;
+  const int32_t maxXQ16  = (int32_t)(cols - 1) << 16;
+  const int32_t maxYQ16  = (int32_t)(rows - 1) << 16;
+  const int32_t maxRQ16  = std::min((int32_t)cols << 14, (int32_t)(2 << 16));
+
   if (SEGENV.aux0 != cols || SEGENV.aux1 != rows) {
     SEGENV.aux0 = cols; // re-initialise if virtual size changes
     SEGENV.aux1 = rows;
     //SEGMENT.fill(BLACK);
     for (size_t i = 0; i < MAX_BLOBS; i++) {
-      blob->r[i]  = hw_random8(1, cols>8 ? (cols/4) : 2);
-      blob->sX[i] = (float) hw_random8(3, cols) / (float)(256 - SEGMENT.speed); // speed x
-      blob->sY[i] = (float) hw_random8(3, rows) / (float)(256 - SEGMENT.speed); // speed y
-      blob->x[i]  = hw_random8(0, cols-1);
-      blob->y[i]  = hw_random8(0, rows-1);
+      blob->r[i]  = (int32_t)hw_random8(1, cols>8 ? (cols/4) : 2) << 16;
+      blob->sX[i] = ((int32_t)hw_random8(3, cols) << 16) / speedDiv; // speed x
+      blob->sY[i] = ((int32_t)hw_random8(3, rows) << 16) / speedDiv; // speed y
+      blob->x[i]  = (int32_t)hw_random8(0, cols-1) << 16;
+      blob->y[i]  = (int32_t)hw_random8(0, rows-1) << 16;
       blob->color[i] = hw_random8();
-      blob->grow[i]  = (blob->r[i] < 1.f);
-      if (blob->sX[i] == 0) blob->sX[i] = 1;
-      if (blob->sY[i] == 0) blob->sY[i] = 1;
+      blob->grow[i]  = (blob->r[i] < 65536);
+      if (blob->sX[i] == 0) blob->sX[i] = 65536;
+      if (blob->sY[i] == 0) blob->sY[i] = 65536;
     }
   }
 
@@ -6564,47 +6598,48 @@ void mode_2Dfloatingblobs(void) {
   for (size_t i = 0; i < Amount; i++) {
     if (colorTick) blob->color[i] += 4; // slowly change color
     // change radius if needed
+    int32_t maxSpeed = std::max(std::abs(blob->sX[i]), std::abs(blob->sY[i]));
+    int32_t rStep = (int32_t)(((int64_t)maxSpeed * 3277) >> 16); // * 0.05
     if (blob->grow[i]) {
       // enlarge radius until it is >= 4
-      blob->r[i] += (fabsf(blob->sX[i]) > fabsf(blob->sY[i]) ? fabsf(blob->sX[i]) : fabsf(blob->sY[i])) * 0.05f;
-      if (blob->r[i] >= MIN(cols/4.f,2.f)) {
+      blob->r[i] += rStep;
+      if (blob->r[i] >= maxRQ16) {
         blob->grow[i] = false;
       }
     } else {
       // reduce radius until it is < 1
-      blob->r[i] -= (fabsf(blob->sX[i]) > fabsf(blob->sY[i]) ? fabsf(blob->sX[i]) : fabsf(blob->sY[i])) * 0.05f;
-      if (blob->r[i] < 1.f) {
+      blob->r[i] -= rStep;
+      if (blob->r[i] < 65536) {
         blob->grow[i] = true;
       }
     }
     uint32_t c = SEGMENT.color_from_palette(blob->color[i], false, false, 0);
-    if (blob->r[i] > 1.f) SEGMENT.fillCircle(roundf(blob->x[i]), roundf(blob->y[i]), roundf(blob->r[i]), c);
-    else                  SEGMENT.setPixelColorXY((int)roundf(blob->x[i]), (int)roundf(blob->y[i]), c);
+    if (blob->r[i] > 65536) SEGMENT.fillCircle((blob->x[i] + 32768) >> 16, (blob->y[i] + 32768) >> 16, (blob->r[i] + 32768) >> 16, c);
+    else                    SEGMENT.setPixelColorXY(int((blob->x[i] + 32768) >> 16), int((blob->y[i] + 32768) >> 16), c);
     // move x
-    if (blob->x[i] + blob->r[i] >= cols - 1) blob->x[i] += (blob->sX[i] * ((cols - 1 - blob->x[i]) / blob->r[i] + 0.005f));
-    else if (blob->x[i] - blob->r[i] <= 0)   blob->x[i] += (blob->sX[i] * (blob->x[i] / blob->r[i] + 0.005f));
-    else                                     blob->x[i] += blob->sX[i];
+    const int32_t rDiv8 = std::max(blob->r[i] >> 8, (int32_t)1);
+    if (blob->x[i] + blob->r[i] >= maxXQ16)     blob->x[i] += (int32_t)(((int64_t)blob->sX[i] * ((((maxXQ16 - blob->x[i]) << 8) / rDiv8) + 328)) >> 16);
+    else if (blob->x[i] - blob->r[i] <= 0)      blob->x[i] += (int32_t)(((int64_t)blob->sX[i] * (((blob->x[i] << 8) / rDiv8) + 328)) >> 16);
+    else                                        blob->x[i] += blob->sX[i];
     // move y
-    if (blob->y[i] + blob->r[i] >= rows - 1) blob->y[i] += (blob->sY[i] * ((rows - 1 - blob->y[i]) / blob->r[i] + 0.005f));
-    else if (blob->y[i] - blob->r[i] <= 0)   blob->y[i] += (blob->sY[i] * (blob->y[i] / blob->r[i] + 0.005f));
-    else                                     blob->y[i] += blob->sY[i];
+    if (blob->y[i] + blob->r[i] >= maxYQ16)     blob->y[i] += (int32_t)(((int64_t)blob->sY[i] * ((((maxYQ16 - blob->y[i]) << 8) / rDiv8) + 328)) >> 16);
+    else if (blob->y[i] - blob->r[i] <= 0)      blob->y[i] += (int32_t)(((int64_t)blob->sY[i] * (((blob->y[i] << 8) / rDiv8) + 328)) >> 16);
+    else                                        blob->y[i] += blob->sY[i];
     // bounce x
-    if (blob->x[i] < 0.01f) {
-      blob->sX[i] = (float)hw_random8(3, cols) / (256 - SEGMENT.speed);
-      blob->x[i]  = 0.01f;
-    } else if (blob->x[i] > (float)cols - 1.01f) {
-      blob->sX[i] = (float)hw_random8(3, cols) / (256 - SEGMENT.speed);
-      blob->sX[i] = -blob->sX[i];
-      blob->x[i]  = (float)cols - 1.01f;
+    if (blob->x[i] < 655) {
+      blob->sX[i] = ((int32_t)hw_random8(3, cols) << 16) / speedDiv;
+      blob->x[i]  = 655;
+    } else if (blob->x[i] > maxXQ16 - 655) {
+      blob->sX[i] = -(((int32_t)hw_random8(3, cols) << 16) / speedDiv);
+      blob->x[i]  = maxXQ16 - 655;
     }
     // bounce y
-    if (blob->y[i] < 0.01f) {
-      blob->sY[i] = (float)hw_random8(3, rows) / (256 - SEGMENT.speed);
-      blob->y[i]  = 0.01f;
-    } else if (blob->y[i] > (float)rows - 1.01f) {
-      blob->sY[i] = (float)hw_random8(3, rows) / (256 - SEGMENT.speed);
-      blob->sY[i] = -blob->sY[i];
-      blob->y[i]  = (float)rows - 1.01f;
+    if (blob->y[i] < 655) {
+      blob->sY[i] = ((int32_t)hw_random8(3, rows) << 16) / speedDiv;
+      blob->y[i]  = 655;
+    } else if (blob->y[i] > maxYQ16 - 655) {
+      blob->sY[i] = -(((int32_t)hw_random8(3, rows) << 16) / speedDiv);
+      blob->y[i]  = maxYQ16 - 655;
     }
   }
   SEGMENT.blur(SEGMENT.custom1>>2);
@@ -6818,16 +6853,18 @@ void mode_2Ddriftrose(void) {
   const int cols = SEG_W;
   const int rows = SEG_H;
 
-  const float CX = (cols-cols%2)/2.f - .5f;
-  const float CY = (rows-rows%2)/2.f - .5f;
-  const float L = min(cols, rows) / 2.f;
+  int32_t cxQ8 = ((int32_t)(cols - (cols & 1)) * 128) - 128; // (CX) * 256
+  int32_t cyQ8 = ((int32_t)(rows - (rows & 1)) * 128) - 128; // (CY) * 256
+  uint8_t L2 = (uint8_t)min(cols, rows);                     // L * 2
 
-  SEGMENT.fadeToBlackBy(32+(SEGMENT.speed>>3));
+  SEGMENT.fadeToBlackBy(32 + (SEGMENT.speed >> 3));
   for (size_t i = 1; i < 37; i++) {
-    float angle = radians(i * 10);
-    uint32_t x = (CX + (sin_t(angle) * (beatsin8_t(i, 0, L*2)-L))) * 255.f;
-    uint32_t y = (CY + (cos_t(angle) * (beatsin8_t(i, 0, L*2)-L))) * 255.f;
-    if(SEGMENT.palette == 0) SEGMENT.wu_pixel(x, y, CHSV(i * 10, 255, 255));
+    uint16_t angle = (uint16_t)(i * 1820U + (i >> 1));       // i * 10 deg in 16-bit turns (65536/36 = 1820.44)
+    // r2 = 2 * (beatsin8_t(i, 0, L2) - L2/2) = 2 * beatsin - L2 (in half-pixels)
+    int32_t r2 = ((int32_t)beatsin8_t(i, 0, L2) << 1) - (int32_t)L2;
+    uint32_t x = (uint32_t)(cxQ8 + (((int32_t)sin16_t(angle) * r2) >> 8));
+    uint32_t y = (uint32_t)(cyQ8 + (((int32_t)cos16_t(angle) * r2) >> 8));
+    if (SEGMENT.palette == 0) SEGMENT.wu_pixel(x, y, CHSV(i * 10, 255, 255));
     else SEGMENT.wu_pixel(x, y, ColorFromPalette(SEGPALETTE, i * 10));
   }
   SEGMENT.blur(SEGMENT.intensity >> 4, SEGMENT.check1);
@@ -6844,10 +6881,10 @@ void mode_2Dplasmarotozoom() {
   const int cols = SEG_W;
   const int rows = SEG_H;
 
-  unsigned dataSize = SEGMENT.length() + sizeof(float);
+  unsigned dataSize = SEGMENT.length() + sizeof(uint32_t);
   if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
-  float *a = reinterpret_cast<float*>(SEGENV.data);
-  byte *plasma = reinterpret_cast<byte*>(SEGENV.data+sizeof(float));
+  uint32_t *a = reinterpret_cast<uint32_t*>(SEGENV.data);
+  byte *plasma = reinterpret_cast<byte*>(SEGENV.data + sizeof(uint32_t));
 
   unsigned ms = strip.now/15;  
 
@@ -6860,21 +6897,22 @@ void mode_2Dplasmarotozoom() {
     }
   }
 
-  // rotozoom
-  float f       = (sin_t(*a/2)+((128-SEGMENT.intensity)/128.0f)+1.1f)/1.5f;  // scale factor
-  float kosinus = cos_t(*a) * f;
-  float sinus   = sin_t(*a) * f;
-  for (int i = 0; i < cols; i++) {
-    float u1 = i * kosinus;
-    float v1 = i * sinus;
-    for (int j = 0; j < rows; j++) {
-        size_t u = abs(int(u1 - j * sinus)) % cols;
-        size_t v = abs(int(v1 + j * kosinus)) % rows;
-        SEGMENT.setPixelColorXY(i, j, SEGMENT.color_from_palette(plasma[v*cols+u], false, PALETTE_SOLID_WRAP, 255));
+  // rotozoom (Q16.16 fixed-point stepping using sin16_t/cos16_t; 0 floats)
+  const uint16_t a16     = (uint16_t)(*a >> 8); // 2^16 = 2*PI
+  const uint16_t halfA16 = (uint16_t)(*a >> 9); // a / 2 (continuous across uint32_t wrap)
+  const int32_t  fQ14    = (((int32_t)sin16_t(halfA16) + ((128 - (int32_t)SEGMENT.intensity) << 8) + 36045) * 10923) >> 15; // scale factor in Q14
+  const int32_t  cosFix  = ((int32_t)cos16_t(a16) * fQ14) >> 13; // Q16.16
+  const int32_t  sinFix  = ((int32_t)sin16_t(a16) * fQ14) >> 13; // Q16.16
+  int32_t u1 = 0, v1 = 0;
+  for (int i = 0; i < cols; i++, u1 += cosFix, v1 += sinFix) {
+    int32_t uAcc = u1, vAcc = v1;
+    for (int j = 0; j < rows; j++, uAcc -= sinFix, vAcc += cosFix) {
+      size_t u = (size_t)(abs(uAcc) >> 16) % cols;
+      size_t v = (size_t)(abs(vAcc) >> 16) % rows;
+      SEGMENT.setPixelColorXY(i, j, SEGMENT.color_from_palette(plasma[v * cols + u], false, PALETTE_SOLID_WRAP, 255));
     }
   }
-  *a -= 0.03f + float(SEGENV.speed-128)*0.0002f;  // rotation speed
-  if(*a < -6283.18530718f) *a += 6283.18530718f; // 1000*2*PI, protect sin/cos from very large input float values (will give wrong results)
+  *a -= (uint32_t)(80105 + ((int32_t)SEGENV.speed - 128) * 534); // rotation speed (wraps cleanly at 2^32)
 }
 static const char _data_FX_MODE_2DPLASMAROTOZOOM[] PROGMEM = "Rotozoomer@!,Scale,,,,Alt;;!;2;pal=54";
 
@@ -7019,11 +7057,15 @@ void mode_2DWaverly(void) {
       thisVal /= 32; // reduce intensity of perlin8()
       thisVal *= volumeSmth;
     }
-    int thisMax = map(thisVal, 0, 512, 0, rows);
-
-    for (int j = 0; j < thisMax; j++) {
-      SEGMENT.addPixelColorXY(i, j, ColorFromPalette(SEGPALETTE, map(j, 0, thisMax, 250, 0), 255, LINEARBLEND));
-      SEGMENT.addPixelColorXY((cols - 1) - i, (rows - 1) - j, ColorFromPalette(SEGPALETTE, map(j, 0, thisMax, 250, 0), 255, LINEARBLEND));
+    int thisMax = (int)((thisVal * (unsigned)rows) >> 9);
+    if (thisMax > 0) {
+      uint32_t palStep = (250U << 8) / (unsigned)thisMax;
+      uint32_t palAcc = 250U << 8;
+      for (int j = 0; j < thisMax; j++, palAcc -= palStep) {
+        uint32_t col = ColorFromPalette(SEGPALETTE, palAcc >> 8, 255, LINEARBLEND);
+        SEGMENT.addPixelColorXY(i, j, col);
+        SEGMENT.addPixelColorXY((cols - 1) - i, (rows - 1) - j, col);
+      }
     }
   }
   if (SEGMENT.check3) SEGMENT.blur(16, cols*rows < 100);
@@ -7064,13 +7106,13 @@ void mode_gravcenter_base(unsigned mode) {
   float segmentSampleAvg = volumeSmth * (float)SEGMENT.intensity / 255.0f;
 
   if(mode == 2) { //Gravimeter
-    segmentSampleAvg *= 0.25; // divide by 4, to compensate for later "sensitivity" upscaling
-    mySampleAvg = mapf(segmentSampleAvg*2.0, 0, 64, 0, (SEGLEN-1)); // map to pixels availeable in current segment
+    segmentSampleAvg *= 0.25f; // divide by 4, to compensate for later "sensitivity" upscaling
+    mySampleAvg = mapf(segmentSampleAvg*2.0f, 0.0f, 64.0f, 0.0f, (float)(SEGLEN-1)); // map to pixels availeable in current segment
     tempsamp = constrain(mySampleAvg,0,SEGLEN-1);       // Keep the sample from overflowing.
   }
   else { // Gravcenter or Gravcentric or Gravfreq
     segmentSampleAvg *= 0.125f; // divide by 8, to compensate for later "sensitivity" upscaling
-    mySampleAvg = mapf(segmentSampleAvg*2.0, 0.0f, 32.0f, 0.0f, (float)SEGLEN/2.0f); // map to pixels availeable in current segment
+    mySampleAvg = mapf(segmentSampleAvg*2.0f, 0.0f, 32.0f, 0.0f, (float)SEGLEN/2.0f); // map to pixels availeable in current segment
     tempsamp = constrain(mySampleAvg, 0, SEGLEN/2);     // Keep the sample from overflowing.
   }
 
@@ -7175,7 +7217,7 @@ void mode_juggles(void) {                   // Juggles. By Andrew Tuline.
   float   volumeSmth   = *(float*)  um_data->u_data[0];
 
   SEGMENT.fade_out(224); // 6.25%
-  uint8_t my_sampleAgc = fmax(fmin(volumeSmth, 255.0), 0);
+  uint8_t my_sampleAgc = fmaxf(fminf(volumeSmth, 255.0f), 0.0f);
 
   for (size_t i=0; i<SEGMENT.intensity/32+1U; i++) {
     // if SEGLEN equals 1, we will always set color to the first and only pixel, but the effect is still good looking
@@ -7232,8 +7274,8 @@ void mode_midnoise(void) {                  // Midnoise. By Andrew Tuline.
   SEGMENT.fade_out(SEGMENT.speed);
   SEGMENT.fade_out(SEGMENT.speed);
 
-  float tmpSound2 = volumeSmth * (float)SEGMENT.intensity / 256.0;  // Too sensitive.
-  tmpSound2 *= (float)SEGMENT.intensity / 128.0;              // Reduce sensitivity/length.
+  float tmpSound2 = volumeSmth * (float)SEGMENT.intensity / 256.0f; // Too sensitive.
+  tmpSound2 *= (float)SEGMENT.intensity / 128.0f;             // Reduce sensitivity/length.
 
   unsigned maxLen = mapf(tmpSound2, 0, 127, 0, SEGLEN/2);
   if (maxLen >SEGLEN/2) maxLen = SEGLEN/2;
@@ -7260,16 +7302,20 @@ void mode_noisefire(void) {                 // Noisefire. By Andrew Tuline.
                                       CRGB::Yellow,     CRGB::Orange,     CRGB::Yellow,  CRGB::Yellow);
 
   um_data_t *um_data = getAudioData();
-  float   volumeSmth   = *(float*)  um_data->u_data[0];
+  float volumeSmth = *(float*)um_data->u_data[0];
 
   if (SEGENV.call == 0) SEGMENT.fill(BLACK);
 
-  for (unsigned i = 0; i < SEGLEN; i++) {
-    unsigned index = perlin8(i*SEGMENT.speed/64,strip.now*SEGMENT.speed/64*SEGLEN/255);  // X location is constant, but we move along the Y at the rate of millis(). By Andrew Tuline.
-    index = (255 - i*256/SEGLEN) * index/(256-SEGMENT.intensity);                       // Now we need to scale index so that it gets blacker as we get close to one of the ends.
-                                                                                        // This is a simple y=mx+b equation that's been scaled. index/128 is another scaling.
+  uint8_t bri = (uint8_t)(volumeSmth * 2.0f);
+  uint32_t yPos = ((strip.now * SEGMENT.speed) >> 6) * SEGLEN / 255;
+  // pre calculate reciprocals to avoid division in the hot loop (ESP8266 optimization)
+  uint32_t lenRecip = SEGLEN ? ((256U << 16) / SEGLEN) : 0;
+  uint32_t intRecip = (1U << 16) / (256U - SEGMENT.intensity);
 
-    SEGMENT.setPixelColor(i, ColorFromPalette(myPal, index, volumeSmth*2, LINEARBLEND)); // Use my own palette.
+  for (unsigned i = 0; i < SEGLEN; i++) {
+    unsigned index = perlin8((i * SEGMENT.speed) >> 6, yPos);           // X location is constant, but we move along the Y at the rate of millis(). By Andrew Tuline.
+    index = ((255U - ((i * lenRecip) >> 16)) * index * intRecip) >> 16; // Now we need to scale index so that it gets blacker as we get close to one of the ends.
+    SEGMENT.setPixelColor(i, ColorFromPalette(myPal, index, bri, LINEARBLEND));
   }
 } // mode_noisefire()
 static const char _data_FX_MODE_NOISEFIRE[] PROGMEM = "Noisefire@!,!;;;01v;m12=2,si=0"; // Circle, Beatsin
@@ -7288,7 +7334,7 @@ void mode_noisemeter(void) {                // Noisemeter. By Andrew Tuline.
   uint8_t fadeRate = map(SEGMENT.speed,0,255,200,254);
   SEGMENT.fade_out(fadeRate);
 
-  float tmpSound2 = volumeRaw * 2.0 * (float)SEGMENT.intensity / 255.0;
+  float tmpSound2 = volumeRaw * 2.0f * (float)SEGMENT.intensity / 255.0f;
   unsigned maxLen = mapf(tmpSound2, 0, 255, 0, SEGLEN); // map to pixels availeable in current segment              // Still a bit too sensitive.
   if (maxLen < 0) maxLen = 0;
   if (maxLen > SEGLEN) maxLen = SEGLEN;
@@ -7973,7 +8019,7 @@ void mode_2DAkemi(void) {
       case 5: faceColor.r *= normalFactor; faceColor.g *= normalFactor; faceColor.b *= normalFactor; color=faceColor; break; //normal face 0x0094FF
       case 4: color = faceColor; break; //dark face 0x007DC6
       case 7: color = SEGCOLOR(2) > 0 ? SEGCOLOR(2) : 0xFFFFFF; break; //eyes and mouth default white
-      case 8: if (base > 0.4) {soundColor.r *= base; soundColor.g *= base; soundColor.b *= base; color=soundColor;} else color = armsAndLegsColor; break;
+      case 8: if (base > 0.4f) {soundColor.r *= base; soundColor.g *= base; soundColor.b *= base; color=soundColor;} else color = armsAndLegsColor; break;
       default: color = BLACK; break;
     }
 
@@ -8035,6 +8081,12 @@ void mode_2Ddistortionwaves() {
   for (int x = 0; x < cols; x++) {
     xoffs += scale;
     unsigned yoffs = 0;
+    uint8_t xcosR = SEGMENT.check3 ? 0 : cos8_t(((x<<3)+a )&255);
+    uint8_t xcosG = SEGMENT.check3 ? 0 : cos8_t(((x<<3)-a2)&255);
+    uint8_t xcosB = SEGMENT.check3 ? 0 : cos8_t(((x<<3)+a3)&255);
+    unsigned dxSq  = (xoffs - cx)  * (xoffs - cx);
+    unsigned dx1Sq = (xoffs - cx1) * (xoffs - cx1);
+    unsigned dx2Sq = (xoffs - cx2) * (xoffs - cx2);
 
     for (int y = 0; y < rows; y++) {
        yoffs += scale;
@@ -8045,14 +8097,14 @@ void mode_2Ddistortionwaves() {
         gdistort = cos8_t (((x+y)*8+a3+32)&255)>>1;
         bdistort = cos8_t (((x+y)*8+a+64)&255)>>1;
       } else {
-        rdistort = cos8_t((cos8_t(((x<<3)+a )&255)+cos8_t(((y<<3)-a2)&255)+a3   )&255)>>1;
-        gdistort = cos8_t((cos8_t(((x<<3)-a2)&255)+cos8_t(((y<<3)+a3)&255)+a+32 )&255)>>1;
-        bdistort = cos8_t((cos8_t(((x<<3)+a3)&255)+cos8_t(((y<<3)-a) &255)+a2+64)&255)>>1;
+        rdistort = cos8_t((xcosR+cos8_t(((y<<3)-a2)&255)+a3   )&255)>>1;
+        gdistort = cos8_t((xcosG+cos8_t(((y<<3)+a3)&255)+a+32 )&255)>>1;
+        bdistort = cos8_t((xcosB+cos8_t(((y<<3)-a) &255)+a2+64)&255)>>1;
       }
 
-      byte valueR = rdistort + ((a- ( ((xoffs - cx)  * (xoffs - cx)  + (yoffs - cy)  * (yoffs - cy))>>7  ))<<1);
-      byte valueG = gdistort + ((a2-( ((xoffs - cx1) * (xoffs - cx1) + (yoffs - cy1) * (yoffs - cy1))>>7 ))<<1);
-      byte valueB = bdistort + ((a3-( ((xoffs - cx2) * (xoffs - cx2) + (yoffs - cy2) * (yoffs - cy2))>>7 ))<<1);
+      byte valueR = rdistort + ((a- ( (dxSq  + (yoffs - cy)  * (yoffs - cy))>>7  ))<<1);
+      byte valueG = gdistort + ((a2-( (dx1Sq + (yoffs - cy1) * (yoffs - cy1))>>7 ))<<1);
+      byte valueB = bdistort + ((a3-( (dx2Sq + (yoffs - cy2) * (yoffs - cy2))>>7 ))<<1);
 
       valueR = cos8_t(valueR);
       valueG = cos8_t(valueG);
@@ -8063,7 +8115,7 @@ void mode_2Ddistortionwaves() {
         SEGMENT.setPixelColorXY(x, y, RGBW32(valueR, valueG, valueB, 0));
       } else {
         // use palette
-        uint8_t brightness = (valueR + valueG + valueB) / 3;
+        uint8_t brightness = ((unsigned)(valueR + valueG + valueB) * 43691U) >> 17; // (x * 43691U) >> 17 = x/3 without using slow division
         if(SEGMENT.check1) { // map brightness to palette index
           SEGMENT.setPixelColorXY(x, y, ColorFromPalette(SEGPALETTE, brightness, 255, LINEARBLEND_NOWRAP));
         } else {
@@ -10050,7 +10102,7 @@ void mode_particleFireworks1D(void) {
       PartSys->sources[0].minLife = 180;
       PartSys->sources[0].maxLife = SEGMENT.check2 ? 700 : 240; // exhaust particle life
       PartSys->sources[0].source.x = SEGENV.aux0 * PartSys->maxX; // start from bottom or top
-      uint32_t speed = sqrtf((gravity * ((PartSys->maxX >> 2) + hw_random16(PartSys->maxX >> 1))) >> 4); // set speed such that rocket explods in frame
+      uint32_t speed = sqrt32_bw((gravity * ((PartSys->maxX >> 2) + hw_random16(PartSys->maxX >> 1))) >> 4); // set speed such that rocket explods in frame
       PartSys->sources[0].source.vx = min(speed, (uint32_t)127);
       PartSys->sources[0].source.ttl = 4000;
       PartSys->sources[0].sat = 30; // low saturation exhaust
