@@ -25,7 +25,40 @@ Edit your environment in `platformio_override.ini`
 You can configure usermod using the Usermods settings page.
 Please enter GPIO pins for PIR or ultrasonic sensors (trigger and echo).
 If you use PIR sensor enter -1 for echo pin.
-Maximum distance for ultrasonic sensor can be configured as the time needed for an echo (see below).
+Maximum distance for ultrasonic sensor is configured in centimeters (see below).
+
+### Settings
+
+| Setting                         | Description                                                                                      | Default | Range      |
+|---------------------------------|--------------------------------------------------------------------------------------------------|---------|------------|
+| `enabled`                       | Enable or disable the usermod                                                                    | false   |            |
+| `segment-delay-ms`              | Delay between switching two consecutive steps, in milliseconds                                   | 150     | 10–10000   |
+| `on-time-s`                     | Time the stairs stay lit after the last sensor activity, in seconds                              | 30      | 10–900     |
+| `useTopUltrasoundSensor`        | Top sensor is an HC-SR04 ultrasonic sensor instead of a PIR                                      | false   |            |
+| `topPIRorTrigger_pin`           | GPIO of the top PIR sensor, or trigger pin of the top ultrasonic sensor                          | -1      |            |
+| `topPIRorTrigger_pin_invert`    | Invert the top PIR signal (for active-low sensors)                                               | false   |            |
+| `topEcho_pin`                   | Echo GPIO of the top ultrasonic sensor                                                           | -1      |            |
+| `useBottomUltrasoundSensor`     | Bottom sensor is an HC-SR04 ultrasonic sensor instead of a PIR                                   | false   |            |
+| `bottomPIRorTrigger_pin`        | GPIO of the bottom PIR sensor, or trigger pin of the bottom ultrasonic sensor                    | -1      |            |
+| `bottomPIRorTrigger_pin_invert` | Invert the bottom PIR signal (for active-low sensors)                                            | false   |            |
+| `bottomEcho_pin`                | Echo GPIO of the bottom ultrasonic sensor                                                        | -1      |            |
+| `top-dist-cm`                   | Maximum detection distance of the top ultrasonic sensor, in centimeters                          | 50      | 30–150     |
+| `bottom-dist-cm`                | Maximum detection distance of the bottom ultrasonic sensor, in centimeters                       | 50      | 30–150     |
+| `toggle-on-off`                 | Switch WLED power on when the stairs light up and off when they are dark                         | false   |            |
+| `enabled-sentinel`              | Keep the first and last step dimly lit while the stairs are off (see below)                      | false   |            |
+| `sentinel-dim-opacity`          | Opacity of the dimmed first and last step                                                        | 128     | 0–255      |
+
+Values outside the range are clamped when the settings are saved.
+
+### Sentinel lights
+
+With `enabled-sentinel` the first and the last active segment stay on at `sentinel-dim-opacity`
+while the stairs are off, so the start and the end of the stairs remain visible in the dark.
+When a swipe reaches them, they light up at full opacity and dim again after the off swipe.
+The opacity they had before is restored when the sentinel option or the usermod is disabled.
+
+If `toggle-on-off` is also enabled, switching WLED off at the end of the off swipe wins:
+the whole strip goes dark, including the sentinel steps.
 
 ## Hardware installation
 
@@ -42,6 +75,7 @@ You _may_ need to use 10k pull-down resistors on the selected PIR pins, dependin
 ## WLED configuration
 
 1. In the WLED UI, configure a segment for each step. The lowest step of the stairs is the lowest segment id.
+   The usermod animates all active segments, from the first to the last one.
 2. Save your segments into a preset.
 3. Ideally, add the preset in the config > LED setup menu to the "apply preset **n** at boot" setting.
 
@@ -71,7 +105,8 @@ The staircase settings and sensor states are inside the WLED "state" element:
             "enabled": true,
             "bottom-sensor": false,
             "top-sensor": false
-        },
+        }
+    }
 }
 ```
 
@@ -84,7 +119,7 @@ To disable the usermod:
 
 ```bash
 curl -X POST -H "Content-Type: application/json" \
-     -d {"staircase":{"enabled":false}} \
+     -d '{"staircase":{"enabled":false}}' \
      xxx.xxx.xxx.xxx/json/state
 ```
 
@@ -121,9 +156,13 @@ curl -X POST -H "Content-Type: application/json" \
      xxx.xxx.xxx.xxx/json/state
 ```
 
-**MQTT**
-You can publish a message with either `up` or `down` on topic `/swipe` to trigger animation.
+### MQTT
+
+You can publish a message with either `up` or `down` on topic `<device topic>/swipe` to trigger animation.
 You can also use `on` or `off` for enabling or disabling the usermod.
+
+Sensor changes are published as `on` or `off` on `<device topic>/motion/1` (bottom sensor)
+and `<device topic>/motion/0` (top sensor).
 
 Have fun with this usermod
 
@@ -136,3 +175,8 @@ Modifications @blazoncek
 2021-04
 
 - Adaptation for runtime configuration.
+
+2026-12
+
+- Sentinel option: keep the first and last step dimly lit while the stairs are off.
+- Restore segment state when the usermod is disabled.
