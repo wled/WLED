@@ -354,7 +354,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
   enum PresetSaveOperationState : uint8_t {
     PRESET_SAVE_OP_IDLE = 0, PRESET_SAVE_OP_WAIT_WLED, PRESET_SAVE_OP_WAIT_CACHE, PRESET_SAVE_OP_SUCCESS, PRESET_SAVE_OP_FAILED,
-    PRESET_SAVE_OP_REALTIME_BLOCKED };
+    PRESET_SAVE_OP_REALTIME_BLOCKED, PRESET_SAVE_OP_NO_CHANGE, PRESET_SAVE_OP_UNVERIFIED };
 
   PresetSaveOperationState presetSaveOperationState = PRESET_SAVE_OP_IDLE;
 
@@ -384,6 +384,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
   uint8_t presetOverwriteTargetId = 0;
   String presetOverwriteTargetName = "";
+  PresetFingerprint expectedOverwrite;
 
   bool presetSaveOperationIsOverwrite = false;
 
@@ -1465,8 +1466,53 @@ class CoreS3DisplayUsermod : public Usermod {
     return true;
   }
 
+  // Use JSON for readback because serializeState() emits colors as raw JSON.
+  bool hashOverwriteContent( uint8_t (&digest)[32] ) {
+    if ( pDoc->overflowed() || !pDoc->is<JsonObject>() ) return false;
+    const size_t size = measureJson( *pDoc );
+    auto* data = static_cast<char*>(p_malloc( size + 1 ));
+    if ( !data ) return false;
+    const bool ok = serializeJson( *pDoc, data, size + 1 ) == size &&
+                    mbedtls_sha256( reinterpret_cast<const uint8_t*>(data), size, digest, 0 ) == 0;
+    p_free( data );
+    return ok;
+  }
+
+  // The caller holds the JSON lock and has just read the verified destination.
+  PresetSaveOperationState queuePresetOverwrite() {
+    if ( isPresetSaveBlockedByRealtime() ) return PRESET_SAVE_OP_REALTIME_BLOCKED;
+
+    uint8_t storedDigest[32];
+    if ( !hashOverwriteContent( storedDigest ) ) return PRESET_SAVE_OP_FAILED;
+    JsonObject snapshot = pDoc->to<JsonObject>();
+    // Match the ordinary savePreset(id, name) snapshot in WLED's doSaveState().
+    serializeState( snapshot, true, true, true, false );
+    snapshot["n"] = presetSaveCandidateName.c_str();
+    if ( !hashOverwriteContent( expectedOverwrite.digest ) ) return PRESET_SAVE_OP_FAILED;
+    if ( memcmp( storedDigest, expectedOverwrite.digest, sizeof(storedDigest) ) == 0 ) {
+      return PRESET_SAVE_OP_NO_CHANGE;
+    }
+
+    // WLED queues the write and takes its own lock later in handlePresets().
+    const PresetSaveOperationState queued = queuePresetSaveIfAllowed();
+    if ( queued == PRESET_SAVE_OP_WAIT_WLED ) expectedOverwrite.id = presetSaveCandidateId;
+    return queued;
+  }
+
+  bool verifyPresetOverwriteResult() {
+    if ( !expectedOverwrite.id || expectedOverwrite.id != presetSaveCandidateId ) return false;
+    JSONBufferGuard guard(JSON_LOCK_PRESET_LOAD);
+    if ( !guard || presetNeedsSaving() ) return false;
+    if ( !readObjectFromFileUsingId( getPresetsFileName(), expectedOverwrite.id, pDoc ) ) return false;
+
+    uint8_t digest[32];
+    return hashOverwriteContent( digest ) &&
+           memcmp( digest, expectedOverwrite.digest, sizeof(digest) ) == 0;
+  }
+
   bool requestPresetOverwrite() {
     presetSaveOperationIsOverwrite = true;
+    expectedOverwrite.id = 0;
 
     presetSaveCandidateId = presetOverwriteTargetId;
 
@@ -1492,8 +1538,7 @@ class CoreS3DisplayUsermod : public Usermod {
       return false;
     }
 
-    // WLED queues the write here and takes its own lock later in handlePresets().
-    presetSaveOperationState = queuePresetSaveIfAllowed();
+    presetSaveOperationState = queuePresetOverwrite();
     guard.release();
 
     if ( presetSaveOperationState != PRESET_SAVE_OP_WAIT_WLED ) {
@@ -1501,8 +1546,8 @@ class CoreS3DisplayUsermod : public Usermod {
 
       drawPresetSaveOperationStatus();
 
+      if ( presetSaveOperationState == PRESET_SAVE_OP_NO_CHANGE ) return true;
       DEBUG_PRINTLN( F( "[CoreS3_Display] " "Preset overwrite could not be queued" ) );
-
       return false;
     }
 
@@ -1632,13 +1677,8 @@ class CoreS3DisplayUsermod : public Usermod {
         return;
       }
 
-      bool presetVerified = ( findPresetCacheIndex( presetSaveCandidateId ) >= 0 );
-
-      if ( presetVerified && presetSaveOperationIsOverwrite ) {
-        String verifiedName;
-
-        presetVerified = getCachedPresetName( presetSaveCandidateId, verifiedName ) && verifiedName == presetSaveCandidateName;
-      }
+      const bool presetVerified = presetSaveOperationIsOverwrite ? verifyPresetOverwriteResult()
+                                                                 : findPresetCacheIndex( presetSaveCandidateId ) >= 0;
 
       if (presetVerified) {
         presetSaveOperationState = PRESET_SAVE_OP_SUCCESS;
@@ -1652,7 +1692,7 @@ class CoreS3DisplayUsermod : public Usermod {
         DEBUG_PRINTF( "[CoreS3_Display] " "%s verified: %u (%s)\n", presetSaveOperationIsOverwrite ? "Preset overwrite" : "Preset save", presetSaveCandidateId, presetSaveCandidateName.c_str() );
       }
       else {
-        presetSaveOperationState = PRESET_SAVE_OP_FAILED;
+        presetSaveOperationState = presetSaveOperationIsOverwrite ? PRESET_SAVE_OP_UNVERIFIED : PRESET_SAVE_OP_FAILED;
 
         DEBUG_PRINTF( "[CoreS3_Display] " "%s verification failed: %u\n", presetSaveOperationIsOverwrite ? "Preset overwrite" : "Preset save", presetSaveCandidateId );
       }
@@ -1667,7 +1707,8 @@ class CoreS3DisplayUsermod : public Usermod {
     }
 
     if ( presetSaveOperationState == PRESET_SAVE_OP_SUCCESS || presetSaveOperationState == PRESET_SAVE_OP_FAILED ||
-         presetSaveOperationState == PRESET_SAVE_OP_REALTIME_BLOCKED ) {
+         presetSaveOperationState == PRESET_SAVE_OP_REALTIME_BLOCKED || presetSaveOperationState == PRESET_SAVE_OP_NO_CHANGE ||
+         presetSaveOperationState == PRESET_SAVE_OP_UNVERIFIED ) {
       if ( now - presetSaveResultStartMs < PRESET_SAVE_RESULT_HOLD_MS ) {
         return;
       }
@@ -1696,6 +1737,7 @@ class CoreS3DisplayUsermod : public Usermod {
       resetTouchGesture();
 
       if (completedOverwrite) {
+        expectedOverwrite.id = 0;
         presetOverwriteTargetId = 0;
 
         presetOverwriteTargetName = "";
@@ -5317,8 +5359,19 @@ class CoreS3DisplayUsermod : public Usermod {
 
       display.setTextColor( TFT_DARKGREY, TFT_BLACK );
 
-      display.drawString( "Preset cache verified", screenWidth / 2, 192 );
+      display.drawString( presetSaveOperationIsOverwrite ? "Saved content verified" : "Preset cache verified", screenWidth / 2, 192 );
 
+      return;
+    }
+
+    if ( presetSaveOperationState == PRESET_SAVE_OP_NO_CHANGE || presetSaveOperationState == PRESET_SAVE_OP_UNVERIFIED ) {
+      const bool noChange = presetSaveOperationState == PRESET_SAVE_OP_NO_CHANGE;
+      display.setTextColor( noChange ? TFT_YELLOW : TFT_RED, TFT_BLACK );
+      display.setTextSize( 2 );
+      display.drawString( noChange ? "NO CHANGE" : "SAVE NOT VERIFIED", screenWidth / 2, 108 );
+      display.setTextColor( TFT_WHITE, TFT_BLACK );
+      display.setTextSize( 1 );
+      display.drawString( noChange ? "Preset already matches" : "Check this preset in Web UI", screenWidth / 2, 150 );
       return;
     }
 
