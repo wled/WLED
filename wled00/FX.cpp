@@ -11332,91 +11332,100 @@ static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,
  * 5. Audio - reach of the pattern follows loudness; otherwise a timed pulse (fade in, 1.5 s hold, fade out, 0.5 s pause)
  * 6. Sensitivity - loudness gain 1..32; only used when Audio is checked
  * 7. Single-Slit Checkbox - when checked, the single slit pattern is used instead of the double slit pattern
+ *
+ * Fixed point: positions use 16384 = half segment, fringes and brightness use 256 = 1.0,
+ * angles use the sin16_t() scale (65536 = 2*pi).
  */
-constexpr float DS_FRINGES_MIN  = 1.0f;    // fewest fringe periods per half segment (Spots slider at 0)
-constexpr float DS_FRINGES_MAX  = 5.0f;    // most fringe periods per half segment (Spots slider at 255)
-constexpr float DS_MIN_FRINGE_PX = 4.0f;   // narrowest fringe period in pixels, lowers the maximum on short segments
-constexpr float DS_EDGE         = 0.15f;   // soft edge width of the fade fronts (fraction of half segment)
-constexpr float DS_SIDE_MIN     = 0.6f;    // outer spot brightness with the Intensity slider at 0
-static_assert(DS_EDGE > 0.0f, "DS_EDGE must be positive (used as divisor)");
-constexpr uint32_t DS_HOLD_MS   = 1500;    // timed mode: time at full reach
-constexpr uint32_t DS_PAUSE_MS  = 500;     // timed mode: dark time between pulses
-constexpr uint32_t DS_MIN_FADE_MS = 100;   // fastest fade (full travel center to edge)
-constexpr uint32_t DS_FADE_IN_MS_PER_STEP = 6; // Fade in time per slider step below max (higher slider = faster fade in)
-constexpr uint32_t DS_FADE_OUT_MS_PER_STEP = 5; // Fade out time per slider step below max (higher slider = faster fade out)
+constexpr int DS_ONE          = 16384;     // half segment length
+constexpr int DS_FRINGES_MIN  = 256;       // fewest fringe periods per half segment (1.0, Spots slider at 0)
+constexpr int DS_FRINGES_MAX  = 5 * 256;   // most fringe periods per half segment (5.0, Spots slider at 255)
+constexpr int DS_MIN_FRINGE_PX = 4;        // narrowest fringe period in pixels, lowers the maximum on short segments
+constexpr int DS_EDGE         = DS_ONE * 15 / 100; // soft edge width of the fade fronts (15% of half segment)
+static_assert(DS_EDGE > 0, "DS_EDGE must be positive (used as divisor)");
+constexpr int DS_EDGE_INV     = (256 << 10) / DS_EDGE; // avoids a division per pixel
+constexpr int DS_REACH_MAX    = DS_ONE + DS_EDGE;  // front position at which the soft edge has left the segment
+constexpr int DS_SIDE_MIN     = 154;       // outer spot brightness (60%) with the Intensity slider at 0
+constexpr int DS_SINC_SCALE   = 163;       // 2 * 256 / pi, scales sin16_t(phi) / (2 * phi) to 256 = 1.0
+constexpr int DS_HOLD_MS      = 1500;      // timed mode: time at full reach
+constexpr int DS_PAUSE_MS     = 500;       // timed mode: dark time between pulses
+constexpr int DS_MIN_FADE_MS  = 100;       // fastest fade (full travel center to edge)
+constexpr int DS_MAX_FRAME_MS = 2000;      // longest time step, longer than any fade; prevents overflow when moving the fronts
+constexpr int DS_FADE_IN_MS_PER_STEP = 6;  // Fade in time per slider step below max (higher slider = faster fade in)
+constexpr int DS_FADE_OUT_MS_PER_STEP = 5; // Fade out time per slider step below max (higher slider = faster fade out)
 
-typedef struct DiffractionState {
-  uint32_t lastTime;
-  float fin;
-  float fout;
-} diffractionState;
-
+// draws the single or double slit pattern between a fade in front and a fade out front, both moving outward
 void mode_diffraction(void) {
-  const bool singleSlit  = SEGMENT.check2;
+  const bool singleSlit = SEGMENT.check2;
   // single slit needs 3 pixels: with 2, both fall on the first dark band
   if (SEGLEN < 2 || (singleSlit && SEGLEN < 3)) FX_FALLBACK_STATIC;
-  if (!SEGENV.allocateData(sizeof(diffractionState))) FX_FALLBACK_STATIC; // allocation failed
-  diffractionState* st = reinterpret_cast<diffractionState*>(SEGENV.data);
-  if (SEGENV.call == 0) { st->lastTime = strip.now; st->fin = 0.0f; st->fout = 0.0f; }
 
-  const float DS_PI = 3.1415927f;
-  constexpr float REACH_MAX = 1.0f + DS_EDGE;  // front position at which the soft edge has left the segment
-  const uint32_t fadeInMs  = DS_MIN_FADE_MS + (255U - SEGMENT.speed) * DS_FADE_IN_MS_PER_STEP;
-  const uint32_t fadeOutMs = DS_MIN_FADE_MS + (255U - SEGMENT.intensity) * DS_FADE_OUT_MS_PER_STEP;
-  const uint32_t dt = strip.now - st->lastTime;
-  st->lastTime = strip.now;
+  // state: step = time of last frame, aux0 = fade in front, aux1 = fade out front
+  if (SEGENV.call == 0) SEGENV.step = strip.now;                           // aux0 and aux1 start at 0
+  const int dt = min<uint32_t>(strip.now - SEGENV.step, DS_MAX_FRAME_MS);
+  SEGENV.step = strip.now;
+  int fin  = SEGENV.aux0;
+  int fout = SEGENV.aux1;
 
-  // target reach 0..REACH_MAX
-  float target;
+  const int fadeInMs  = DS_MIN_FADE_MS + (255 - SEGMENT.speed) * DS_FADE_IN_MS_PER_STEP;
+  const int fadeOutMs = DS_MIN_FADE_MS + (255 - SEGMENT.intensity) * DS_FADE_OUT_MS_PER_STEP;
+
+  // target reach 0..DS_REACH_MAX
+  int target;
   if (SEGMENT.check1) { // If Audio is checked.
     um_data_t *um_data = getAudioData();
-    const float volumeSmth = *(float*)um_data->u_data[0];
-    target = constrain(volumeSmth * float(1 + SEGMENT.custom3) / 1024.0f, 0.0f, 1.0f) * REACH_MAX;  // sensitivity 0..31
+    const uint16_t volume = *(uint16_t*)um_data->u_data[1];                // volumeRaw (volumeSmth is a float)
+    target = (min(volume * (1 + SEGMENT.custom3), 1024) * DS_REACH_MAX) >> 10;  // sensitivity 0..31
   } else {
     const uint32_t onMs = fadeInMs + DS_HOLD_MS;
     const uint32_t period = onMs + fadeOutMs + DS_PAUSE_MS;
-    target = (strip.now % period) < onMs ? REACH_MAX : 0.0f;
+    target = (strip.now % period) < onMs ? DS_REACH_MAX : 0;
   }
 
   // move the fronts
-  if (target < st->fin) st->fout += REACH_MAX * dt / fadeOutMs;
+  if (target < fin) fout += DS_REACH_MAX * dt / fadeOutMs;
   else {
     // the target is back at or above the current reach: grow, and refill the center if a fade out was interrupted
-    st->fin = min(target, st->fin + REACH_MAX * dt / fadeInMs);
-    st->fout = max(0.0f, st->fout - REACH_MAX * dt / fadeInMs);
+    const int grow = DS_REACH_MAX * dt / fadeInMs;
+    fin  = min(target, fin + grow);
+    fout = max(0, fout - grow);
   }
-  if (st->fout >= st->fin + DS_EDGE) { st->fin = 0.0f; st->fout = 0.0f; }  // pattern gone, restart at the center
-  
-  // pattern geometry
-  const float center     = (SEGLEN - 1) * 0.5f;
-  const float invCenter  = 1.0f / center;
-  const float maxFringes = max(DS_FRINGES_MIN, min(DS_FRINGES_MAX, center / DS_MIN_FRINGE_PX));
-  const float fringes    = DS_FRINGES_MIN + (maxFringes - DS_FRINGES_MIN) * SEGMENT.custom1 / 255.0f;  // K, see header comment
-  const float sideLevel  = DS_SIDE_MIN + (1.0f - DS_SIDE_MIN) * SEGMENT.custom2 / 255.0f;
-  const float invEdge    = 1.0f / DS_EDGE;
+  if (fout >= fin + DS_EDGE) fin = fout = 0;  // pattern gone, restart at the center
+  SEGENV.aux0 = fin;
+  SEGENV.aux1 = fout;
 
-  for (unsigned i = 0; i < SEGLEN; i++) {
-    const float x = fabsf((float(i) - center) * invCenter);                // 0 at center, 1 at the segment ends
-    const float vis = constrain((st->fin - x) * invEdge, 0.0f, 1.0f) * constrain(1.0f + (x - st->fout) * invEdge, 0.0f, 1.0f);
+  // pattern geometry
+  const int last       = SEGLEN - 1;
+  const int xStep      = (DS_ONE << 10) / last;
+  const int maxFringes = constrain(last * 256 / (2 * DS_MIN_FRINGE_PX), DS_FRINGES_MIN, DS_FRINGES_MAX);
+  const int fringes    = DS_FRINGES_MIN + (maxFringes - DS_FRINGES_MIN) * SEGMENT.custom1 / 255;  // K, see header comment
+  const int sideLevel  = DS_SIDE_MIN + (256 - DS_SIDE_MIN) * SEGMENT.custom2 / 255;
+
+  // the pattern is symmetric: calculate one half and mirror it
+  for (int i = 0; i <= last / 2; i++) {
+    const int x = ((last - 2 * i) * xStep) >> 10;                          // 0 at center, DS_ONE at the segment ends
+    const int visIn  = constrain(((fin - x) * DS_EDGE_INV) >> 10, 0, 256);
+    const int visOut = constrain(256 + (((x - fout) * DS_EDGE_INV) >> 10), 0, 256);
+    const int vis = (visIn * visOut) >> 8;
     uint8_t lum = 0;
-    if (vis > 0.0f) {
-      const float phi = DS_PI * fringes * x;
-      const float c = singleSlit ? 1.0f : cos_approx(phi);                 // no two-slit interference with one slit
-      float envelope = 1.0f;                                               // central spot of the double slit, sinc(0) = 1
+    if (vis > 0) {
+      const int phi = (fringes * x) >> 7;                                  // pi = 32768
+      // double slit uses cos^2, single slit uses sin^2 (no two-slit interference with one slit)
+      const int wave = singleSlit ? sin16_t(phi) : cos16_t(phi);
+      int bright = (wave * wave + (1 << 21)) >> 22;                        // 0..256, rounded
       if (singleSlit) {
-        if (phi > DS_PI) {                                                 // outer spots
-          const float s = sin_approx(phi);
-          envelope = s * s * sideLevel;
-        } else if (phi > 0.001f) {                                         // central spot
-          envelope = sin_approx(phi) / phi;
-          envelope *= envelope;
+        if (phi > 32768) bright = (bright * sideLevel) >> 8;               // outer spots
+        else {                                                             // central spot, sinc(0) = 1
+          const int sinc = phi > 16 ? wave * DS_SINC_SCALE / (phi * 2) : 256;
+          bright = (sinc * sinc) >> 8;
         }
-      } else if (phi > DS_PI * 0.5f) {                                     // outer spots, the step is hidden in the first dark node
-        envelope = sideLevel;
+      } else if (phi > 16384) {                                            // outer spots, the step is hidden in the first dark node
+        bright = (bright * sideLevel) >> 8;
       }
-      lum = (uint8_t)constrain(int(c * c * envelope * vis * 255.0f), 0, 255);
+      lum = min((bright * vis * 255) >> 16, 255);                          // sinc can slightly exceed 1.0 near the center
     }
-    SEGMENT.setPixelColor(i, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0), lum));
+    for (int pos : {i, last - i}) {
+      SEGMENT.setPixelColor(pos, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(pos, true, PALETTE_SOLID_WRAP, 0), lum));
+    }
   }
 }
 static const char _data_FX_MODE_DIFFRACTION[] PROGMEM = "Slit Diffraction@Fade in,Fade out,Spots,Intensity,Sensitivity,Audio,Single slit;!,!;!;1v;sx=128,ix=128,c1=128,c2=128,c3=15";
