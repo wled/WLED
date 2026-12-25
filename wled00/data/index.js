@@ -34,15 +34,15 @@ var cfg = {
 		  labels:true, pcmbot:false, pid:true, seglen:false, segpwr:false, segexp:false,
 		  css:true, hdays:false, fxdef:true, on:0, off:0, idsort: false}
 };
-// [year, month (0 -> January, 11 -> December), day, duration in days, image url]
+// [year (0 for any year), month, day, duration in days, image url]
 var hol = [
-	[0, 11, 24, 4, "https://aircoookie.github.io/xmas.png"],		// christmas
-	[0, 2, 17, 1, "https://images.alphacoders.com/491/491123.jpg"],	// st. Patrick's day
-	[2026, 3, 5, 2, "https://aircoookie.github.io/easter.png"],		// easter 2026
-	[2027, 2, 28, 2, "https://aircoookie.github.io/easter.png"],	// easter 2027
-	//[2028, 3, 16, 2, "https://aircoookie.github.io/easter.png"],	// easter 2028
-	[0, 6, 4, 1, "https://images.alphacoders.com/516/516792.jpg"],	// 4th of July
-	[0, 0, 1, 1, "https://images.alphacoders.com/119/1198800.jpg"]	// new year
+	[0, 12, 24, 4, "https://aircoookie.github.io/xmas.png"],		// christmas
+	[0, 3, 17, 1, "https://images.alphacoders.com/491/491123.jpg"],	// st. Patrick's day
+	[2027, 3, 28, 2, "https://aircoookie.github.io/easter.png"],	// easter 2027
+	[2028, 4, 16, 2, "https://aircoookie.github.io/easter.png"],	// easter 2028
+	//[2029, 4, 1, 2, "https://aircoookie.github.io/easter.png"],	// easter 2029
+	[0, 7, 4, 1, "https://images.alphacoders.com/516/516792.jpg"],	// 4th of July
+	[0, 1, 1, 1, "https://images.alphacoders.com/119/1198800.jpg"]	// new year
 ];
 
 // load iro.js sequentially to avoid 503 errors, retries until successful
@@ -71,6 +71,7 @@ function gEBCN(c) {return d.getElementsByClassName(c);}
 function isEmpty(o) {for (const i in o) return false; return true;}
 function isObj(i) {return (i && typeof i === 'object' && !Array.isArray(i));}
 function isNumeric(n) {return !isNaN(parseFloat(n)) && isFinite(n);}
+function esc(s) {return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 // returns true if dataset R, G & B values are 0
 function isRgbBlack(a) {return (parseInt(a.r) == 0 && parseInt(a.g) == 0 && parseInt(a.b) == 0);}
@@ -195,7 +196,7 @@ function loadBg() {
 		const today = new Date();
 		for (const holiday of (hol || [])) {
 			const year = holiday[0] == 0 ? today.getFullYear() : holiday[0];
-			const holidayStart = new Date(year, holiday[1], holiday[2]);
+			const holidayStart = new Date(year, holiday[1]-1, holiday[2]);
 			const holidayEnd = new Date(holidayStart);
 			holidayEnd.setDate(holidayEnd.getDate() + holiday[3]);
 			if (today >= holidayStart && today <= holidayEnd) img.src = holiday[4];
@@ -432,7 +433,7 @@ function pName(i)
 {
 	var n = "Preset " + i;
 	if (pJson && pJson[i] && pJson[i].n) n = pJson[i].n;
-	return n;
+	return esc(n);
 }
 
 function isPlaylist(i)
@@ -454,7 +455,7 @@ function papiVal(i)
 function qlName(i)
 {
 	if (!pJson || !pJson[i] || !pJson[i].ql) return "";
-	return pJson[i].ql;
+	return esc(pJson[i].ql);
 }
 
 function cpBck()
@@ -616,7 +617,7 @@ function populatePresets(fromls)
 		if (!isObj(key[1])) continue;
 		let i = parseInt(key[0]);
 		var qll = key[1].ql;
-		if (qll) pQL.push([i, qll, pName(i)]);
+		if (qll) pQL.push([i, esc(qll), pName(i)]);
 		is.push(i);
 
 		cn += `<div class="pres lstI" id="p${i}o">`;
@@ -645,7 +646,7 @@ function populatePresets(fromls)
 function parseInfo(i) {
 	lastinfo = i;
 	var name = i.name;
-	gId('namelabel').innerHTML = name;
+	gId('namelabel').innerHTML = esc(name);
 	if (!name.match(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\u3131-\uD79D]/))
 		gId('namelabel').style.transform = "rotate(180deg)"; // rotate if no CJK characters
 	if (name === "Dinnerbone") d.documentElement.style.transform = "rotate(180deg)"; // Minecraft easter egg
@@ -1021,7 +1022,7 @@ function populateSegments(s)
 
 	if (Array.isArray(li.maps) && li.maps.length>1) {
 		let cont = `Ledmap:&nbsp;<select class="sel-sg" onchange="requestJson({'ledmap':parseInt(this.value)})">`;
-		for (const k of li.maps) cont += `<option ${s.ledmap===k.id?"selected":""} value="${k.id}">${k.id==0?'Default':(k.n?k.n:'ledmap'+k.id+'.json')}</option>`;
+		for (const k of li.maps) cont += `<option ${s.ledmap===k.id?"selected":""} value="${k.id}">${k.id==0?'Default':(k.n?esc(k.n):'ledmap'+k.id+'.json')}</option>`;
 		cont += "</select></div>";
 		gId("ledmap").innerHTML = cont;
 		gId("ledmap").classList.remove('hide');
@@ -1224,7 +1225,7 @@ function btype(b)
 function bname(o)
 {
 	if (o.name=="WLED") return o.ip;
-	return o.name;
+	return esc(o.name);
 }
 
 function populateNodes(i,n)
@@ -1246,7 +1247,7 @@ function populateNodes(i,n)
 	if (i.ndc < 0) cn += `Instance List is disabled.`;
 	else if (nnodes == 0) cn += `No other instances found.`;
 	cn += `<table>
-	${inforow("Current instance:",i.name)}
+	${inforow("Current instance:",esc(i.name))}
 	${urows}
 	</table>`;
 	gId('kn').innerHTML = cn;
@@ -2066,7 +2067,7 @@ function makePlSel(p, el)
 	var plSelContent = "";
 	delete pJson["0"];	// remove filler preset
 	Object.entries(pJson).sort(cmpP).forEach((a)=>{
-		var n = a[1].n ? a[1].n : "Preset " + a[0];
+		var n = a[1].n ? esc(a[1].n) : "Preset " + a[0];
 		if (isPlaylist(a[1])) n += ' &#9654;'; // mark playlist
 		if (cfg.comp.idsort) n = a[0] + ' ' + n;
 		// skip endless playlists and itself
@@ -2222,7 +2223,7 @@ ${makePlSel(i, plJson[i].end?plJson[i].end:0)}
 </label>`;
 		if (Array.isArray(lastinfo.maps) && lastinfo.maps.length>1) {
 			content += `<div class="lbl-l">Ledmap:&nbsp;<div class="sel-p"><select class="sel-p" id="p${i}lmp"><option value="">Unchanged</option>`;
-			for (const k of lastinfo.maps) content += `<option value="${k.id}"${(i>0 && pJson[i].ledmap==k.id)?" selected":""}>${k.id==0?'Default':(k.n?k.n:'ledmap'+k.id+'.json')}</option>`;
+			for (const k of lastinfo.maps) content += `<option value="${k.id}"${(i>0 && pJson[i].ledmap==k.id)?" selected":""}>${k.id==0?'Default':(k.n?esc(k.n):'ledmap'+k.id+'.json')}</option>`;
 			content += "</select></div></div>";
 		}
 	}
@@ -2241,7 +2242,7 @@ ${makePlSel(i, plJson[i].end?plJson[i].end:0)}
 <div class="po1" id="p${i}o1">${content}</div>
 <label class="check revchkl">
 	<span class="lstIname">Apply at boot</span>
-	<input type="checkbox" id="p${i}bps" ${i==bps?"checked":""}>
+	<input type="checkbox" id="p${i}bps" ${i>0&&i==bps?"checked":""}>
 	<span class="checkmark"></span>
 </label>
 <div class="c m6">Save to ID <input id="p${i}id" type="number" oninput="checkUsed(${i})" max=250 min=1 value=${(i>0)?i:getLowestUnusedP()}></div>
@@ -2677,17 +2678,20 @@ function saveP(i,pl)
 			if (gId(`p${i}lmp`) && gId(`p${i}lmp`).value!=="") obj.ledmap = parseInt(gId(`p${i}lmp`).value);
 		}
 	}
-	if (gId(`p${i}bps`).checked) obj.bootps = pI;
+	const bpc = gId(`p${i}bps`);
+	if (bpc.checked) obj.bootps = pI;
+	else if (pI == lastinfo.leds.bootps) obj.bootps = 0; // saving to the current boot preset's ID with the box unticked: clear boot preset
 	obj.psave = pI;
 	obj.n = pN;
 	var pQN = gId(`p${i}ql`).value;
 	if (pQN.length > 0) obj.ql = pQN;
 
-	showToast("Saving " + pN +" (" + pI + ")");
+	showToast("Saving " + esc(pN) +" (" + pI + ")");
 	requestJson(obj);
 	if (obj.o) {
-		pJson[pI] = obj;
+		pJson[pI] = Object.assign({}, obj); // copy, requestJson() still needs the unmodified object for retries
 		delete pJson[pI].psave;
+		delete pJson[pI].bootps;
 		delete pJson[pI].o;
 		delete pJson[pI].v;
 		delete pJson[pI].time;
@@ -3525,7 +3529,7 @@ function showVersionUpgradePrompt(info, oldVersion, newVersion) {
 
 	const description = isInstall
 		? `You are now running WLED <strong style="text-wrap: nowrap">${newVersion}</strong>.`
-		: `Your WLED has been upgraded from <strong style="text-wrap: nowrap">${oldVersion}</strong> to <strong style="text-wrap: nowrap">${newVersion}</strong>.`;
+		: `Your WLED has been upgraded from <strong style="text-wrap: nowrap">${esc(oldVersion)}</strong> to <strong style="text-wrap: nowrap">${newVersion}</strong>.`;
 
 	const question = 'Help make WLED better by sharing hardware details like chip type and LED count? This helps us understand how WLED is used and prioritize features — we never collect personal data or your activities.'
 
