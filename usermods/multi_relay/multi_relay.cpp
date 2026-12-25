@@ -70,6 +70,11 @@ typedef struct relay_t {
     bool external : 1;  // is the relay externally controlled
     int8_t button : 4;  // which button triggers relay
   };
+#ifdef MULTI_RELAY_OVERLAY
+  int16_t  overlayIndex;        // first LED of the overlay (-1 to disable)
+  uint8_t  overlayPixelsToDraw; // number of LEDs to draw overlay on (max 255)
+  uint32_t overlayColor;        // overlay color (0x00RRGGBB)
+#endif
   uint16_t delay;       // amount of ms to wait after it is activated
 } Relay;
 
@@ -105,6 +110,11 @@ class MultiRelay : public Usermod {
     static const char _switch[];
     static const char _toggle[];
     static const char _Command[];
+#ifdef MULTI_RELAY_OVERLAY
+    static const char _overlayIndex[];
+    static const char _overlayCount[];
+    static const char _overlayColor[];
+#endif
 
     void handleOffTimer();
     void InitHtmlAPIHandle();
@@ -218,6 +228,14 @@ class MultiRelay : public Usermod {
      * The function should return true if configuration was successfully loaded or false if there was no configuration.
      */
     bool readFromConfig(JsonObject &root) override;
+
+#ifdef MULTI_RELAY_OVERLAY
+    /**
+     * handleOverlayDraw() is called just before every show() (LED strip update frame) after effects have set the colors.
+     * Paints the configured LEDs of every relay that is switched on.
+     */
+    void handleOverlayDraw() override;
+#endif
 };
 
 
@@ -379,6 +397,11 @@ MultiRelay::MultiRelay()
     _relay[i].state    = false;
     _relay[i].external = i < COUNT_OF(relayExternals) ? relayExternals[i] : false;
     _relay[i].button   = -1;
+#ifdef MULTI_RELAY_OVERLAY
+    _relay[i].overlayIndex        = -1;
+    _relay[i].overlayPixelsToDraw = 0;
+    _relay[i].overlayColor        = 0xFF0000; // red
+#endif
   }
 }
 
@@ -665,6 +688,15 @@ void MultiRelay::addToJsonInfo(JsonObject &root) {
     for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
       if (_relay[i].pin<0 || !_relay[i].external) continue;
       uiDomString = F("Relay "); uiDomString += i;
+#ifdef MULTI_RELAY_OVERLAY
+      if (_relay[i].overlayIndex >= 0) {
+        uiDomString += F(" (OL:");
+        uiDomString += _relay[i].overlayIndex;
+        uiDomString += F(",#");
+        uiDomString += _relay[i].overlayPixelsToDraw;
+        uiDomString += F(")");
+      }
+#endif
       infoArr = user.createNestedArray(uiDomString); // timer value
 
       uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({");
@@ -758,6 +790,13 @@ void MultiRelay::addToConfig(JsonObject &root) {
     relay[FPSTR(_delay_str)]  = _relay[i].delay;
     relay[FPSTR(_external)]   = _relay[i].external;
     relay[FPSTR(_button)]     = _relay[i].button;
+#ifdef MULTI_RELAY_OVERLAY
+    relay[FPSTR(_overlayIndex)] = _relay[i].overlayIndex;
+    relay[FPSTR(_overlayCount)] = _relay[i].overlayPixelsToDraw;
+    char hexCol[8];
+    sprintf_P(hexCol, PSTR("#%06x"), (unsigned)(_relay[i].overlayColor & 0xFFFFFF));
+    relay[FPSTR(_overlayColor)] = String(hexCol); // "#rrggbb", shown as color picker in settings
+#endif
   }
   DEBUG_PRINTLN(F("MultiRelay config saved."));
 }
@@ -766,6 +805,19 @@ void MultiRelay::appendConfigData() {
   oappend(F("addInfo('MultiRelay:PCF8574-address',1,'<i>(not hex!)</i>');"));
   oappend(F("addInfo('MultiRelay:broadcast-sec',1,'(MQTT message)');"));
   //oappend(F("addInfo('MultiRelay:relay-0:pin',1,'(use -1 for PCF8574)');"));
+#ifdef MULTI_RELAY_OVERLAY
+  // per relay overlay fields (runs in browser): hints, limits and color picker
+  oappend(F("for(let i=0;i<"));
+  oappend(MULTI_RELAY_MAX_RELAYS);
+  oappend(F(";i++){let p='MultiRelay:relay-'+i+':';"
+            "addInfo(p+'OL-index',1,'<i>first overlay LED (-1 to disable)</i>');"
+            "addInfo(p+'OL-count',1,'<i>number of overlay LEDs (0-255)</i>');"
+            "addInfo(p+'OL-color',1,'<i>overlay color when relay is on</i>');"
+            "let e=d.getElementsByName(p+'OL-index')[1];if(e){e.min=-1;e.max=32767;e.step=1;}"
+            "e=d.getElementsByName(p+'OL-count')[1];if(e){e.min=0;e.max=255;e.step=1;}"
+            "e=d.getElementsByName(p+'OL-color')[1];if(e){e.type='color';e.style.width='';}" // text field -> color picker
+            "}"));
+#endif
   oappend(F("d.extra.push({'MultiRelay':{pin:[['P0',100],['P1',101],['P2',102],['P3',103],['P4',104],['P5',105],['P6',106],['P7',107]]}});"));
 }
 
@@ -805,6 +857,12 @@ bool MultiRelay::readFromConfig(JsonObject &root) {
     _relay[i].delay    = top[parName][FPSTR(_delay_str)]  | _relay[i].delay;
     _relay[i].button   = top[parName][FPSTR(_button)]     | _relay[i].button;
     _relay[i].delay    = min(600,max(0,abs((int)_relay[i].delay))); // bounds checking max 10min
+#ifdef MULTI_RELAY_OVERLAY
+    _relay[i].overlayIndex        = top[parName][FPSTR(_overlayIndex)] | _relay[i].overlayIndex;
+    _relay[i].overlayPixelsToDraw = top[parName][FPSTR(_overlayCount)] | _relay[i].overlayPixelsToDraw;
+    const char *hexCol = top[parName][FPSTR(_overlayColor)] | "";
+    if (hexCol[0] == '#' && strlen(hexCol) == 7) _relay[i].overlayColor = strtoul(hexCol+1, nullptr, 16) & 0xFFFFFF;
+#endif
   }
 
   DEBUG_PRINT(FPSTR(_name));
@@ -822,8 +880,30 @@ bool MultiRelay::readFromConfig(JsonObject &root) {
     DEBUG_PRINTLN(F(" config (re)loaded."));
   }
   // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
+#ifdef MULTI_RELAY_OVERLAY
+  String parName = FPSTR(_relay_str); parName += F("-0");
+  return !top[parName][FPSTR(_overlayColor)].isNull();
+#else
   return !top[FPSTR(_pcf8574)].isNull();
+#endif
 }
+
+#ifdef MULTI_RELAY_OVERLAY
+/**
+ * paint the overlay LEDs of every relay that is on (called just before strip.show())
+ */
+void MultiRelay::handleOverlayDraw() {
+  if (!enabled) return;
+  const int len = strip.getLengthTotal();
+  for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
+    if (_relay[i].pin<0 || !_relay[i].state || _relay[i].overlayPixelsToDraw == 0) continue;
+    int start = _relay[i].overlayIndex;
+    if (start<0 || start>=len) continue;
+    int last = min(start + _relay[i].overlayPixelsToDraw, len) - 1; // setRange() is inclusive, clamp to strip length
+    strip.setRange(start, last, _relay[i].overlayColor);
+  }
+}
+#endif
 
 // strings to reduce flash memory usage (used more than twice)
 const char MultiRelay::_name[]            PROGMEM = "MultiRelay";
@@ -840,6 +920,11 @@ const char MultiRelay::_pcfAddress[]      PROGMEM = "PCF8574-address";
 const char MultiRelay::_switch[]          PROGMEM = "switch";
 const char MultiRelay::_toggle[]          PROGMEM = "toggle";
 const char MultiRelay::_Command[]         PROGMEM = "/command";
+#ifdef MULTI_RELAY_OVERLAY
+const char MultiRelay::_overlayIndex[]    PROGMEM = "OL-index";
+const char MultiRelay::_overlayCount[]    PROGMEM = "OL-count";
+const char MultiRelay::_overlayColor[]    PROGMEM = "OL-color";
+#endif
 
 
 static MultiRelay multi_relay;

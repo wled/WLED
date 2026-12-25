@@ -71,15 +71,15 @@ String HttpPullLightControl::generateUniqueId() {
     unsigned char shaResult[20]; // SHA1 produces a hash of 20 bytes  (which is 40 HEX characters)
     mbedtls_sha1_context ctx;
     mbedtls_sha1_init(&ctx);
-    status = mbedtls_sha1_starts_ret(&ctx);
+    status = mbedtls_sha1_starts(&ctx);
     if (status != 0) {
       DEBUG_PRINTLN(F("Error starting SHA1 checksum calculation"));
     }
-    status = mbedtls_sha1_update_ret(&ctx, reinterpret_cast<const unsigned char*>(input.c_str()), input.length());
+    status = mbedtls_sha1_update(&ctx, reinterpret_cast<const unsigned char*>(input.c_str()), input.length());
     if (status != 0) {
       DEBUG_PRINTLN(F("Error feeding update buffer into ongoing SHA1 checksum calculation"));
     }
-    status = mbedtls_sha1_finish_ret(&ctx, shaResult);
+    status = mbedtls_sha1_finish(&ctx, shaResult);
     if (status != 0) {
       DEBUG_PRINTLN(F("Error finishing SHA1 checksum calculation"));
     }

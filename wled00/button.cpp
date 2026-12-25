@@ -13,6 +13,10 @@
 #define WLED_LONG_BRI_STEPS          16 // how much to increase/decrease the brightness with each long press repetition
 
 static const char _mqtt_topic_button[] PROGMEM = "%s/button/%d";  // optimize flash usage
+
+// Runtime state private to this file - previously WLED_GLOBAL, a leftover from
+// when all state lived in one big extern block regardless of who used it.
+static unsigned long lastOnTime = 0;
 static bool buttonBriDirection = false; // true: increase brightness, false: decrease brightness
 
 void shortPressAction(uint8_t b)
@@ -109,7 +113,7 @@ bool isButtonPressed(uint8_t b)
       break;
     case BTN_TYPE_TOUCH:
     case BTN_TYPE_TOUCH_SWITCH:
-      #if defined(ARDUINO_ARCH_ESP32) && !defined(CONFIG_IDF_TARGET_ESP32C3)
+      #if defined(ARDUINO_ARCH_ESP32) && !defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32C5) && !defined(CONFIG_IDF_TARGET_ESP32C6) && !defined(CONFIG_IDF_TARGET_ESP32C61) && !defined(CONFIG_IDF_TARGET_ESP32P4)
         #ifdef SOC_TOUCH_VERSION_2 //ESP32 S2 and S3 provide a function to check touch state (state is updated in interrupt)
         if (touchInterruptGetLastStatus(pin)) return true;
         #else
@@ -125,7 +129,7 @@ void handleSwitch(uint8_t b)
 {
   // isButtonPressed() handles inverted/noninverted logic
   if (buttons[b].pressedBefore != isButtonPressed(b)) {
-    DEBUG_PRINTF_P(PSTR("Switch: State changed %u\n"), b);
+    DEBUG_PRINTF_P("Switch: State changed %u\n", b);
     buttons[b].pressedTime = millis();
     buttons[b].pressedBefore = !buttons[b].pressedBefore; // toggle pressed state
   }
@@ -133,15 +137,15 @@ void handleSwitch(uint8_t b)
   if (buttons[b].longPressed == buttons[b].pressedBefore) return;
 
   if (millis() - buttons[b].pressedTime > WLED_DEBOUNCE_THRESHOLD) { //fire edge event only after 50ms without change (debounce)
-    DEBUG_PRINTF_P(PSTR("Switch: Activating  %u\n"), b);
+    DEBUG_PRINTF_P("Switch: Activating  %u\n", b);
     if (!buttons[b].pressedBefore) { // on -> off
-      DEBUG_PRINTF_P(PSTR("Switch: On -> Off (%u)\n"), b);
+      DEBUG_PRINTF_P("Switch: On -> Off (%u)\n", b);
       if (buttons[b].macroButton) applyPreset(buttons[b].macroButton, CALL_MODE_BUTTON_PRESET);
       else { //turn on
         if (!bri) {toggleOnOff(); stateUpdated(CALL_MODE_BUTTON);}
       }
     } else {  // off -> on
-      DEBUG_PRINTF_P(PSTR("Switch: Off -> On (%u)\n"), b);
+      DEBUG_PRINTF_P("Switch: Off -> On (%u)\n", b);
       if (buttons[b].macroLongPress) applyPreset(buttons[b].macroLongPress, CALL_MODE_BUTTON_PRESET);
       else { //turn off
         if (bri) {toggleOnOff(); stateUpdated(CALL_MODE_BUTTON);}
@@ -152,7 +156,7 @@ void handleSwitch(uint8_t b)
     // publish MQTT message
     if (buttonPublishMqtt && WLED_MQTT_CONNECTED) {
       char subuf[MQTT_MAX_TOPIC_LEN + 32];
-      if (buttons[b].type == BTN_TYPE_PIR_SENSOR) sprintf_P(subuf, PSTR("%s/motion/%d"), mqttDeviceTopic, (int)b);
+      if (buttons[b].type == BTN_TYPE_PIR_SENSOR) sprintf_P(subuf, "%s/motion/%d", mqttDeviceTopic, (int)b);
       else sprintf_P(subuf, _mqtt_topic_button, mqttDeviceTopic, (int)b);
       mqtt->publish(subuf, 0, false, !buttons[b].pressedBefore ? "off" : "on");
     }
@@ -173,7 +177,7 @@ void handleAnalog(uint8_t b)
   static float filteredReading[WLED_MAX_BUTTONS] = {0.0f};
   unsigned rawReading;    // raw value from analogRead, scaled to 12bit
 
-  DEBUG_PRINTF_P(PSTR("Analog: Reading button %u\n"), b);
+  DEBUG_PRINTF_P("Analog: Reading button %u\n", b);
 
   #ifdef ESP8266
   rawReading = analogRead(A0) << 2;   // convert 10bit read to 12bit
@@ -193,8 +197,8 @@ void handleAnalog(uint8_t b)
   // remove noise & reduce frequency of UI updates
   if (abs(int(aRead) - int(oldRead[b])) <= POT_SENSITIVITY) return;  // no significant change in reading
 
-  DEBUG_PRINTF_P(PSTR("Analog: Raw = %u\n"), rawReading);
-  DEBUG_PRINTF_P(PSTR(" Filtered = %u\n"), aRead);
+  DEBUG_PRINTF_P("Analog: Raw = %u\n", rawReading);
+  DEBUG_PRINTF_P(" Filtered = %u\n", aRead);
 
   // Unomment the next lines if you still see flickering related to potentiometer
   // This waits until strip finishes updating (why: strip was not updating at the start of handleButton() but may have started during analogRead()?)
@@ -207,7 +211,7 @@ void handleAnalog(uint8_t b)
 
   // if no macro for "short press" and "long press" is defined use brightness control
   if (!buttons[b].macroButton && !buttons[b].macroLongPress) {
-    DEBUG_PRINTF_P(PSTR("Analog: Action = %u\n"), buttons[b].macroDoublePress);
+    DEBUG_PRINTF_P("Analog: Action = %u\n", buttons[b].macroDoublePress);
     // if "double press" macro defines which option to change
     if (buttons[b].macroDoublePress >= 250) {
       // global brightness
@@ -247,7 +251,7 @@ void handleAnalog(uint8_t b)
       updateInterfaces(CALL_MODE_BUTTON);
     }
   } else {
-    DEBUG_PRINTLN(F("Analog: No action"));
+    DEBUG_PRINTLN("Analog: No action");
     //TODO:
     // we can either trigger a preset depending on the level (between short and long entries)
     // or use it for RGBW direct control
@@ -358,7 +362,7 @@ void handleButton()
   }
 }
 
-// handleIO() happens *after* handleTransitions() (see wled.cpp) which may change bri/briT but *before* strip.service()
+// handleIO() happens *after* handleTransitions() (see wled.cpp) which may change bri/briT16 but *before* strip.service()
 // where actual LED painting occurrs
 // this is important for relay control and in the event of turning off on-board LED
 void handleIO()
@@ -372,14 +376,14 @@ void handleIO()
 
 void handleOnOff(bool forceOff)
 {
-  if (strip.getBrightness() && !forceOff) {
+  if (strip.getBrightness16() && !forceOff) {
     lastOnTime = millis();
     if (offMode) {
       BusManager::on();
       if (rlyPin>=0) {
         // note: pinMode is set in first call to handleOnOff(true) in beginStrip()
         digitalWrite(rlyPin, rlyMde); // set to on state
-        delay(RELAY_DELAY); // let power stabilize before sending LED data (#346 #812 #3581 #3955)
+        delay(relayDelay); // let power stabilize before sending LED data (#346 #812 #3581 #3955)
       }
       offMode = false;
     }
@@ -396,7 +400,9 @@ void handleOnOff(bool forceOff)
   }
 }
 
+#ifdef SOC_TOUCH_VERSION_2 //ESP32 S2 and S3 provide a function to check touch state (state is updated in interrupt)
 void IRAM_ATTR touchButtonISR()
 {
   // used for ESP32 S2 and S3: nothing to do, ISR is just used to update registers of HAL driver
 }
+#endif
