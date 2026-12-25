@@ -410,12 +410,14 @@ class CoreS3DisplayUsermod : public Usermod {
   // =========================================================
 
   enum PresetBootOperationState : uint8_t {
-    PRESET_BOOT_OP_IDLE = 0, PRESET_BOOT_OP_WAIT_CONFIG, PRESET_BOOT_OP_SUCCESS, PRESET_BOOT_OP_FAILED };
+    PRESET_BOOT_OP_IDLE = 0, PRESET_BOOT_OP_WAIT_CONFIG, PRESET_BOOT_OP_SUCCESS, PRESET_BOOT_OP_FAILED,
+    PRESET_BOOT_OP_UNVERIFIED };
 
   PresetBootOperationState presetBootOperationState = PRESET_BOOT_OP_IDLE;
 
   uint8_t presetBootTargetId = 0;
   String presetBootTargetName = "NONE";
+  uint8_t unverifiedBootPresetId = UINT8_MAX; // Includes an unverified clear (ID 0).
 
   unsigned long presetBootResultStartMs = 0;
 
@@ -1617,7 +1619,7 @@ class CoreS3DisplayUsermod : public Usermod {
          pendingPresetId > 0 ||
          presetNeedsSaving() ||
          !validTarget ||
-         presetBootTargetId == bootPreset ) {
+         isPresetBootTargetCurrent() ) {
       presetBootOperationState = PRESET_BOOT_OP_FAILED;
       presetBootResultStartMs = millis();
 
@@ -1848,6 +1850,23 @@ class CoreS3DisplayUsermod : public Usermod {
     }
   }
 
+  // Read only the boot preset setting while holding the same JSON lock as the config writer.
+  bool verifyPresetBootConfig() {
+    StaticJsonDocument<2 * JSON_OBJECT_SIZE(1) + sizeof("def") + sizeof("ps")> filter;
+    filter.createNestedObject("def")["ps"] = true;
+    if ( filter.overflowed() ) return false;
+
+    File configFile = WLED_FS.open( "/cfg.json", "r" );
+    if ( !configFile ) return false;
+    const DeserializationError error = deserializeJson( *pDoc, configFile, DeserializationOption::Filter(filter) );
+    configFile.close();
+    if ( error || pDoc->overflowed() || !pDoc->is<JsonObject>() ) return false;
+
+    // A missing setting is not proof that the clear request stored an explicit zero.
+    const JsonVariantConst stored = pDoc->as<JsonObjectConst>()["def"]["ps"];
+    return stored.is<uint8_t>() && stored.as<uint8_t>() == presetBootTargetId;
+  }
+
   void servicePresetBootOperation() {
     if ( presetBootOperationState == PRESET_BOOT_OP_IDLE ) {
       return;
@@ -1860,8 +1879,16 @@ class CoreS3DisplayUsermod : public Usermod {
         return;
       }
 
-      if ( bootPreset == presetBootTargetId ) {
+      bool verified;
+      {
+        JSONBufferGuard guard(JSON_LOCK_CFG_DES);
+        if ( configNeedsWrite ) return;
+        verified = guard && bootPreset == presetBootTargetId && verifyPresetBootConfig();
+        if ( configNeedsWrite ) return;
+      }
+      if ( verified ) {
         presetBootOperationState = PRESET_BOOT_OP_SUCCESS;
+        unverifiedBootPresetId = UINT8_MAX;
 
         if ( presetBootTargetId == 0 ) {
           DEBUG_PRINTLN( F( "[CoreS3_Display] " "Boot Preset clear verified" ) );
@@ -1871,9 +1898,10 @@ class CoreS3DisplayUsermod : public Usermod {
         }
       }
       else {
-        presetBootOperationState = PRESET_BOOT_OP_FAILED;
+        presetBootOperationState = PRESET_BOOT_OP_UNVERIFIED;
+        unverifiedBootPresetId = presetBootTargetId;
 
-        DEBUG_PRINTF( "[CoreS3_Display] " "Boot Preset verification failed: target=%u actual=%u\n", presetBootTargetId, bootPreset );
+        DEBUG_PRINTF( "[CoreS3_Display] " "Boot Preset config not verified: target=%u runtime=%u\n", presetBootTargetId, bootPreset );
       }
 
       presetBootResultStartMs = now;
@@ -1886,7 +1914,8 @@ class CoreS3DisplayUsermod : public Usermod {
       return;
     }
 
-    if ( presetBootOperationState == PRESET_BOOT_OP_SUCCESS || presetBootOperationState == PRESET_BOOT_OP_FAILED ) {
+    if ( presetBootOperationState == PRESET_BOOT_OP_SUCCESS || presetBootOperationState == PRESET_BOOT_OP_FAILED ||
+         presetBootOperationState == PRESET_BOOT_OP_UNVERIFIED ) {
       if ( now - presetBootResultStartMs < PRESET_SAVE_RESULT_HOLD_MS ) {
         return;
       }
@@ -5800,7 +5829,7 @@ class CoreS3DisplayUsermod : public Usermod {
   }
 
   bool isPresetBootTargetCurrent() {
-    return isPresetBootTargetValid() && presetBootTargetId == bootPreset;
+    return isPresetBootTargetValid() && presetBootTargetId == bootPreset && presetBootTargetId != unverifiedBootPresetId;
   }
 
   void drawPresetBootHoldButton( bool pressed ) {
@@ -5863,19 +5892,20 @@ class CoreS3DisplayUsermod : public Usermod {
       }
 
       display.setTextColor( TFT_DARKGREY, TFT_BLACK );
-      display.drawString( "WLED config saved", screenWidth / 2, 192 );
+      display.drawString( "Saved setting verified", screenWidth / 2, 192 );
 
       return;
     }
 
-    if ( presetBootOperationState == PRESET_BOOT_OP_FAILED ) {
+    if ( presetBootOperationState == PRESET_BOOT_OP_FAILED || presetBootOperationState == PRESET_BOOT_OP_UNVERIFIED ) {
+      const bool unverified = presetBootOperationState == PRESET_BOOT_OP_UNVERIFIED;
       display.setTextColor( TFT_RED, TFT_BLACK );
       display.setTextSize( 2 );
-      display.drawString( "BOOT SET FAILED", screenWidth / 2, 108 );
+      display.drawString( unverified ? "BOOT NOT VERIFIED" : "BOOT SET FAILED", screenWidth / 2, 108 );
 
       display.setTextColor( TFT_WHITE, TFT_BLACK );
       display.setTextSize( 1 );
-      display.drawString( "Setting was not verified", screenWidth / 2, 150 );
+      display.drawString( unverified ? "Select again to retry" : "Setting was not verified", screenWidth / 2, 150 );
 
       display.setTextColor( TFT_DARKGREY, TFT_BLACK );
       display.drawString( "Returning to PRESET MANAGE", screenWidth / 2, 180 );
@@ -5941,9 +5971,13 @@ class CoreS3DisplayUsermod : public Usermod {
 
     drawPresetBootNavigation( M5STACK_TOUCH_TARGET_NONE );
 
-    if ( presetBootTargetId == bootPreset && ( bootPreset == 0 || findPresetCacheIndex( bootPreset ) >= 0 ) ) {
+    if ( isPresetBootTargetCurrent() ) {
       display.setTextColor( TFT_GREEN, TFT_BLACK );
       display.drawString( bootPreset == 0 ? "Boot Preset Disabled" : "Current Boot Preset", screenWidth / 2, 174 );
+    }
+    else if ( presetBootTargetId == bootPreset && presetBootTargetId == unverifiedBootPresetId ) {
+      display.setTextColor( TFT_YELLOW, TFT_BLACK );
+      display.drawString( "Setting not verified", screenWidth / 2, 174 );
     }
     else if ( bootPreset > 0 && findPresetCacheIndex( bootPreset ) < 0 && presetBootTargetId == 0 ) {
       char missingText[40];
