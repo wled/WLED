@@ -42,6 +42,26 @@ void trimString(char* inOut) {
   }
 }
 
+// helper to escape a HTML String - same escaping rules as esc() in common.js
+String htmlEscape(const String& input) {
+  if (strpbrk(input.c_str(), "&<>\"'") == nullptr) return input; // no escaping needed - return unmodified input
+
+  String escaped;
+  size_t inputLen = input.length();
+  escaped.reserve(inputLen + 16); // normally only very few chars need escaping
+  for (size_t i = 0; i < inputLen; i++) {
+    switch (input[i]) {
+      case '&':  escaped += "&amp;";  break;
+      case '<':  escaped += "&lt;";   break;
+      case '>':  escaped += "&gt;";   break;
+      case '"':  escaped += "&quot;"; break;
+      case '\'': escaped += "&#39;";  break;
+      default:   escaped += input[i]; break;
+    }
+  }
+  return escaped;
+}
+
 //helper to get int value at a position in string
 int getNumVal(const String &req, uint16_t pos)
 {
@@ -309,7 +329,7 @@ static SemaphoreHandle_t jsonBufferLockMutex = xSemaphoreCreateRecursiveMutex();
 static volatile uint8_t jsonBufferLock = 0;
 
 //threading/network callback details: https://github.com/wled-dev/WLED/pull/2336#discussion_r762276994
-bool requestJSONBufferLock(uint8_t moduleID)
+bool requestJSONBufferLock(uint8_t moduleID, bool wait)
 {
   if (pDoc == nullptr) {
     DEBUG_PRINTLN("ERROR: JSON buffer not allocated!");
@@ -320,11 +340,11 @@ bool requestJSONBufferLock(uint8_t moduleID)
   // Use a recursive mutex type in case our task is the one holding the JSON buffer.
   // This can happen during large JSON web transactions.  In this case, we continue immediately
   // and then will return out below if the lock is still held.
-  if (xSemaphoreTakeRecursive(jsonBufferLockMutex, 250) == pdFALSE) return false;  // timed out waiting
+  if (xSemaphoreTakeRecursive(jsonBufferLockMutex, wait ? 250 : 0) == pdFALSE) return false;  // lock is taken (timed out if waiting)
 #elif defined(ARDUINO_ARCH_ESP8266)
   // If we're in system context, delay() won't return control to the user context, so there's
   // no point in waiting.
-  if (can_yield()) {
+  if (wait && can_yield()) {
     unsigned long now = millis();
     while (jsonBufferLock && (millis()-now < 250)) delay(1); // wait for fraction for buffer lock
   }
@@ -566,9 +586,9 @@ uint16_t crc16(const unsigned char* data_p, size_t length) {
 
 // Generates a 16-bit "sawtooth" wave at a given BPM, with BPM specified in Q8.8 fixed-point format:
 // for 120 BPM it would be 120*256 = 30720. If you just want to specify "120", use beat16() or beat8().
-// timebase is the time offset of the wave from the millis() timer
+// timebase is the time offset of the wave from strip.now, the effect time that sync and the JSON "tb" move
 uint16_t IRAM_ATTR_8266 beat88(uint16_t beats_per_minute_88, uint32_t timebase) {
-  return ((millis() - timebase) * beats_per_minute_88 * 280) >> 16;
+  return ((strip.now - timebase) * beats_per_minute_88 * 280) >> 16;
 }
 
 // Generates a 16-bit "sawtooth" wave at a given BPM

@@ -1345,7 +1345,7 @@ bool handleSet(AsyncWebServerRequest *request, const String& req, bool apply)
     }
   }
 
-  pos = req.indexOf("RB");
+  pos = req.indexOf("&RB");
   if (pos > 0) doReboot = true;
 
   // clock mode, 0: normal, 1: countdown

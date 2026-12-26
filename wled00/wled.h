@@ -210,9 +210,6 @@ struct IRAM_Allocator {
 using IRAMDynamicJsonDocument = BasicJsonDocument<IRAM_Allocator>;
 #endif
 
-#define FASTLED_INTERNAL //remove annoying pragma messages
-#define USE_GET_MILLISECOND_TIMER
-
 #include "const.h"
 #ifndef WLED_DISABLE_ESPNOW
   #include <wled_espnow.h>
