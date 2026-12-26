@@ -398,8 +398,8 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
       seg.modCnt = oldCnt;
       errorFlag = ERR_NORAM;
     }
-  } else if (presetId) {
-    seg.clearMods(); // presets omit "m" when empty, so clear active modifiers on preset load
+  } else if (presetId && !elem["lc"].isNull()) {
+    seg.clearMods(); // saved segments ("lc" is only written by serializeSegment()) omit "m" when empty; API presets that only change some settings keep active modifiers
   }
   #endif
   // AI: end
