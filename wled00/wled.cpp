@@ -16,6 +16,16 @@
 #include "esp_private/brownout.h"
 #endif
 
+#ifdef WLED_ESP8266_JSON_IN_IRAM
+// IRAM heap needed for the JSON buffer: buffer + heap start offset/alignment and allocator overhead (~56 B measured) + safety margin.
+// pio-scripts/esp8266_iram_heap_guard.py fails the link if the IRAM left after the code is smaller.
+#define WLED_JSON_IRAM_RESERVE (JSON_BUFFER_SIZE + 128)
+// Tell linker to assert amount of free IRAM is large enough for the JSON buffer
+#define WLED_STRINGIFY_(x) #x
+#define WLED_STRINGIFY(x) WLED_STRINGIFY_(x)
+asm(".globl wled_json_iram_reserve\n.set wled_json_iram_reserve, " WLED_STRINGIFY(WLED_JSON_IRAM_RESERVE));
+#endif
+
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
 #include "WiFi.h"           // WiFi library for network connectivity
 #include "ESP_HostedOTA.h"  // ESP-Hosted OTA update functionality
@@ -448,7 +458,7 @@ void WLED::setup()
   } else {
     pDoc = new DynamicJsonDocument(JSON_BUFFER_SIZE);  // Use onboard RAM instead as a fallback
   }
-#elif defined(WLED_JSON_IN_IRAM)
+#elif defined(WLED_ESP8266_JSON_IN_IRAM)
   pDoc = new IRAMDynamicJsonDocument(JSON_BUFFER_SIZE); // IRAM heap, falls back to DRAM
 #endif
 

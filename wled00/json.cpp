@@ -1295,7 +1295,7 @@ static void addModeNames(JsonArray arr) {
   }
 }
 
-#ifdef WLED_JSON_IN_IRAM
+#ifdef WLED_ESP8266_JSON_IN_IRAM
 // Returns the effect names as one pre-formatted JSON array, to be added to the JSON document with serialized(), or an empty
 // String if there is not enough memory. Adding each name as a separate string makes ArduinoJson compare it against all strings
 // already in the pool (deduplication), which is slow when the pool is in the IRAM heap (emulated byte access).
@@ -1446,7 +1446,7 @@ void serveJson(AsyncWebServerRequest* request)
       serializeInfo(info);
       if (subJson == json_target::all)
       {
-        #ifdef WLED_JSON_IN_IRAM
+        #ifdef WLED_ESP8266_JSON_IN_IRAM
         String raw = modeNamesRaw();
         if (raw.length()) lDoc["effects"] = serialized(raw);
         else
