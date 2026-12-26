@@ -603,7 +603,7 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 //maximum number of rendered LEDs - this does not have to match max. physical LEDs, e.g. if there are virtual busses
 #ifndef MAX_LEDS
   #if defined(ESP8266) && defined(MMU_IRAM_HEAP)
-    #define MAX_LEDS 2304 // JSON buffer is in IRAM, leaves more heap for LEDs (2304 = 48x48 matrix)
+    #define MAX_LEDS 2048 // JSON buffer is in IRAM, leaves more heap for LEDs (2048 = 64x32 matrix)
   #elif defined(ESP8266)
     #define MAX_LEDS 1536 //can't rely on memory limit to limit this to 1536 LEDs
   #elif defined(CONFIG_IDF_TARGET_ESP32S2)
@@ -618,7 +618,7 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 // maximum total memory that can be used for bus-buffers and pixel buffers
 #ifndef MAX_LED_MEMORY
   #if defined(ESP8266) && defined(MMU_IRAM_HEAP)
-    #define MAX_LED_MEMORY (12*1024)
+    #define MAX_LED_MEMORY (10*1024) // JSON buffer is in IRAM: 2k more for bus and segment buffers
   #elif defined(ESP8266)
     #define MAX_LED_MEMORY (8*1024)
   #else
