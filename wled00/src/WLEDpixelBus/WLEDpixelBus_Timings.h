@@ -47,6 +47,7 @@ static const PROGMEM LedTiming _ledTimings[] = {
  { 400,  850,  800,  450,  300 },  // FW1906 GRBCW
  { 300,  790,  790,  300,  300 },  // WS2805 RGBCW
  { 300,  900,  900,  300,  250 },  // SM16825 (16-bit)
+ { 4000, 4000, 4000, 6500, 300 }, // Powerline RGB (pin side, marker and sync are in WLEDpixelBus_Powerline.h)
 };
 
 static inline uint8_t getTimingIndex(uint8_t wledType) {
@@ -66,6 +67,7 @@ static inline uint8_t getTimingIndex(uint8_t wledType) {
     case TYPE_FW1906:        return  7;
     case TYPE_WS2805:        return  8;
     case TYPE_SM16825:       return  9;
+    case TYPE_POWERLINE_RGB: return 10;
     default:                 return  0; // WS281x fallback: SPI buses ignore LED bit timing; use WS281x as metadata stub
   }
 }
