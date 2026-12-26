@@ -25,8 +25,9 @@ IDF V5 support: rmt_ll compatibility layer, no legacy driver dependency
 #include "hal/rmt_types.h"
 #include "esp_intr_alloc.h"
 
-#define RMT_CHANNEL_MAX  SOC_RMT_CHANNELS_PER_GROUP
-#define RMT_MEM_ITEM_NUM SOC_RMT_MEM_WORDS_PER_CHANNEL
+#define RMT_CHANNEL_MAX    SOC_RMT_CHANNELS_PER_GROUP
+#define RMT_TX_CHANNEL_MAX SOC_RMT_TX_CANDIDATES_PER_GROUP
+#define RMT_MEM_ITEM_NUM   SOC_RMT_MEM_WORDS_PER_CHANNEL
 
 typedef rmt_symbol_word_t rmt_item32_t; // same 32-bit layout as the legacy rmt_item32_t
 
@@ -142,7 +143,7 @@ static NeoEsp32RmtHIChannelState** driverState = nullptr;
 static void IRAM_ATTR RmtFillBuffer(uint8_t channel, const byte** src_ptr, const byte* end, uint32_t bit0, uint32_t bit1, size_t* offset_ptr, size_t reserve, size_t batchSize) {
   // We assume that (rmtToWrite % 8) == 0
   size_t rmtToWrite = batchSize - reserve;
-  rmt_item32_t* dest = (rmt_item32_t*) &RMTMEM_WORD(channel, *offset_ptr + reserve); // write directly in to RMT memory
+  volatile rmt_item32_t* dest = &RMTMEM_WORD(channel, *offset_ptr + reserve); // write directly into 32-bit RMT MMIO
   const byte* psrc = *src_ptr;
 
   *offset_ptr ^= batchSize;
@@ -179,7 +180,7 @@ static void IRAM_ATTR RmtFillBuffer(uint8_t channel, const byte** src_ptr, const
     endMark.level0 = bit0Word.level1;
     endMark.duration1 = 0;
     endMark.level1 = bit0Word.level1;
-    *dest = endMark;
+    dest->val = endMark.val;
   }
 }
 
@@ -199,10 +200,10 @@ static void IRAM_ATTR RmtStartWrite(uint8_t channel, NeoEsp32RmtHIChannelState& 
   fill.level0 = bit0Word.level1;
   fill.duration1 = 100;
   fill.level1 = bit0Word.level1;
-  rmt_item32_t* dest = (rmt_item32_t*) &RMTMEM_WORD(channel, 0);
-  for (auto i = 0; i < 7; ++i) dest[i] = fill;
+  volatile rmt_item32_t* dest = &RMTMEM_WORD(channel, 0);
+  for (auto i = 0; i < 7; ++i) dest[i].val = fill.val;
   fill.duration1 = state.resetDuration > 1400 ? (state.resetDuration - 1400) : 100;
-  dest[7] = fill;
+  dest[7].val = fill.val;
 
   // Fill the remaining buffer with real data
   RmtFillBuffer(channel, &state.txDataCurrent, state.txDataEnd, state.rmtBit0, state.rmtBit1, &state.rmtOffset, 8, state.batchSize);
@@ -278,14 +279,14 @@ static inline bool _RmtStatusIsTransmitting(uint8_t channel, uint32_t status) {
 
 esp_err_t RmtHiDriver::Install(uint8_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t reset, uint8_t blocksToUse) {
   // Validate channel number
-  if (channel >= RMT_CHANNEL_MAX) {
+  if (channel >= RMT_TX_CHANNEL_MAX) {
   return ESP_ERR_INVALID_ARG;
   }
 
   esp_err_t err = ESP_OK;
   if (!driverState) {
   // First time init
-  driverState = reinterpret_cast<NeoEsp32RmtHIChannelState**>(heap_caps_calloc(RMT_CHANNEL_MAX, sizeof(NeoEsp32RmtHIChannelState*), MALLOC_CAP_INTERNAL));
+  driverState = reinterpret_cast<NeoEsp32RmtHIChannelState**>(heap_caps_calloc(RMT_TX_CHANNEL_MAX, sizeof(NeoEsp32RmtHIChannelState*), MALLOC_CAP_INTERNAL));
   if (!driverState) return ESP_ERR_NO_MEM;
   // Ensure all interrupts are cleared before binding
   RMT.int_ena.val = 0;
@@ -299,7 +300,7 @@ esp_err_t RmtHiDriver::Install(uint8_t channel, uint32_t rmtBit0, uint32_t rmtBi
   // 25 is the magic number of the bluetooth ISR on ESP32 - see soc/soc.h.
   intr_matrix_set(esp_cpu_get_core_id(), ETS_RMT_INTR_SOURCE, 25);
   ESP_INTR_ENABLE(25);
-#else
+#elif defined(NEOESP32_RMT_CAN_USE_INTR_ALLOC)
   // Use the platform code to allocate the interrupt
 #if defined(__XTENSA__)
   // IDF5 requires handler and arg to be NULL for high level (assembly vectored) interrupts;
@@ -330,7 +331,8 @@ esp_err_t RmtHiDriver::Install(uint8_t channel, uint32_t rmtBit0, uint32_t rmtBi
   // Store timing information
   state->rmtBit0 = rmtBit0;
   state->rmtBit1 = rmtBit1;
-  state->resetDuration = reset;
+  constexpr uint32_t maxResetTicks = 32767 + 1400; // RmtStartWrite packs tail into 15-bit duration1 (~854us @ 40MHz)
+  state->resetDuration = (reset > maxResetTicks) ? maxResetTicks : reset;
 
   // Calculate batch size based on number of blocks (64 items per block)
   state->batchSize = (RMT_MEM_ITEM_NUM * blocksToUse) / 2;
@@ -364,25 +366,27 @@ esp_err_t RmtHiDriver::Install(uint8_t channel, uint32_t rmtBit0, uint32_t rmtBi
 }
 
 esp_err_t  RmtHiDriver::Uninstall(uint8_t channel) {
-  if ((channel >= RMT_CHANNEL_MAX) || !driverState || !driverState[channel]) return ESP_ERR_INVALID_ARG;
+  if ((channel >= RMT_TX_CHANNEL_MAX) || !driverState || !driverState[channel]) return ESP_ERR_INVALID_ARG;
 
   NeoEsp32RmtHIChannelState* state = driverState[channel];
 
   WaitForTxDone(channel, 10000 / portTICK_PERIOD_MS);
 
-  // Done or not, we're out of here
-  rmt_ll_tx_stop(&RMT, channel);
+  // Disable and clear the threshold interrupt before stopping TX and detaching state.
   rmt_ll_enable_tx_thres_interrupt(&RMT, channel, false);
+  rmt_ll_clear_tx_thres_interrupt(&RMT, channel);
+  rmt_ll_tx_stop(&RMT, channel);  // Done or not, we're out of here
   driverState[channel] = nullptr;
   heap_caps_free(state);
 
 #if !defined(CONFIG_BTDM_CTRL_HLI)  /* Cannot unbind from bluetooth ISR */
   // Turn off the driver ISR and release global state if none are left
-  for (uint8_t channelIndex = 0; channelIndex < RMT_CHANNEL_MAX; ++channelIndex) {
-  if (driverState[channelIndex]) return ESP_OK; // done
+  for (uint8_t channelIndex = 0; channelIndex < RMT_TX_CHANNEL_MAX; ++channelIndex) {
+    if (driverState[channelIndex]) return ESP_OK; // done
   }
 
   esp_intr_free(isrHandle);
+  isrHandle = nullptr;
 
   heap_caps_free(driverState);
   driverState = nullptr;
@@ -392,7 +396,7 @@ esp_err_t  RmtHiDriver::Uninstall(uint8_t channel) {
 }
 
 esp_err_t  RmtHiDriver::Write(uint8_t channel, const uint8_t *src, size_t srcSize) {
-  if ((channel >= RMT_CHANNEL_MAX) || !driverState || !driverState[channel]) return ESP_ERR_INVALID_ARG;
+  if ((channel >= RMT_TX_CHANNEL_MAX) || !driverState || !driverState[channel]) return ESP_ERR_INVALID_ARG;
 
   NeoEsp32RmtHIChannelState& state = *driverState[channel];
   esp_err_t result = WaitForTxDone(channel, 10000 / portTICK_PERIOD_MS);
@@ -407,7 +411,7 @@ esp_err_t  RmtHiDriver::Write(uint8_t channel, const uint8_t *src, size_t srcSiz
 }
 
 esp_err_t RmtHiDriver::WaitForTxDone(uint8_t channel, TickType_t wait_time) {
-  if ((channel >= RMT_CHANNEL_MAX) || !driverState || !driverState[channel]) return ESP_ERR_INVALID_ARG;
+  if ((channel >= RMT_TX_CHANNEL_MAX) || !driverState || !driverState[channel]) return ESP_ERR_INVALID_ARG;
 
   NeoEsp32RmtHIChannelState& state = *driverState[channel];
   // yield-wait until wait_time

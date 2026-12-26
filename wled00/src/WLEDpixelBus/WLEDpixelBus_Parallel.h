@@ -187,10 +187,12 @@ bool ParallelBusContext<MaxChannels>::init(const LedTiming& timing) {
 
 template <uint8_t MaxChannels>
 void ParallelBusContext<MaxChannels>::deinit() {
-  waitForIdle();
-  abortTransmit();     // stops the hardware and releases the pins
-  releaseResources();  // frees the driver owned DMA buffers/descriptors
-  hwDeinit();          // releases the peripheral
+  if (_initialized) {
+    waitForIdle();
+    abortTransmit();   // stops the hardware and releases the pins
+  }
+  hwDeinit();          // tear down ISRs and peripheral before freeing DMA buffers
+  releaseResources();  // free driver-owned DMA buffers/descriptors
   _dmaAllocated = false;
   _bufferSize = 0;
   _initialized = false;
@@ -284,7 +286,8 @@ inline uint32_t calc4StepClockHz(const LedTiming& timing) {
 // Compute number of DMA bytes for the reset period appended to a frame.
 // dmaBytesPerLedBit = bytes consumed in DMA for one full 4-step LED bit i.e. one bitPeriod (called from ISR context)
 inline __attribute__((always_inline)) size_t calc4StepResetDmaBytes(const LedTiming& timing, uint8_t dmaBytesPerLedBit) {
-  uint32_t resetNs = timing.reset_us * 1000;
+  constexpr uint32_t maxResetUs = 10000u;
+  uint32_t resetNs = ((timing.reset_us > maxResetUs) ? maxResetUs : timing.reset_us) * 1000u;
   uint32_t bitPeriodNs = timing.bitPeriod() + 1; // +1 to prevent div by zero
   uint32_t zeroCycles = resetNs / bitPeriodNs;
   return (size_t)zeroCycles * dmaBytesPerLedBit + 4; // add 4 bytes to ensure non zero and for safety
