@@ -71,21 +71,21 @@ static void decBrightness()
   }
 }
 
-static void presetFallback(uint8_t presetID, uint8_t effectID, uint8_t paletteID)
+static void presetFallback(uint8_t presetID, uint16_t effectID, uint8_t paletteID)
 {
   applyPresetWithFallback(presetID, CALL_MODE_BUTTON_PRESET, effectID, paletteID);
 }
 
-static byte relativeChange(byte property, int8_t amount, byte lowerBoundary = 0, byte higherBoundary = 0xFF)
+static uint16_t relativeChange(uint16_t property, int8_t amount, uint16_t lowerBoundary = 0, uint16_t higherBoundary = 0xFF)
 {
-  int16_t new_val = (int16_t) property + amount;
+  int new_val = (int) property + amount;
   if (lowerBoundary >= higherBoundary) return property;
   if (new_val > higherBoundary) new_val = higherBoundary;
   if (new_val < lowerBoundary)  new_val = lowerBoundary;
-  return (byte)constrain(new_val, 0, 255);
+  return new_val;
 }
 
-static void changeEffect(uint8_t fx)
+static void changeEffect(uint16_t fx)
 {
   if (irApplyToAllSelected) {
     for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
@@ -597,7 +597,7 @@ static void decodeIRJson(uint32_t code)
         decBrightness();
       } else if (cmdStr.startsWith("!presetF")) { //!presetFallback
         uint8_t p1 = fdo["PL"] | 1;
-        uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
+        uint16_t p2 = fdo["FX"] | hw_random16(strip.getModeCount() -1);
         uint8_t p3 = fdo["FP"] | 0;
         presetFallback(p1, p2, p3);
       }

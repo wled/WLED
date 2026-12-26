@@ -306,7 +306,7 @@ void initPresetsFile();
 void handlePresets();
 bool applyPreset(byte index, byte callMode = CALL_MODE_DIRECT_CHANGE);
 bool applyPresetFromPlaylist(byte index);
-void applyPresetWithFallback(uint8_t presetID, uint8_t callMode, uint8_t effectID = 0, uint8_t paletteID = 0);
+void applyPresetWithFallback(uint8_t presetID, uint8_t callMode, uint16_t effectID = 0, uint8_t paletteID = 0);
 inline bool applyTemporaryPreset() {return applyPreset(255);};
 void savePreset(byte index, const char* pname = nullptr, JsonObject saveobj = JsonObject());
 inline void saveTemporaryPreset() {savePreset(255);};
@@ -496,9 +496,12 @@ void formatHexBytes(const uint8_t* data, uint8_t len, char* out);     // out mus
 [[gnu::pure]] int getNumVal(const String &req, uint16_t pos);
 void trimString(char* inOut); // removes leading and trailing spaces (in-place - do not use with PROGMEM or F() strings)
 void parseNumber(const char* str, byte &val, byte minv=0, byte maxv=255);
+void parseNumber(const char* str, uint16_t &val, uint16_t minv, uint16_t maxv);
 bool getVal(JsonVariant elem, byte &val, byte vmin=0, byte vmax=255); // getVal supports inc/decrementing and random ("X~Y(r|[w]~[-][Z])" form)
+bool getVal(JsonVariant elem, uint16_t &val, uint16_t vmin, uint16_t vmax);
 [[gnu::pure]] bool getBoolVal(const JsonVariant &elem, bool dflt);
 bool updateVal(const char* req, const char* key, byte &val, byte minv=0, byte maxv=255);
+bool updateVal(const char* req, const char* key, uint16_t &val, uint16_t minv, uint16_t maxv);
 size_t printSetFormCheckbox(Print& settingsScript, const char* key, int val);
 size_t printSetFormValue(Print& settingsScript, const char* key, int val);
 size_t printSetFormValue(Print& settingsScript, const char* key, const char* val);
@@ -512,9 +515,9 @@ uint32_t utf8_decode(const char *s, uint8_t *len);
 size_t utf8_strlen(const char *s);
 bool requestJSONBufferLock(uint8_t moduleID=JSON_LOCK_UNKNOWN, bool wait=true); // wait: up to 250ms if the lock is taken
 void releaseJSONBufferLock();
-uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen);
-uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var = nullptr);
-int16_t extractModeDefaults(uint8_t mode, const char *segVar);
+uint8_t extractModeName(uint16_t mode, const char *src, char *dest, uint8_t maxLen);
+uint8_t extractModeSlider(uint16_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var = nullptr);
+int16_t extractModeDefaults(uint16_t mode, const char *segVar);
 void checkSettingsPIN(const char *pin);
 uint16_t crc16(const unsigned char* data_p, size_t length);
 

@@ -373,6 +373,9 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 
 #define MODE_COUNT                     223
 
+// never used as an effect id: requests automatic id assignment in addEffect(), and is returned by addEffect() on failure
+#define FX_ID_UNASSIGNED               255
+
 
 #define TRANSITION_FADE            0x00  // universal
 #define TRANSITION_FAIRY_DUST      0x01  // universal
@@ -465,7 +468,7 @@ class Segment {
     uint8_t  grouping, spacing;
     uint8_t  opacity,  cct;       // 0==1900K, 255==10091K
     // effect data
-    uint8_t  mode;
+    uint16_t mode;
     uint8_t  palette;
     uint8_t  speed;
     uint8_t  intensity;
@@ -691,7 +694,7 @@ class Segment {
     Segment &setCCT(uint16_t k);
     Segment &setOpacity(uint8_t o);
     Segment &setOption(uint8_t n, bool val);
-    Segment &setMode(uint8_t fx, bool loadDefaults = false);
+    Segment &setMode(uint16_t fx, bool loadDefaults = false);
     Segment &setPalette(uint8_t pal);
     Segment &setName(const char* name);
     void    refreshLightCapabilities() const;
@@ -845,10 +848,10 @@ class Segment {
 class WS2812FX {
   typedef void (*mode_ptr)(); // pointer to mode function
   typedef struct ModeData {
-    uint8_t     _id;   // mode (effect) id
+    uint16_t    _id;   // mode (effect) id
     mode_ptr    _fcn;  // mode (effect) function
     const char *_data; // mode (effect) name and its UI control data
-    ModeData(uint8_t id, void (*fcn)(void), const char *data) : _id(id), _fcn(fcn), _data(data) {}
+    ModeData(uint16_t id, void (*fcn)(void), const char *data) : _id(id), _fcn(fcn), _data(data) {}
   } mode_data_t;
 
   public:
@@ -976,7 +979,7 @@ class WS2812FX {
     uint8_t getFirstSelectedSegId() const;
     uint8_t getLastActiveSegmentId() const;
     uint8_t getActiveSegsLightCapabilities(bool selectedOnly = false) const;
-    uint8_t addEffect(uint8_t id, mode_ptr mode_fn, const char *mode_name);         // add effect to the list - mode_name must point to PROGMEM; defined in FX.cpp;
+    uint16_t addEffect(uint16_t id, mode_ptr mode_fn, const char *mode_name);       // add effect to the list - mode_name must point to PROGMEM; defined in FX.cpp;
 
     inline uint8_t getBrightness() const    { return _brightness16 >> 8; } // returns current strip brightness
     inline uint16_t getBrightness16() const { return _brightness16; }
@@ -985,7 +988,7 @@ class WS2812FX {
     inline uint8_t getCurrSegmentId() const { return _segment_index; }    // returns current segment index (only valid while strip.isServicing())
     inline uint8_t getMainSegmentId() const { return _mainSegment; }      // returns main segment index
     inline uint8_t getTargetFps() const     { return _targetFps; }        // returns rough FPS value for las 2s interval
-    inline uint8_t getModeCount() const     { return _modeCount; }        // returns number of registered modes/effects
+    inline uint16_t getModeCount() const    { return _modeCount; }        // returns number of effect slots (highest effect id + 1, includes reserved ids)
 
     uint16_t getLengthPhysical() const;
     uint16_t getLengthTotal() const; // will include virtual/nonexistent pixels in matrix
@@ -1091,13 +1094,13 @@ class WS2812FX {
     bool _triggered;
 
     struct CustomMode {
-      uint8_t     id;
+      uint16_t    id;
       mode_ptr    fcn;
       const char *data;
     };
     mode_ptr getModeFn(unsigned id) const;
 
-    uint8_t                 _modeCount;
+    uint16_t                _modeCount;
     std::vector<CustomMode> _customModes; // only populated when usermods call addEffect(); built-in modes live in PROGMEM
 
     uint8_t _segment_index;

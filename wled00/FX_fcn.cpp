@@ -718,7 +718,7 @@ Segment &Segment::setOption(uint8_t n, bool val) {
   return *this;
 }
 
-Segment &Segment::setMode(uint8_t fx, bool loadDefaults) {
+Segment &Segment::setMode(uint16_t fx, bool loadDefaults) {
   // skip reserved
   while (fx < strip.getModeCount() && strncmp_P("RSVD", strip.getModeData(fx), 4) == 0) fx++;
   if (fx >= strip.getModeCount()) fx = 0; // set solid mode
