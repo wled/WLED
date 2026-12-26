@@ -602,7 +602,9 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 
 //maximum number of rendered LEDs - this does not have to match max. physical LEDs, e.g. if there are virtual busses
 #ifndef MAX_LEDS
-  #ifdef ESP8266
+  #if defined(ESP8266) && defined(MMU_IRAM_HEAP)
+    #define MAX_LEDS 2304 // JSON buffer is in IRAM, leaves more heap for LEDs (2304 = 48x48 matrix)
+  #elif defined(ESP8266)
     #define MAX_LEDS 1536 //can't rely on memory limit to limit this to 1536 LEDs
   #elif defined(CONFIG_IDF_TARGET_ESP32S2)
     #define MAX_LEDS 2048 //due to memory constraints S2
@@ -615,7 +617,9 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 
 // maximum total memory that can be used for bus-buffers and pixel buffers
 #ifndef MAX_LED_MEMORY
-  #ifdef ESP8266
+  #if defined(ESP8266) && defined(MMU_IRAM_HEAP)
+    #define MAX_LED_MEMORY (12*1024)
+  #elif defined(ESP8266)
     #define MAX_LED_MEMORY (8*1024)
   #else
     #if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32C5) || defined(CONFIG_IDF_TARGET_ESP32C61)
@@ -702,7 +706,9 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #endif
 
 // minimum heap size required to process web requests: try to keep free heap above this value
-#ifdef ESP8266
+#if defined(ESP8266) && defined(MMU_IRAM_HEAP)
+  #define MIN_HEAP_SIZE (11*1024) // JSON buffer is in IRAM: keep more heap free for a reliable UI
+#elif defined(ESP8266)
   #define MIN_HEAP_SIZE (9*1024)
 #else
   #define MIN_HEAP_SIZE (15*1024) // WLED allocation functions (util.cpp) try to keep this much contiguous heap free for other tasks
@@ -826,6 +832,14 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
   #define IRAM_ATTR_YN
 #else
   #define IRAM_ATTR_YN IRAM_ATTR
+#endif
+
+// hot per-pixel functions that only go to IRAM on ESP8266 builds with 48K IRAM / 16K flash cache: the small cache leads to
+// thrashing in effect loops. Not needed with 32K cache (and there is no IRAM left), other platforms are not affected
+#if defined(ESP8266) && defined(MMU_IRAM_SIZE) && (MMU_IRAM_SIZE > 0x8000) && !defined(WLED_SAVE_IRAM)
+  #define IRAM_ATTR_8266 IRAM_ATTR
+#else
+  #define IRAM_ATTR_8266
 #endif
 
 #define WLED_O2_ATTR __attribute__((optimize("O2")))

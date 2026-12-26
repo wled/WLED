@@ -567,23 +567,23 @@ uint16_t crc16(const unsigned char* data_p, size_t length) {
 // Generates a 16-bit "sawtooth" wave at a given BPM, with BPM specified in Q8.8 fixed-point format:
 // for 120 BPM it would be 120*256 = 30720. If you just want to specify "120", use beat16() or beat8().
 // timebase is the time offset of the wave from the millis() timer
-uint16_t beat88(uint16_t beats_per_minute_88, uint32_t timebase) {
+uint16_t IRAM_ATTR_8266 beat88(uint16_t beats_per_minute_88, uint32_t timebase) {
   return ((millis() - timebase) * beats_per_minute_88 * 280) >> 16;
 }
 
 // Generates a 16-bit "sawtooth" wave at a given BPM
-uint16_t beat16(uint16_t beats_per_minute, uint32_t timebase) {
+uint16_t IRAM_ATTR_8266 beat16(uint16_t beats_per_minute, uint32_t timebase) {
   if (beats_per_minute < 256) beats_per_minute <<= 8;
   return beat88(beats_per_minute, timebase);
 }
 
 /// Generates an 8-bit "sawtooth" wave at a given BPM
-uint8_t beat8(uint16_t beats_per_minute, uint32_t timebase) {
+uint8_t IRAM_ATTR_8266 beat8(uint16_t beats_per_minute, uint32_t timebase) {
   return beat16(beats_per_minute, timebase) >> 8;
 }
 
 // Generates a 16-bit sine wave at a given BPM that oscillates within a given range. see fastled for details.
-uint16_t beatsin88_t(uint16_t beats_per_minute_88, uint16_t lowest, uint16_t highest, uint32_t timebase, uint16_t phase_offset) {
+uint16_t IRAM_ATTR_8266 beatsin88_t(uint16_t beats_per_minute_88, uint16_t lowest, uint16_t highest, uint32_t timebase, uint16_t phase_offset) {
   uint16_t beat = beat88(beats_per_minute_88, timebase);
   uint16_t beatsin = (sin16_t( beat + phase_offset) + 32768);
   uint16_t rangewidth = highest - lowest;
@@ -593,7 +593,7 @@ uint16_t beatsin88_t(uint16_t beats_per_minute_88, uint16_t lowest, uint16_t hig
 }
 
 // Generates a 16-bit sine wave at a given BPM that oscillates within a given range. see fastled for details.
-uint16_t beatsin16_t(uint16_t beats_per_minute, uint16_t lowest, uint16_t highest, uint32_t timebase, uint16_t phase_offset) {
+uint16_t IRAM_ATTR_8266 beatsin16_t(uint16_t beats_per_minute, uint16_t lowest, uint16_t highest, uint32_t timebase, uint16_t phase_offset) {
   uint16_t beat = beat16(beats_per_minute, timebase);
   uint16_t beatsin = sin16_t(beat + phase_offset) + 32768;
   uint16_t rangewidth = highest - lowest;
@@ -603,7 +603,7 @@ uint16_t beatsin16_t(uint16_t beats_per_minute, uint16_t lowest, uint16_t highes
 }
 
 // Generates an 8-bit sine wave at a given BPM that oscillates within a given range. see fastled for details.
-uint8_t beatsin8_t(uint16_t beats_per_minute, uint8_t lowest, uint8_t highest, uint32_t timebase, uint8_t phase_offset) {
+uint8_t IRAM_ATTR_8266 beatsin8_t(uint16_t beats_per_minute, uint8_t lowest, uint8_t highest, uint32_t timebase, uint8_t phase_offset) {
   uint8_t beat = beat8(beats_per_minute, timebase);
   uint8_t beatsin = sin8_t(beat + phase_offset);
   uint8_t rangewidth = highest - lowest;
@@ -1251,7 +1251,7 @@ int32_t perlin1D_raw(uint32_t x, bool is16bit) {
 }
 
 // 2D Perlin noise function that returns a value in range of -20633 to 20629
-int32_t perlin2D_raw(uint32_t x, uint32_t y, bool is16bit) {
+int32_t IRAM_ATTR_8266 perlin2D_raw(uint32_t x, uint32_t y, bool is16bit) {
   int32_t x0 = x >> 16;
   int32_t y0 = y >> 16;
   int32_t x1 = x0 + 1;
@@ -1283,7 +1283,7 @@ int32_t perlin2D_raw(uint32_t x, uint32_t y, bool is16bit) {
 }
 
 // 3D Perlin noise function that returns a value in range of -16788 to 16381
-int32_t perlin3D_raw(uint32_t x, uint32_t y, uint32_t z, bool is16bit) {
+int32_t IRAM_ATTR_8266 perlin3D_raw(uint32_t x, uint32_t y, uint32_t z, bool is16bit) {
   int32_t x0 = x >> 16;
   int32_t y0 = y >> 16;
   int32_t z0 = z >> 16;

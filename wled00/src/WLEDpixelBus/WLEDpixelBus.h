@@ -9,6 +9,7 @@ written by Damian Schneider @dedehai 2026
 
 #include <Arduino.h>
 #include <cstring>
+#include "../../const.h" // IRAM_ATTR_8266
 
 #if defined(ARDUINO_ARCH_ESP32)
 
@@ -405,7 +406,7 @@ public:
   // Note: _encodeBuffer != nullptr and pos < _numPixels must be checked by caller (speed optimisation)
   // Note: using O2 optimization seems to make it slower
   // TODO: on ESP32, do not put this in IRAM on C3 it works in IRAM, need to test if there is any speed benefit from IRAM (note: this may have all changed in IDF V5)
-  virtual bool setPixelColor(uint16_t pos, uint32_t c, uint16_t wwcw) {
+  virtual bool IRAM_ATTR_8266 setPixelColor(uint16_t pos, uint32_t c, uint16_t wwcw) {
     const uint8_t pixelFormat = _encoder.getPixelFormat();
     uint8_t* out = _pixelData + (size_t)pos * _encoder.getBytesPerPixel();
     const CctPixel cct{wwcw};
@@ -423,9 +424,15 @@ public:
 
   // Decode one pixel back from _encodeBuffer (lossy, used if no global buffer is available)
   // Note: buses with non-linear encoding (e.g. Esp8266DmaBus 4-step) must override this.
-  virtual uint32_t getPixelColor(uint16_t pix) const {
+  virtual uint32_t IRAM_ATTR_8266 getPixelColor(uint16_t pix) const {
     const uint8_t pixelFormat = _encoder.getPixelFormat();
     const uint8_t* in = _pixelData + (size_t)pix * _encoder.getBytesPerPixel();
+    #ifdef ESP8266
+    // keep it small as it uses IRAM: decodeGeneric() handles all the other formats as well, just slower
+    if (pixelFormat == 3) return _encoder.decodeRGB(in);
+    if (pixelFormat == 4) return _encoder.decodeRGBW(in);
+    return _encoder.decodeGeneric(in);
+    #else
     switch (pixelFormat) {
       case 3:                    return _encoder.decodeRGB(in);
       case 4:                    return _encoder.decodeRGBW(in);
@@ -435,6 +442,7 @@ public:
       case (5*2) | NCHF_16BIT:   return _encoder.decodeCCT16(in);
       default:                   return _encoder.decodeGeneric(in);
     }
+    #endif
   }
 
   // Set every logical pixel to black, respecting color channel inversion

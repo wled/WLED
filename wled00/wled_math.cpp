@@ -7,6 +7,7 @@
  */
 
 #include <Arduino.h> //PI constant
+#include "const.h" // IRAM_ATTR_8266
 
 //#define WLED_DEBUG_MATH
 
@@ -62,7 +63,7 @@ float tan_t(float x) {
 // 16-bit, integer based Bhaskara I's sine approximation: 16*x*(pi - x) / (5*pi^2 - 4*x*(pi - x))
 // input is 16bit unsigned (0-65535), output is 16bit signed (-32767 to +32767)
 // optimized integer implementation by @dedehai
-int16_t sin16_t(uint16_t theta) {
+int16_t IRAM_ATTR_8266 sin16_t(uint16_t theta) {
   int scale = 1;
   if (theta > 0x7FFF) {
     theta = 0xFFFF - theta;
@@ -75,17 +76,17 @@ int16_t sin16_t(uint16_t theta) {
   return result * scale;
 }
 
-int16_t cos16_t(uint16_t theta) {
+int16_t IRAM_ATTR_8266 cos16_t(uint16_t theta) {
   return sin16_t(theta + 0x4000); //cos(x) = sin(x+pi/2)
 }
 
-uint8_t sin8_t(uint8_t theta) {
+uint8_t IRAM_ATTR_8266 sin8_t(uint8_t theta) {
   int32_t sin16 = sin16_t((uint16_t)theta * 257); // 255 * 257 = 0xFFFF
   sin16 += 0x7FFF + 128; //shift result to range 0-0xFFFF, +128 for rounding
   return min(sin16, int32_t(0xFFFF)) >> 8; // min performs saturation, and prevents overflow
 }
 
-uint8_t cos8_t(uint8_t theta) {
+uint8_t IRAM_ATTR_8266 cos8_t(uint8_t theta) {
   return sin8_t(theta + 64); //cos(x) = sin(x+pi/2)
 }
 

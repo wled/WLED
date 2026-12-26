@@ -85,7 +85,11 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #ifdef ESP8266
   #define MAX_NUM_SEGMENTS  16
   /* How much data bytes all segments combined may allocate */
+  #ifdef MMU_IRAM_HEAP
+  #define MAX_SEGMENT_DATA  (10*1024) // 10k if the JSON buffer is in IRAM
+  #else
   #define MAX_SEGMENT_DATA  (6*1024) // 6k by default
+  #endif
 #elif defined(CONFIG_IDF_TARGET_ESP32S2)
   #define MAX_NUM_SEGMENTS  32
   #define MAX_SEGMENT_DATA  (20*1024) // 20k by default (S2 is short on free RAM), limit does not apply if PSRAM is available
@@ -95,7 +99,7 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #endif
 
 /* How much data bytes each segment should max allocate to leave enough space for other segments,
-  assuming each segment uses the same amount of data. 256 for ESP8266, 640 for ESP32. */
+  assuming each segment uses the same amount of data. 640 for ESP8266 (384 without IRAM heap), 640 for S2, 1024 for other ESP32. */
 #define FAIR_DATA_PER_SEG (MAX_SEGMENT_DATA / MAX_NUM_SEGMENTS)
 
 #define NUM_COLORS       3 /* number of colors per segment */
@@ -738,7 +742,7 @@ class Segment {
     void fade_out(uint8_t r) const;
     void fadeToSecondaryBy(uint8_t fadeBy) const;
     void fadeToBlackBy(uint8_t fadeBy) const;
-    inline void blendPixelColor(int n, uint32_t color, uint8_t blend) const        { setPixelColor(n, color_blend(getPixelColor(n), color, blend)); }
+    inline void IRAM_ATTR_8266 blendPixelColor(int n, uint32_t color, uint8_t blend) const        { setPixelColor(n, color_blend(getPixelColor(n), color, blend)); }
     inline void blendPixelColor(int n, CRGB c, uint8_t blend) const                { blendPixelColor(n, RGBW32(c.r,c.g,c.b,0), blend); }
     inline void addPixelColor(int n, uint32_t color, bool preserveCR = true) const { setPixelColor(n, color_add(getPixelColor(n), color, preserveCR)); }
     inline void addPixelColor(int n, byte r, byte g, byte b, byte w = 0, bool preserveCR = true) const
