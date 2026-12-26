@@ -319,6 +319,9 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
     strip.setTransition(0);
     strip.setBrightness(bri, true);
 
+    // run a pending reset now (effect, bounds or mirror change): on a frozen segment it would clear the LEDs set below
+    seg.resetIfRequired();
+
     // freeze and init to black
     if (!seg.freeze) {
       seg.freeze = true;
