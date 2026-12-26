@@ -85,7 +85,7 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #ifdef ESP8266
   #define MAX_NUM_SEGMENTS  16
   /* How much data bytes all segments combined may allocate */
-  #ifdef MMU_IRAM_HEAP
+  #ifdef WLED_ESP8266_JSON_IN_IRAM
   #define MAX_SEGMENT_DATA  (8*1024) // 8k if the JSON buffer is in IRAM
   #else
   #define MAX_SEGMENT_DATA  (6*1024) // 6k by default

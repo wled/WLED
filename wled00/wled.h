@@ -192,12 +192,12 @@ using PSRAMDynamicJsonDocument = BasicJsonDocument<PSRAM_Allocator>;
 #define PSRAMDynamicJsonDocument DynamicJsonDocument
 #endif
 
-// ESP8266 with IRAM heap (PIO_FRAMEWORK_ARDUINO_MMU_CACHE16_IRAM48_SECHEAP_SHARED): put the global JSON document there,
-// unless WLED_DISABLE_JSON_IN_IRAM is defined. ArduinoJson accesses its pool byte-wise, which works through the
+#include "const.h"
+
+// ESP8266 with IRAM heap: allocator that puts the global JSON document there. ArduinoJson accesses its pool byte-wise, which works through the
 // non-32-bit exception handler, but slower.
-#if defined(ESP8266) && defined(MMU_IRAM_HEAP) && !defined(BOARD_HAS_PSRAM) && !defined(WLED_DISABLE_JSON_IN_IRAM)
+#ifdef WLED_ESP8266_JSON_IN_IRAM // defined in const.h
 #include <umm_malloc/umm_heap_select.h>
-#define WLED_ESP8266_JSON_IN_IRAM
 struct IRAM_Allocator {
   void* allocate(size_t size) {
     void* ptr;
@@ -210,7 +210,6 @@ struct IRAM_Allocator {
 using IRAMDynamicJsonDocument = BasicJsonDocument<IRAM_Allocator>;
 #endif
 
-#include "const.h"
 #ifndef WLED_DISABLE_ESPNOW
   #include <wled_espnow.h>
 #endif

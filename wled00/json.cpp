@@ -1296,10 +1296,10 @@ static void addModeNames(JsonArray arr) {
   }
 }
 
-#ifdef WLED_ESP8266_JSON_IN_IRAM
 // Returns the effect names as one pre-formatted JSON array, to be added to the JSON document with serialized(), or an empty
-// String if there is not enough memory. Adding each name as a separate string makes ArduinoJson compare it against all strings
-// already in the pool (deduplication), which is slow when the pool is in the IRAM heap (emulated byte access).
+// String if there is not enough memory. Compared to adding each name as a separate string, this needs ~3k less of the JSON
+// buffer (one pool entry instead of one per name) and skips ArduinoJson's string deduplication, which compares every name
+// against all strings already in the pool (very slow when the pool is in the ESP8266 IRAM heap with emulated byte access).
 static String modeNamesRaw() {
   String raw;
   if (!raw.reserve(strip.getModeCount() * 12)) return String(); // average effect name incl. quotes and comma
@@ -1317,7 +1317,6 @@ static String modeNamesRaw() {
   if (!ok || !raw.concat(']')) return String();
   return raw;
 }
-#endif
 
 // Generate a streamed JSON response for the mode data (names = false) or the effect names (names = true)
 // This uses sendChunked to send the reply in blocks based on how much fit in the outbound
@@ -1447,12 +1446,9 @@ void serveJson(AsyncWebServerRequest* request)
       serializeInfo(info);
       if (subJson == json_target::all)
       {
-        #ifdef WLED_ESP8266_JSON_IN_IRAM
         String raw = modeNamesRaw();
-        if (raw.length()) lDoc["effects"] = serialized(raw);
-        else
-        #endif
-        addModeNames(lDoc.createNestedArray("effects")); // effect names without WLED-SR extensions
+        if (raw.length()) lDoc["effects"] = serialized(raw); // effect names without WLED-SR extensions
+        else addModeNames(lDoc.createNestedArray("effects")); // not enough memory for the raw string: add names one by one
         lDoc["palettes"] = serialized((const __FlashStringHelper*)JSON_palette_names);
       }
       //lDoc["m"] = lDoc.memoryUsage(); // JSON buffer usage, for remote debugging
