@@ -35,6 +35,18 @@ const Effect* Effects::fromIndex(int index) {
   return at(index);
 }
 
+// Compares in place
+const Effect* Effects::find(const char* name) {
+  const size_t length = strlen(name);
+  if (length == 0 || strchr(name, '@')) return nullptr; // '@' would match the metadata
+  for (const Effect* effect : all()) {
+    if (strncmp_P(name, effect->data, length) != 0) continue;
+    const char end = effect->data[length];
+    if (end == '@' || end == '\0') return effect; // otherwise name is only the start of its name
+  }
+  return nullptr;
+}
+
 // The index follows from where the effect is stored
 int Effects::indexOf(const Effect* effect) {
   if (isCoreEffect(effect)) return effect - coreTable.fx;

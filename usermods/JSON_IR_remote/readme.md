@@ -18,7 +18,7 @@ map buttons from any remote to any HTTP request API or JSON API command.
 * In the ir.json file, each key will be the hex encoded IR code.
 * The "cmd" property will be the HTTP Request API or JSON API to execute when that button is pressed.
 * A limited number of c functions are supported (!incBrightness, !decBrightness, !presetFallback)
-* When using !presetFallback, include properties PL (preset to load), FX (effect to fall back to) and FP (palette to fall back to)
+* When using !presetFallback, include properties PL (preset to load), EF (name of the effect to fall back to; or FX, its number) and FP (palette to fall back to)
 * If the command is _repeatable_ and does not contain the "~" character, add a "rpt": true property.
 * Other properties are ignored, but having a label property may help when editing.
 

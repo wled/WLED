@@ -67,7 +67,8 @@ namespace {
   }
 }
 
-static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
+// fromPreset: elem is preset content, although a client may have sent it (then presetId is 0)
+static bool deserializeSegment(JsonObject elem, byte it, byte presetId, bool fromPreset)
 {
   byte id = elem["id"] | it;
   if (id >= WS2812FX::getMaxSegments()) return false;
@@ -136,7 +137,7 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
       elem["start"] = start;
       elem["stop"]  = start + len;
       elem["rev"]   = !elem["rev"]; // alternate reverse on even/odd segments
-      deserializeSegment(elem, i, presetId); // recursive call with new id
+      deserializeSegment(elem, i, presetId, fromPreset); // recursive call with new id
     }
     return true;
   }
@@ -285,10 +286,10 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   seg.transpose = transpose;
   #endif
 
-  wled::EffectRef fx = seg.mode;
-  if (getVal(elem["fx"], fx)) {
+  wled::EffectRef effect = seg.mode;
+  if (getEffect(elem["ef"], elem["fx"], effect, fromPreset)) {
     if (!presetId && currentPlaylist>=0) unloadPlaylist();
-    if (fx != seg.mode) seg.setMode(fx, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
+    if (effect != seg.mode) seg.setMode(effect, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
   }
 
   getVal(elem["sx"], seg.speed);
@@ -462,6 +463,7 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
 
   int it = 0;
   JsonVariant segVar = root["seg"];
+  const bool fromPreset = presetId || !root["pd"].isNull(); // "pd": the UI sends the content of a preset
   if (!segVar.isNull()) {
     // we may be called during strip.service() so we must not modify segments while effects are executing
     strip.suspend();
@@ -474,17 +476,17 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
         for (size_t s = 0; s < strip.getSegmentsNum(); s++) {
           const Segment &sg = strip.getSegment(s);
           if (sg.isActive() && sg.isSelected()) {
-            deserializeSegment(segVar, s, presetId);
+            deserializeSegment(segVar, s, presetId, fromPreset);
           }
         }
       } else {
-        deserializeSegment(segVar, id, presetId); //apply only the segment with the specified ID
+        deserializeSegment(segVar, id, presetId, fromPreset); //apply only the segment with the specified ID
       }
     } else {
       size_t deleted = 0;
       JsonArray segs = segVar.as<JsonArray>();
       for (JsonObject elem : segs) {
-        if (deserializeSegment(elem, it++, presetId) && !elem["stop"].isNull() && elem["stop"]==0) deleted++;
+        if (deserializeSegment(elem, it++, presetId, fromPreset) && !elem["stop"].isNull() && elem["stop"]==0) deleted++;
       }
       if (strip.getSegmentsNum() > 3 && deleted >= strip.getSegmentsNum()/2U) strip.purgeSegments(); // batch deleting more than half segments
     }
@@ -621,7 +623,8 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
   strcat(colstr, "]");
   root["col"] = serialized(colstr);
 
-  root["fx"]  = seg.mode.index();
+  root["ef"]  = seg.mode->name();
+  root["fx"]  = seg.mode.index(); // deprecated: use "ef", the index of usermod effects differs between builds
   root["sx"]  = seg.speed;
   root["ix"]  = seg.intensity;
   root["pal"] = seg.palette;

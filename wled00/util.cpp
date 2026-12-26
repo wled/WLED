@@ -195,6 +195,106 @@ bool getVal(JsonVariant elem, wled::EffectRef &effect) {
   return true;
 }
 
+static constexpr size_t MAX_EFFECT_LIST = 64; // names in "in"; every name is compared with all others
+
+// Goes through the effects named in list, skipping repeated and unknown names. Returns the one at position (nullptr if
+// there are fewer), and gives the position of current in the list (-1 if it is not in there) and the number of effects.
+static const wled::Effect* scanEffectList(JsonArrayConst list, int position, wled::EffectRef current, int &currentPosition, int &count) {
+  const wled::Effect* result = nullptr;
+  int total = 0, found = -1;
+  for (auto item = list.begin(); item != list.end(); ++item) {
+    const char* name = item->as<const char*>();
+    if (!name) continue;
+    bool repeated = false;
+    for (auto earlier = list.begin(); earlier != item && !repeated; ++earlier) {
+      const char* earlierName = earlier->as<const char*>();
+      repeated = earlierName && strcmp(earlierName, name) == 0;
+    }
+    const wled::Effect* effect = repeated ? nullptr : wled::Effects::find(name);
+    if (!effect) continue;
+    if (effect == current) found = total;
+    if (total == position) result = effect;
+    total++;
+  }
+  currentPosition = found;
+  count = total;
+  return result;
+}
+
+// Applies an "ef" value to effect; false if it is missing or malformed (no change)
+//   "name"         that effect, or Solid if there is none with this name
+//   {"step":n}     n effects forward (backward if negative), wrapping around, or stopping at the ends with "wrap":false
+//   {"random":true}
+// Objects can be limited to a range in index order ("from":"name", "to":"name", either may be missing; no change if
+// "from" is after "to") or to a list ("in":["name",...], at most MAX_EFFECT_LIST, in this order; repeated and unknown names are skipped).
+// Stepping from an effect outside the limits starts at the near end. An unknown name in the range, or a list without
+// known names, selects Solid.
+static bool parseEf(JsonVariantConst elem, wled::EffectRef &effect) {
+  if (const char* name = elem.as<const char*>()) {
+    if (name[0] == '\0') return false;
+    effect = wled::Effects::find(name);
+    return true;
+  }
+  JsonObjectConst change = elem.as<JsonObjectConst>();
+  const bool random = change["random"] | false;
+  const int steps = change["step"] | 0;
+  const bool wrap = change["wrap"] | true;
+  if (random == (steps != 0)) return false; // needs exactly one of them (also if this is not an object)
+
+  // the effects to choose from: a list, or first..last
+  JsonVariantConst list = change["in"], from = change["from"], to = change["to"];
+  wled::EffectRef first, last = first - 1; // all effects: from Solid to the last one (wraps around)
+  int count, position = -1; // position of the current effect, -1 if it is not one of them
+  if (!list.isNull()) {
+    if (!list.is<JsonArrayConst>() || !from.isNull() || !to.isNull()) return false;
+    if (list.size() > MAX_EFFECT_LIST) return false;
+    scanEffectList(list, -1, effect, position, count);
+    if (count == 0) { effect = wled::EffectRef(); return true; }
+  } else {
+    const char *fromName = from.as<const char*>(), *toName = to.as<const char*>();
+    if ((!fromName && !from.isNull()) || (!toName && !to.isNull())) return false; // not a name
+    const wled::Effect* fromEffect = fromName ? wled::Effects::find(fromName) : first.get();
+    const wled::Effect* toEffect = toName ? wled::Effects::find(toName) : last.get();
+    if (!fromEffect || !toEffect) { effect = wled::EffectRef(); return true; }
+    first = fromEffect;
+    last = toEffect;
+    count = last - first + 1;
+    if (count <= 0) return false;
+    if (effect >= first && effect <= last) position = effect - first;
+  }
+
+  if (random)            position = hw_random16(count);
+  else if (position < 0) position = steps > 0 ? 0 : count - 1; // from outside: start at the near end
+  else if (wrap)         position = (position + steps % count + count) % count;
+  else position = constrain(position + constrain(steps, -count, count), 0, count - 1);
+  effect = list.isNull() ? first + position : wled::EffectRef(scanEffectList(list, position, effect, position, count));
+  return true;
+}
+
+// Applies "ef" and/or "fx" to effect; false if neither selects one. If both are present:
+// - If there is no effect with the name in "ef", a core effect with exactly the index in "fx" is used (it was renamed), else Solid.
+// - Saved state (preferEf) uses "ef", because "fx" may come from another build.
+// - Otherwise the one that changes the effect is used, "ef" first: a client may change "fx" and send back the "ef" it received.
+//   This depends on the current effect, so clients should not send different effects in "ef" and "fx" to several segments.
+bool getEffect(JsonVariant ef, JsonVariant fx, wled::EffectRef &effect, bool preferEf) {
+  wled::EffectRef efEffect = effect, fxEffect = effect;
+  const bool hasEf = parseEf(ef, efEffect);
+  const bool hasFx = getVal(fx, fxEffect);
+  if (!hasEf && !hasFx) return false;
+  bool useFx = !hasEf;
+  if (hasEf && hasFx) {
+    const char* name = ef.as<const char*>();
+    if (name && !wled::Effects::find(name)) {
+      const int index = fx | -1;
+      useFx = index < wled::EFFECT_INDEX_NONE && fxEffect == index;
+    } else {
+      useFx = !preferEf && efEffect == effect;
+    }
+  }
+  effect = useFx ? fxEffect : efEffect;
+  return true;
+}
+
 
 bool getBoolVal(const JsonVariant &elem, bool dflt) {
   if (elem.is<const char*>() && elem.as<const char*>()[0] == 't') {

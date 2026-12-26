@@ -376,7 +376,8 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 
 namespace wled {
 
-// An effect's index is its position in the effect list. Core effects (FX_MODE_*) use 0..254 and keep their index
+// An effect is identified by its name, which stays the same across builds and is what saved state should use.
+// Its index is its position in the effect list. Core effects (FX_MODE_*) use 0..254 and keep their index
 // across builds; 255 is reserved; usermod effects start at 256, in order of registration, so their index may differ
 // between builds. Only interfaces that carry a number should use an index; everything else holds an EffectRef.
 constexpr int EFFECT_INDEX_NONE = 255;  // never an effect; "not a core effect" in byte-wide interfaces
@@ -420,6 +421,7 @@ namespace Effects {
 
   const Effect *at(int index);         // the effect with exactly this index, or nullptr
   const Effect *fromIndex(int index);  // like at(), but a missing core effect selects the next core effect; use this for input
+  const Effect *find(const char *name);  // exact match, case-sensitive; the first in index order if the name is used twice
   int indexOf(const Effect *effect);   // EFFECT_INDEX_NONE if it is not in the list
   int getHighestIndex();
   const Effect *next(const Effect *effect);  // the following effect in index order, nullptr after the last
