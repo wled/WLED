@@ -122,6 +122,27 @@ void parseNumber(const char* str, byte &val, byte minv, byte maxv)
   val = atoi(str);
 }
 
+// applies a number, "r" or a step ("~", "~-", "[w]~[-]N") to an effect, choosing from first..last; same syntax as parseNumber()
+static void parseEffect(const char* str, wled::EffectRef &effect, wled::EffectRef first, wled::EffectRef last)
+{
+  if (str == nullptr || str[0] == '\0') return;
+  if (str[0] == 'r') { if (first <= last) effect = first + hw_random16(last - first + 1); return; }
+  bool wrap = false;
+  if (str[0] == 'w' && str[1] != '\0') { str++; wrap = true; }
+  if (str[0] != '~') { effect = atoi(str); return; }
+  int steps = atoi(str + 1);
+  if (steps == 0) {
+    if (str[1] == '0') return;
+    if (str[1] == '-') effect = (effect <= first) ? last  : std::min(last,  effect - 1); // previous, wrap around
+    else               effect = (effect >= last)  ? first : std::max(first, effect + 1); // next, wrap around
+  }
+  else if (wrap && effect == last  && steps > 0) effect = first;
+  else if (wrap && effect == first && steps < 0) effect = last;
+  else if (steps > last - effect)  effect = last;  // stop at the ends
+  else if (steps < first - effect) effect = first;
+  else effect += steps;
+}
+
 //getVal supports inc/decrementing and random ("X~Y(r|~[w][-][Z])" form)
 bool getVal(JsonVariant elem, byte &val, byte vmin, byte vmax) {
   if (elem.is<int>()) {
@@ -142,6 +163,38 @@ bool getVal(JsonVariant elem, byte &val, byte vmin, byte vmax) {
   return false; //key does not exist
 }
 
+// getVal() for an effect; also confines "r" and steps to a range of indices ("X~Y" prefix), false if it has no effects
+bool getVal(JsonVariant elem, wled::EffectRef &effect) {
+  if (elem.is<int>()) {
+    int index = elem.as<int>();
+    if (index < 0) return false; //ignore e.g. {"fx":-1}
+    effect = index;
+    return true;
+  }
+  const char* str = elem.as<const char*>();
+  size_t len = str ? strnlen(str, 14) : 0;
+  if (len == 0 || len > 12) return false;
+  wled::EffectRef first, last = first - 1; // all effects: from Solid to the last one (wraps around)
+  char* rest;
+  int from = strtol(str, &rest, 10);
+  if (rest != str && rest[0] == '~' && isdigit(rest[1])) {
+    int to = strtol(rest + 1, &rest, 10);
+    if (to > 0 && rest[0] != '\0') {
+      // narrow the range to indices in use
+      from = std::max(from, 0);
+      to = std::min(to, wled::Effects::getHighestIndex());
+      while (from <= to && !wled::Effects::at(from)) from++;
+      while (from <= to && !wled::Effects::at(to)) to--;
+      if (from > to) return false; // no effects in the range
+      first = from;
+      last = to;
+      str = rest;
+    }
+  }
+  parseEffect(str, effect, first, last);
+  return true;
+}
+
 
 bool getBoolVal(const JsonVariant &elem, bool dflt) {
   if (elem.is<const char*>() && elem.as<const char*>()[0] == 't') {
@@ -158,6 +211,15 @@ bool updateVal(const char* req, const char* key, byte &val, byte minv, byte maxv
   if (v) v += strlen(key);
   else return false;
   parseNumber(v, val, minv, maxv);
+  return true;
+}
+
+// updateVal() for an effect
+bool updateVal(const char* req, const char* key, wled::EffectRef &effect)
+{
+  const char *v = strstr(req, key);
+  if (!v) return false;
+  parseEffect(v + strlen(key), effect, wled::EffectRef(), wled::EffectRef() - 1); // all effects: from Solid to the last one (wraps around)
   return true;
 }
 
@@ -376,27 +438,10 @@ void releaseJSONBufferLock()
 }
 
 
-// extracts effect mode (or palette) name from names serialized string
+// extracts palette name from names serialized string
 // caller must provide large enough buffer for name (including SR extensions)! maxLen is (buffersize - 1)
 uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen)
 {
-  if (src == JSON_mode_names || src == nullptr) {
-    if (mode < strip.getModeCount()) {
-      char lineBuffer[256];
-      //strcpy_P(lineBuffer, (const char*)pgm_read_dword(&(WS2812FX::_modeData[mode])));
-      strncpy_P(lineBuffer, strip.getModeData(mode), sizeof(lineBuffer)/sizeof(char)-1);
-      lineBuffer[sizeof(lineBuffer)/sizeof(char)-1] = '\0'; // terminate string
-      size_t len = strlen(lineBuffer);
-      size_t j = 0;
-      for (; j < maxLen && j < len; j++) {
-        if (lineBuffer[j] == '\0' || lineBuffer[j] == '@') break;
-        dest[j] = lineBuffer[j];
-      }
-      dest[j] = 0; // terminate string
-      return strlen(dest);
-    } else return 0;
-  }
-
   if (src == JSON_palette_names) {
     if (mode > WLED_CUSTOM_PALETTE_ID_BASE) {
       // usermod palette (IDs 201-255)
@@ -457,103 +502,6 @@ uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLe
   }
   dest[printedChars] = '\0';
   return strlen(dest);
-}
-
-
-// extracts effect slider data (1st group after @)
-uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var)
-{
-  dest[0] = '\0'; // start by clearing buffer
-
-  if (mode < strip.getModeCount()) {
-    String lineBuffer = FPSTR(strip.getModeData(mode));
-    if (lineBuffer.length() > 0) {
-      int start = lineBuffer.indexOf('@');   // String::indexOf() returns an int, not an unsigned; -1 means "not found"
-      int stop  = lineBuffer.indexOf(';', start);
-      if (start>0 && stop>0) {
-        String names = lineBuffer.substring(start, stop); // include @
-        int nameBegin = 1, nameEnd, nameDefault;
-        if (slider < 10) {
-          for (size_t i=0; i<=slider; i++) {
-            const char *tmpstr;
-            dest[0] = '\0'; //clear dest buffer
-            if (nameBegin <= 0) break; // there are no more names
-            nameEnd = names.indexOf(',', nameBegin);
-            if (i == slider) {
-              nameDefault = names.indexOf('=', nameBegin); // find default value
-              if (nameDefault > 0 && var && ((nameEnd>0 && nameDefault<nameEnd) || nameEnd<0)) {
-                *var = (uint8_t)atoi(names.substring(nameDefault+1).c_str());
-              }
-              if (names.charAt(nameBegin) == '!') {
-                switch (slider) {
-                  case  0: tmpstr = "FX Speed";     break;
-                  case  1: tmpstr = "FX Intensity"; break;
-                  case  2: tmpstr = "FX Custom 1";  break;
-                  case  3: tmpstr = "FX Custom 2";  break;
-                  case  4: tmpstr = "FX Custom 3";  break;
-                  default: tmpstr = "FX Custom";    break;
-                }
-                strncpy_P(dest, tmpstr, maxLen); // copy the name into buffer (replacing previous)
-                dest[maxLen-1] = '\0';
-              } else {
-                if (nameEnd<0) tmpstr = names.substring(nameBegin).c_str(); // did not find ",", last name?
-                else           tmpstr = names.substring(nameBegin, nameEnd).c_str();
-                strlcpy(dest, tmpstr, maxLen); // copy the name into buffer (replacing previous)
-              }
-            }
-            nameBegin = nameEnd+1; // next name (if "," is not found it will be 0)
-          } // next slider
-        } else if (slider == 255) {
-          // palette
-          strlcpy(dest, "pal", maxLen);
-          names = lineBuffer.substring(stop+1); // stop has index of color slot names
-          nameBegin = names.indexOf(';'); // look for palette
-          if (nameBegin >= 0) {
-            nameEnd = names.indexOf(';', nameBegin+1);
-            if (!isdigit(names[nameBegin+1])) nameBegin = names.indexOf('=', nameBegin+1); // look for default value
-            if (nameEnd >= 0 && nameBegin > nameEnd) nameBegin = -1;
-            if (nameBegin >= 0 && var) {
-              *var = (uint8_t)atoi(names.substring(nameBegin+1).c_str());
-            }
-          }
-        }
-        // we have slider name (including default value) in the dest buffer
-        for (size_t i=0; i<strlen(dest); i++) if (dest[i]=='=') { dest[i]='\0'; break; } // truncate default value
-
-      } else {
-        // defaults to just speed and intensity since there is no slider data
-        switch (slider) {
-          case 0:  strncpy_P(dest, "FX Speed", maxLen); break;
-          case 1:  strncpy_P(dest, "FX Intensity", maxLen); break;
-        }
-        dest[maxLen-1] = '\0'; // strncpy does not necessarily null terminate string
-      }
-    }
-    return strlen(dest);
-  }
-  return 0;
-}
-
-
-// extracts mode parameter defaults from last section of mode data (e.g. "Juggle@!,Trail;!,!,;!;012;sx=16,ix=240")
-int16_t extractModeDefaults(uint8_t mode, const char *segVar)
-{
-  if (mode < strip.getModeCount()) {
-    char lineBuffer[256];
-    strncpy_P(lineBuffer, strip.getModeData(mode), sizeof(lineBuffer)/sizeof(char)-1);
-    lineBuffer[sizeof(lineBuffer)/sizeof(char)-1] = '\0'; // terminate string
-    if (lineBuffer[0] != 0) {
-      char* startPtr = strrchr(lineBuffer, ';'); // last ";" in FX data
-      if (!startPtr) return -1;
-
-      char* stopPtr = strstr(startPtr, segVar);
-      if (!stopPtr) return -1;
-
-      stopPtr += strlen(segVar) +1; // skip "="
-      return atoi(stopPtr);
-    }
-  }
-  return -1;
 }
 
 

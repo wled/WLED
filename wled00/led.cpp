@@ -255,6 +255,8 @@ void colorUpdated(byte callMode) {
 }
 
 
+static wled::EffectRef effectNlT; // effect before a sunrise/sunset nightlight (its speed and palette are kept in colNlT[1..2])
+
 void handleNightlight() {
   unsigned long now = millis();
   if (now < 100 && lastNlUpdate > 0) lastNlUpdate = 0; // take care of millis() rollover
@@ -273,7 +275,7 @@ void handleNightlight() {
       if (nightlightMode == NL_MODE_SUN)
       {
         //save current
-        colNlT[0] = effectCurrent;
+        effectNlT = effectCurrent;
         colNlT[1] = effectSpeed;
         colNlT[2] = effectPalette;
 
@@ -313,7 +315,7 @@ void handleNightlight() {
       if (nightlightMode == NL_MODE_SUN)
       {
         if (!briNlT) { //turn off if sunset
-          effectCurrent = colNlT[0];
+          effectCurrent = effectNlT;
           effectSpeed = colNlT[1];
           effectPalette = colNlT[2];
           toggleOnOff();
@@ -328,7 +330,7 @@ void handleNightlight() {
   } else if (nightlightActiveOld) //early de-init
   {
     if (nightlightMode == NL_MODE_SUN) { //restore previous effect
-      effectCurrent = colNlT[0];
+      effectCurrent = effectNlT;
       effectSpeed = colNlT[1];
       effectPalette = colNlT[2];
       colorUpdated(CALL_MODE_NO_NOTIFY);

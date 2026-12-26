@@ -69,7 +69,7 @@ void notify(byte callMode, bool followUp)
   udpOut[5] = B(col);
   udpOut[6] = nightlightActive;
   udpOut[7] = nightlightDelayMins;
-  udpOut[8] = mainseg.mode;
+  udpOut[8] = mainseg.mode.coreIndex(); // EFFECT_INDEX_NONE for a usermod effect: the receiver keeps its effect
   udpOut[9] = mainseg.speed;
   udpOut[10] = W(col);
   //compatibilityVersionByte:
@@ -141,7 +141,7 @@ void notify(byte callMode, bool followUp)
     udpOut[8 +ofs] = selseg.offset & 0xFF;
     udpOut[9 +ofs] = selseg.options & 0x8F; //only take into account selected, mirrored, on, reversed, reverse_y (for 2D); ignore freeze, reset, transitional
     udpOut[10+ofs] = selseg.opacity;
-    udpOut[11+ofs] = selseg.mode;
+    udpOut[11+ofs] = selseg.mode.coreIndex();
     udpOut[12+ofs] = selseg.speed;
     udpOut[13+ofs] = selseg.intensity;
     udpOut[14+ofs] = selseg.palette;
@@ -353,9 +353,10 @@ static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
       }
       selseg.options = (selseg.options & 0x0071U) | (udpIn[9 +ofs] & 0x0E); // ignore selected, freeze, reset & transitional
       selseg.setOpacity(udpIn[10+ofs]);
-      if (applyEffects) {
+      const wled::Effect *effect = applyEffects ? wled::Effects::at(udpIn[11+ofs]) : nullptr;
+      if (effect) { // otherwise we don't have the sender's effect (e.g. EFFECT_INDEX_NONE): keep ours and its sliders
         DEBUG_PRINTF_P("Apply effect: %u\n", id);
-        selseg.setMode(udpIn[11+ofs]);
+        selseg.setMode(effect);
         selseg.speed     = udpIn[12+ofs];
         selseg.intensity = udpIn[13+ofs];
       }
@@ -376,7 +377,7 @@ static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
         // LSB to MSB: select, reverse, on, mirror, freeze, reset, reverse_y, mirror_y, transpose, map1d2d (3), ssim (2), set (2)
         DEBUG_PRINTF_P("Apply options: %u\n", id);
         selseg.options = (selseg.options & 0b0000000000110001U) | ((uint16_t)udpIn[28+ofs]<<8) | (udpIn[9 +ofs] & 0b11001110U); // ignore selected, freeze, reset
-        if (applyEffects) {
+        if (effect) {
           DEBUG_PRINTF_P("Apply sliders: %u\n", id);
           selseg.custom1 = udpIn[29+ofs];
           selseg.custom2 = udpIn[30+ofs];
@@ -403,11 +404,12 @@ static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
 
   // simple effect sync, applies to all selected segments
   if ((applyEffects || receiveNotificationPalette) && (version < 11 || !receiveSegmentOptions)) {
+    const wled::Effect *effect = applyEffects ? wled::Effects::at(udpIn[8]) : nullptr; // nullptr: keep the current effect and its sliders
     for (size_t i = 0; i < strip.getSegmentsNum(); i++) {
       Segment& seg = strip.getSegment(i);
       if (!seg.isActive() || !seg.isSelected()) continue;
-      if (applyEffects) {
-        seg.setMode(udpIn[8]);
+      if (effect) {
+        seg.setMode(effect);
         seg.speed = udpIn[9];
         if (version > 2) seg.intensity = udpIn[16];
       }

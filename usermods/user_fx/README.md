@@ -462,7 +462,7 @@ class UserFxUsermod : public Usermod {
   * It's where you should register your effects, initialize hardware, or do any other setup logic.
   * `override` ensures that this matches the Usermod base class definition.
 * The `strip.addEffect` line is an important one that registers the custom effect so WLED knows about it.
-  * 255: Temporary ID — WLED will assign a unique ID automatically.  (**Create all custom effects with the 255 ID.**)
+  * 255: Not used any more; WLED assigns the effect's index
   * `&mode_diffusionfire`: Pointer to the effect function.
   * `_data_FX_MODE_DIFFUSIONFIRE`: Metadata string (a string literal, stored in flash), describing the effect name and UI fields (like sliders).
   * After this, your custom effect shows up in the WLED effects list.

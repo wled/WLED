@@ -48,7 +48,7 @@ static void PrintLnInBox(const char* txt, uint32_t color) {
  * Override the current colors for the selected segment to the defaults for the
  * selected die effect.
  */
-void SetDefaultColors(uint8_t mode) {
+void SetDefaultColors(wled::EffectRef mode) {
   Segment& seg = strip.getFirstSelectedSeg();
   if (mode == FX_MODE_SIMPLE_D20) {
     seg.setColor(0, GREEN);
@@ -290,10 +290,11 @@ class EffectMenu : public MenuBase {
     // web UI and vice-versa.
     if (force_redraw) {
       tft.fillScreen(TFT_BLACK);
-      uint8_t mode = strip.getFirstSelectedSeg().mode;
+      wled::EffectRef mode = strip.getFirstSelectedSeg().mode;
       if (Contains(DIE_LED_MODES, mode)) {
         char lineBuffer[CHAR_WIDTH_BIG + 1];
-        extractModeName(mode, JSON_mode_names, lineBuffer, CHAR_WIDTH_BIG);
+        std::string_view effectName = mode->name();
+        snprintf_P(lineBuffer, CHAR_WIDTH_BIG+1, "%.*s", (int)effectName.size(), effectName.data());
         tft.setTextColor(TFT_WHITE);
         tft.setCursor(0, 0);
         tft.setTextSize(2);
@@ -305,7 +306,8 @@ class EffectMenu : public MenuBase {
         }
       } else {
         char lineBuffer[CHAR_WIDTH_SMALL + 1];
-        extractModeName(mode, JSON_mode_names, lineBuffer, CHAR_WIDTH_SMALL);
+        std::string_view effectName = mode->name();
+        snprintf_P(lineBuffer, CHAR_WIDTH_SMALL+1, "%.*s", (int)effectName.size(), effectName.data());
         tft.setTextColor(TFT_WHITE);
         tft.setCursor(0, 0);
         tft.setTextSize(1);

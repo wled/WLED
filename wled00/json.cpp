@@ -23,7 +23,7 @@ namespace {
     uint16_t startY;
     uint16_t stopY;
     uint16_t options;
-    uint8_t  mode;
+    wled::EffectRef mode;
     uint8_t  palette;
     uint8_t  opacity;
     uint8_t  speed;
@@ -285,8 +285,8 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   seg.transpose = transpose;
   #endif
 
-  byte fx = seg.mode;
-  if (getVal(elem["fx"], fx, 0, strip.getModeCount())) {
+  wled::EffectRef fx = seg.mode;
+  if (getVal(elem["fx"], fx)) {
     if (!presetId && currentPlaylist>=0) unloadPlaylist();
     if (fx != seg.mode) seg.setMode(fx, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
   }
@@ -621,7 +621,7 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
   strcat(colstr, "]");
   root["col"] = serialized(colstr);
 
-  root["fx"]  = seg.mode;
+  root["fx"]  = seg.mode.index();
   root["sx"]  = seg.speed;
   root["ix"]  = seg.intensity;
   root["pal"] = seg.palette;
@@ -794,7 +794,7 @@ void serializeInfo(JsonObject root)
   root["ws"] = -1;
   #endif
 
-  root["fxcount"] = strip.getModeCount();
+  root["fxcount"] = wled::Effects::getHighestIndex() + 1;
   root["palcount"] = getPaletteCount();
   root["cpalcount"] = customPalettes.size();   // number of user custom palettes (includes gray placeholders)
   root["umpalcount"] = usermodPalettes.size(); // number of usermod-registered palettes
@@ -1237,19 +1237,12 @@ void serializePins(JsonObject root)
   }
 }
 
-// deserializes mode names string into JsonArray
-// also removes effect data extensions (@...) from deserialised names
+// serializes the effect names into JsonArray, by index
 void serializeModeNames(JsonArray arr)
 {
-  char lineBuffer[256];
-  for (size_t i = 0; i < strip.getModeCount(); i++) {
-    strncpy_P(lineBuffer, strip.getModeData(i), sizeof(lineBuffer)/sizeof(char)-1);
-    lineBuffer[sizeof(lineBuffer)/sizeof(char)-1] = '\0'; // terminate string
-    if (lineBuffer[0] != 0) {
-      char* dataPtr = strchr(lineBuffer,'@');
-      if (dataPtr) *dataPtr = 0; // terminate mode data after name
-      arr.add(lineBuffer);
-    }
+  for (int i = 0; i <= wled::Effects::getHighestIndex(); i++) {
+    const wled::Effect* effect = wled::Effects::at(i);
+    arr.add(effect ? effect->name() : std::string_view("RSVD")); // unused index
   }
 }
 
@@ -1295,34 +1288,30 @@ static size_t writeJSONStringElement(uint8_t* dest, size_t maxLen, const char* s
 // allows us to send an arbitrarily large response without using any significant amount of
 // memory (so no worries about buffer limits).
 void respondModeData(AsyncWebServerRequest* request) {
-  size_t fx_index = 0;
+  int fx_index = 0;
   request->sendChunked(FPSTR(CONTENT_TYPE_JSON),
     [fx_index](uint8_t* data, size_t len, size_t) mutable {
       size_t bytes_written = 0;
-      char lineBuffer[256];
-      while (fx_index < strip.getModeCount()) {
-        strncpy_P(lineBuffer, strip.getModeData(fx_index), sizeof(lineBuffer)-1); // Copy to stack buffer for strchr
-        if (lineBuffer[0] != 0) {
-          lineBuffer[sizeof(lineBuffer)-1] = '\0'; // terminate string (only needed if strncpy filled the buffer)
-          const char* dataPtr = strchr(lineBuffer,'@'); // Find '@', if there is one
-          size_t mode_bytes = writeJSONStringElement(data, len, dataPtr ? dataPtr + 1 : "");
-          if (mode_bytes == 0) break;  // didn't fit; break loop and try again next packet
-          if (fx_index == 0) *data = '[';
-          data += mode_bytes;
-          len -= mode_bytes;
-          bytes_written += mode_bytes;
-        }
-        ++fx_index;        
+      const int fx_count = wled::Effects::getHighestIndex() + 1;
+      while (fx_index < fx_count) {
+        const wled::Effect* effect = wled::Effects::at(fx_index);
+        size_t mode_bytes = writeJSONStringElement(data, len, effect ? effect->metadata() : "");
+        if (mode_bytes == 0) break;  // didn't fit; break loop and try again next packet
+        if (fx_index == 0) *data = '[';
+        data += mode_bytes;
+        len -= mode_bytes;
+        bytes_written += mode_bytes;
+        ++fx_index;
       }
 
-      if ((fx_index == strip.getModeCount()) && (len >= 1)) {
+      if ((fx_index == fx_count) && (len >= 1)) {
         *data = ']';
         ++bytes_written;
         ++fx_index; // we're really done
       }
 
       // buffer full, but effect list is not complete, try again on next ACK/poll.
-      if ((bytes_written == 0) && (fx_index <= strip.getModeCount())) return RESPONSE_TRY_AGAIN;
+      if ((bytes_written == 0) && (fx_index <= fx_count)) return RESPONSE_TRY_AGAIN;
       return bytes_written;
   });
 }

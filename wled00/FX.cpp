@@ -11297,26 +11297,12 @@ static const char _data_FX_MODE_XMASTWINKLE[] PROGMEM = "Xmas Twinkle@!,Density,
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // mode data
-static const char _data_RESERVED[] PROGMEM = "RSVD";
 
-// Built-in effect function pointers and metadata pointers are built at compile time and put in flash
-// Usermod-added effects via addEffect() are stored in WS2812FX::_customModes
-struct BuiltinFXTable {
-  void (*fn[MODE_COUNT])();
-  const char *data[MODE_COUNT];
-
-  constexpr void add(uint8_t id, void (*mode_fcn)(), const char *mode_name) {
-    fn[id]   = mode_fcn;
-    data[id] = mode_name;
-  }
-};
-
-static constexpr BuiltinFXTable createBuiltinFXTable() {
-  BuiltinFXTable fxList{};
-  for (size_t i = 0; i < MODE_COUNT; i++) {
-    fxList.fn[i]   = &mode_static; // add default for unused slots (just in case)
-    fxList.data[i] = _data_RESERVED;
-  }
+// The core effect table (Effects::coreTable) is built at compile time and put in flash, indexed by FX_MODE_*
+// (an effect's index). Slots of effects that are not compiled in stay empty (data == nullptr).
+// Usermod effects are kept in a list in RAM (wled_effect.cpp).
+static constexpr wled::Effects::CoreTable createBuiltinFXTable() {
+  wled::Effects::CoreTable fxList{};
 
   fxList.add(FX_MODE_STATIC, &mode_static, _data_FX_MODE_STATIC); // Solid must be first!
   fxList.add(FX_MODE_COPY, &mode_copy_segment, _data_FX_MODE_COPY);
@@ -11568,63 +11554,8 @@ static constexpr BuiltinFXTable createBuiltinFXTable() {
   return fxList;
 }
 
-static constexpr BuiltinFXTable builtinFXList PROGMEM = createBuiltinFXTable();
-
-WS2812FX::mode_ptr WS2812FX::getModeFn(unsigned id) const {
-  if (id >= _modeCount) return &mode_static;
-  if (id < MODE_COUNT) {
-    const char *d = (const char *)pgm_read_ptr(&builtinFXList.data[id]);
-    if (d != _data_RESERVED) return (mode_ptr)pgm_read_ptr(&builtinFXList.fn[id]);
-  }
-  for (const CustomMode &cm : _customModes) {
-    if (cm.id == id) return cm.fcn;
-  }
-  return &mode_static;
-}
-
-const char *WS2812FX::getModeData(unsigned id) const {
-  if (!id || id >= _modeCount) return PSTR("Solid");
-  if (id < MODE_COUNT) {
-    const char *d = (const char *)pgm_read_ptr(&builtinFXList.data[id]);
-    if (d != _data_RESERVED) return d;
-  }
-  for (const CustomMode &cm : _customModes) {
-    if (cm.id == id) return cm.data;
-  }
-  return _data_RESERVED;
-}
-
-const char **WS2812FX::getModeDataSrc() {
-  if (_customModes.empty()) return const_cast<const char **>(builtinFXList.data);
-  static std::vector<const char *> modeDataCache;
-  modeDataCache.resize(_modeCount);
-  for (unsigned i = 0; i < _modeCount; i++) modeDataCache[i] = getModeData(i);
-  return modeDataCache.data();
-}
-
-// add (or replace reserved) effect mode and data into custom modes list, use id==255 to find unallocated gaps (with "Reserved" data string)
-// if id >= _modeCount, effect is appended at the end (regardless of id), return the actual id used for the effect or 255 if the add failed.
-uint8_t WS2812FX::addEffect(uint8_t id, mode_ptr mode_fcn, const char *mode_name) {
-  if (id == 255) { // find empty slot
-    for (unsigned i = 1; i < _modeCount; i++) {
-      if (getModeData(i) == _data_RESERVED) { id = i; break; }
-    }
-  }
-  if (id < _modeCount) {
-    if (getModeData(id) != _data_RESERVED) return 255; // do not overwrite an already added effect
-    _customModes.push_back({id, mode_fcn, mode_name});
-    return id;
-  } else if (_modeCount < 255) { // 255 is reserved for indicating the effect wasn't added
-    uint8_t newId = _modeCount++;
-    _customModes.push_back({newId, mode_fcn, mode_name});
-    return newId;
-  } else {
-    DEBUG_PRINT(F("WARNING: effect list full, could not add effect: "));
-    DEBUG_PRINTLN(FPSTR(mode_name));
-    return 255; // The list is full so return 255
-  }
-}
+constexpr wled::Effects::CoreTable wled::Effects::coreTable PROGMEM = createBuiltinFXTable();
 
 void WS2812FX::setupEffectData() {
-  // Built-in effects are defined at compile time in PROGMEM (builtinFXList).
+  // Built-in effects are defined at compile time in PROGMEM (Effects::coreTable).
 }
