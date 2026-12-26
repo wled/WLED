@@ -9,6 +9,7 @@
 
 // Platform-specific metadata locations
 constexpr size_t METADATA_OFFSET = 256;          // ESP32: metadata appears after Espressif metadata
+constexpr size_t PARTITION_TABLE_OFFSET = CONFIG_PARTITION_TABLE_OFFSET; // directly follows the bootloader region (0x8000 unless changed in the IDF config)
 #define UPDATE_ERROR errorString
 
 // Bootloader is at fixed offset 0x1000 (4KB), 0x0000 (0KB), or 0x2000 (8KB), and is typically 32KB
@@ -614,6 +615,34 @@ static void invalidateBootloaderSHA256Cache() {
   bootloaderSHA256CacheValid = false;
 }
 
+// Verify the data checksum and (if appended) the SHA256 digest of an ESP image, as the boot ROM does.
+// imageSize is the padded size as computed by BootloaderImageSizer, i.e. excluding the appended digest;
+// the caller must ensure that the buffer holds at least that much (plus 32 bytes if hashAppended).
+static bool verifyImageIntegrity(const uint8_t* image, size_t imageSize, unsigned segmentCount, bool hashAppended) {
+  constexpr uint8_t CHECKSUM_SEED = 0xEF; // ESP_ROM_CHECKSUM_INITIAL
+  uint8_t checksum = CHECKSUM_SEED;
+  size_t offset = sizeof(esp_image_header_t);
+  for (unsigned i = 0; i < segmentCount; i++) {
+    esp_image_segment_header_t segment;
+    memcpy(&segment, image + offset, sizeof(segment));
+    offset += sizeof(segment);
+    for (size_t end = offset + segment.data_len; offset < end; offset++) checksum ^= image[offset];
+  }
+  if (checksum != image[imageSize - 1]) return false; // checksum is the last byte of the padded image
+
+  if (hashAppended) {
+    uint8_t digest[32];
+    mbedtls_sha256_context ctx;
+    mbedtls_sha256_init(&ctx);
+    mbedtls_sha256_starts(&ctx, 0); // 0 = SHA256 (not SHA224)
+    mbedtls_sha256_update(&ctx, image, imageSize);
+    mbedtls_sha256_finish(&ctx, digest);
+    mbedtls_sha256_free(&ctx);
+    if (memcmp(digest, image + imageSize, sizeof(digest)) != 0) return false;
+  }
+  return true;
+}
+
 /**
  * Verify complete buffered bootloader using ESP-IDF validation approach
  * This matches the key validation steps from esp_image_verify() in ESP-IDF
@@ -684,6 +713,18 @@ static bool verifyBootloaderImage(const uint8_t* &buffer, size_t &len, String& b
   if (actualBootloaderSize > len) {
     // Same as above
     bootloaderErrorMsg = "Too small";
+    return false;
+  }
+
+  // must not reach into the partition table
+  if (actualBootloaderSize > PARTITION_TABLE_OFFSET - BOOTLOADER_OFFSET) {
+    bootloaderErrorMsg = "Too large";
+    return false;
+  }
+
+  // 6. Verify image contents, a corrupted bootloader can only be recovered via serial
+  if (!verifyImageIntegrity(buffer, sizer.totalSize(), imageHeader.segment_count, imageHeader.hash_appended == 1)) {
+    bootloaderErrorMsg = "Checksum mismatch, file is corrupted";
     return false;
   }
 
@@ -875,7 +916,7 @@ void handleBootloaderOTAData(AsyncWebServerRequest *request, size_t index, uint8
         // If bootloaderData was adjusted (partition table detected), we need to skip it in flash too
         size_t flashOffset = context->bootloaderOffset;
         const uint8_t* dataToWrite = context->buffer;
-        size_t bytesToWrite = context->bytesBuffered;
+        size_t bytesToWrite = bootloaderSize; // validated size: trailing data would overwrite the partition table
 
         // If validation adjusted the pointer, it means we have a partition table at the start
         // In this case, we should skip writing the partition table and write bootloader at 0x1000
@@ -883,7 +924,6 @@ void handleBootloaderOTAData(AsyncWebServerRequest *request, size_t index, uint8
           // bootloaderData was adjusted - skip partition table in our data
           size_t partitionTableSize = bootloaderData - context->buffer;
           dataToWrite = bootloaderData;
-          bytesToWrite = bootloaderSize;
           DEBUG_PRINTF_P("Skipping %d bytes of partition table data\n", partitionTableSize);
         }
 
