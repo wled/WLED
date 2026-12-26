@@ -564,7 +564,6 @@ class Segment {
     inline void     setPixelColorXYRaw(unsigned x, unsigned y, uint32_t c) const  { auto XY = [](unsigned X, unsigned Y){ return X + Y*Segment::vWidth(); }; pixels[XY(x,y)] = c; }
     inline uint32_t getPixelColorXYRaw(unsigned x, unsigned y) const              { auto XY = [](unsigned X, unsigned Y){ return X + Y*Segment::vWidth(); }; return pixels[XY(x,y)]; };
   #endif
-    void resetIfRequired();         // sets all SEGENV variables to 0 and clears data buffer
 
     // transition functions
     void stopTransition();                  // ends transition mode by destroying transition structure (does nothing if not in transition)
@@ -708,6 +707,7 @@ class Segment {
       * Safe to call from interrupts and network requests.
       */
     inline Segment &markForReset() { reset = true; return *this; }  // setOption(SEG_OPTION_RESET, true)
+    void resetIfRequired();         // sets all SEGENV variables to 0 and clears data buffer; the strip must be suspended or idle
 
     // transition has to start before actual segment values change
     // kind: low nibble = TRANSITION_KIND_* (which change triggered the transition), high nibble = TRANSITION_POWER_* flags
