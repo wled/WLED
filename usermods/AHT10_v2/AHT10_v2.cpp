@@ -6,7 +6,7 @@
 class UsermodAHT10 : public Usermod
 {
 private:
-  static const char _name[];
+  static constexpr const char* _name = "AHTxx";
 
   unsigned long _lastLoopCheck = 0;
 
@@ -224,7 +224,7 @@ public:
 
   void addToConfig(JsonObject &root)
   {
-    JsonObject top = root.createNestedObject(FPSTR(_name));
+    JsonObject top = root.createNestedObject(_name);
     top[F("Enabled")] = _settingEnabled;
     top[F("I2CAddress")] = static_cast<uint8_t>(_i2cAddress);
     top[F("SensorType")] = _ahtType;
@@ -244,7 +244,7 @@ public:
     // default settings values could be set here (or below using the 3-argument getJsonValue()) instead of in the class definition or constructor
     // setting them inside readFromConfig() is slightly more robust, handling the rare but plausible use case of single value being missing after boot (e.g. if the cfg.json was manually edited and a value was removed)
 
-    JsonObject top = root[FPSTR(_name)];
+    JsonObject top = root[_name];
 
     bool configComplete = !top.isNull();
     if (!configComplete)
@@ -322,7 +322,6 @@ public:
   }
 };
 
-const char UsermodAHT10::_name[] PROGMEM = "AHTxx";
 
 static UsermodAHT10 aht10_v2;
 REGISTER_USERMOD(aht10_v2);

@@ -61,8 +61,8 @@ private:
   bool mqttInitialized = false;
 
   // strings to reduce flash memory usage (used more than twice)
-  static const char _name[];
-  static const char _enabled[];
+  static constexpr const char* _name = "BME280/BMP280";
+  static constexpr const char* _enabled = "enabled";
 
   // Read the BME280/BMP280 Sensor (which one runs depends on whether Celsius or Fahrenheit being set in Usermod Menu)
   void UpdateBME280Data(int SensorType)
@@ -400,8 +400,8 @@ public:
   // Save Usermod Config Settings
   void addToConfig(JsonObject& root)
   {
-    JsonObject top = root.createNestedObject(FPSTR(_name));
-    top[FPSTR(_enabled)] = enabled;
+    JsonObject top = root.createNestedObject(_name);
+    top[_enabled] = enabled;
     top[F("I2CAddress")] = static_cast<uint8_t>(I2CAddress);
     top[F("TemperatureDecimals")] = TemperatureDecimals;
     top[F("HumidityDecimals")] = HumidityDecimals;
@@ -420,15 +420,15 @@ public:
     // default settings values could be set here (or below using the 3-argument getJsonValue()) instead of in the class definition or constructor
     // setting them inside readFromConfig() is slightly more robust, handling the rare but plausible use case of single value being missing after boot (e.g. if the cfg.json was manually edited and a value was removed)
 
-    JsonObject top = root[FPSTR(_name)];
+    JsonObject top = root[_name];
     if (top.isNull()) {
-      DEBUG_PRINT(F(_name));
+      DEBUG_PRINT(FPSTR(_name));
       DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
       return false;
     }
     bool configComplete = !top.isNull();
 
-    configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
+    configComplete &= getJsonValue(top[_enabled], enabled);
     // A 3-argument getJsonValue() assigns the 3rd argument as a default value if the Json value is missing
     uint8_t tmpI2cAddress;
     configComplete &= getJsonValue(top[F("I2CAddress")], tmpI2cAddress, 0x76);
@@ -474,10 +474,6 @@ public:
     return USERMOD_ID_BME280;
   }
 };
-
-const char UsermodBME280::_name[]                      PROGMEM = "BME280/BMP280";
-const char UsermodBME280::_enabled[]                   PROGMEM = "enabled";
-
 
 static UsermodBME280 bme280_v2;
 REGISTER_USERMOD(bme280_v2);

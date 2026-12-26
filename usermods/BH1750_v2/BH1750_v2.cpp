@@ -133,12 +133,12 @@ void Usermod_BH1750::addToJsonInfo(JsonObject &root)
 void Usermod_BH1750::addToConfig(JsonObject &root)
 {
   // we add JSON object.
-  JsonObject top = root.createNestedObject(FPSTR(_name)); // usermodname
-  top[FPSTR(_enabled)] = enabled;
-  top[FPSTR(_maxReadInterval)] = maxReadingInterval;
-  top[FPSTR(_minReadInterval)] = minReadingInterval;
-  top[FPSTR(_HomeAssistantDiscovery)] = HomeAssistantDiscovery;
-  top[FPSTR(_offset)] = offset;
+  JsonObject top = root.createNestedObject(_name); // usermodname
+  top[_enabled] = enabled;
+  top[_maxReadInterval] = maxReadingInterval;
+  top[_minReadInterval] = minReadingInterval;
+  top[_HomeAssistantDiscovery] = HomeAssistantDiscovery;
+  top[_offset] = offset;
 
   DEBUG_PRINTLN(F("BH1750 config saved."));
 }
@@ -147,7 +147,7 @@ void Usermod_BH1750::addToConfig(JsonObject &root)
 bool Usermod_BH1750::readFromConfig(JsonObject &root)
 {
   // we look for JSON object.
-  JsonObject top = root[FPSTR(_name)];
+  JsonObject top = root[_name];
   if (top.isNull())
   {
     DEBUG_PRINT(FPSTR(_name));
@@ -157,11 +157,11 @@ bool Usermod_BH1750::readFromConfig(JsonObject &root)
   }
   bool configComplete = !top.isNull();
 
-  configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled, false);
-  configComplete &= getJsonValue(top[FPSTR(_maxReadInterval)], maxReadingInterval, 10000); //ms
-  configComplete &= getJsonValue(top[FPSTR(_minReadInterval)], minReadingInterval, 500); //ms
-  configComplete &= getJsonValue(top[FPSTR(_HomeAssistantDiscovery)], HomeAssistantDiscovery, false);
-  configComplete &= getJsonValue(top[FPSTR(_offset)], offset, 1);
+  configComplete &= getJsonValue(top[_enabled], enabled, false);
+  configComplete &= getJsonValue(top[_maxReadInterval], maxReadingInterval, 10000); //ms
+  configComplete &= getJsonValue(top[_minReadInterval], minReadingInterval, 500); //ms
+  configComplete &= getJsonValue(top[_HomeAssistantDiscovery], HomeAssistantDiscovery, false);
+  configComplete &= getJsonValue(top[_offset], offset, 1);
 
   DEBUG_PRINT(FPSTR(_name));
   if (!initDone) {
@@ -173,16 +173,6 @@ bool Usermod_BH1750::readFromConfig(JsonObject &root)
   return configComplete;
   
 }
-
-
-// strings to reduce flash memory usage (used more than twice)
-const char Usermod_BH1750::_name[] PROGMEM = "BH1750";
-const char Usermod_BH1750::_enabled[] PROGMEM = "enabled";
-const char Usermod_BH1750::_maxReadInterval[] PROGMEM = "max-read-interval-ms";
-const char Usermod_BH1750::_minReadInterval[] PROGMEM = "min-read-interval-ms";
-const char Usermod_BH1750::_HomeAssistantDiscovery[] PROGMEM = "HomeAssistantDiscoveryLux";
-const char Usermod_BH1750::_offset[] PROGMEM = "offset-lx";
-
 
 static Usermod_BH1750 bh1750_v2;
 REGISTER_USERMOD(bh1750_v2);

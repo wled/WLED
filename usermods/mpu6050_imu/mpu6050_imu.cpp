@@ -109,15 +109,15 @@ class MPU6050Driver : public Usermod {
     um_data_t um_data;
 
     // config element names as progmem strs
-    static const char _name[];
-    static const char _enabled[];
-    static const char _interrupt_pin[];
-    static const char _x_acc_bias[];
-    static const char _y_acc_bias[];
-    static const char _z_acc_bias[];
-    static const char _x_gyro_bias[];
-    static const char _y_gyro_bias[];
-    static const char _z_gyro_bias[];
+    static constexpr const char* _name = "MPU6050_IMU";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _interrupt_pin = "interrupt_pin";
+    static constexpr const char* _x_acc_bias = "x_acc_bias";
+    static constexpr const char* _y_acc_bias = "y_acc_bias";
+    static constexpr const char* _z_acc_bias = "z_acc_bias";
+    static constexpr const char* _x_gyro_bias = "x_gyro_bias";
+    static constexpr const char* _y_gyro_bias = "y_gyro_bias";
+    static constexpr const char* _z_gyro_bias = "z_gyro_bias";
 
   public:
 
@@ -347,17 +347,17 @@ class MPU6050Driver : public Usermod {
      */
     void addToConfig(JsonObject& root)
     {
-      JsonObject top = root.createNestedObject(FPSTR(_name));
+      JsonObject top = root.createNestedObject(_name);
 
       //save these vars persistently whenever settings are saved
-      top[FPSTR(_enabled)] = config.enabled;
-      top[FPSTR(_interrupt_pin)] = config.interruptPin;
-      top[FPSTR(_x_acc_bias)] = config.accel_offset[0];
-      top[FPSTR(_y_acc_bias)] = config.accel_offset[1];
-      top[FPSTR(_z_acc_bias)] = config.accel_offset[2];
-      top[FPSTR(_x_gyro_bias)] = config.gyro_offset[0];
-      top[FPSTR(_y_gyro_bias)] = config.gyro_offset[1];
-      top[FPSTR(_z_gyro_bias)] = config.gyro_offset[2];
+      top[_enabled] = config.enabled;
+      top[_interrupt_pin] = config.interruptPin;
+      top[_x_acc_bias] = config.accel_offset[0];
+      top[_y_acc_bias] = config.accel_offset[1];
+      top[_z_acc_bias] = config.accel_offset[2];
+      top[_x_gyro_bias] = config.gyro_offset[0];
+      top[_y_gyro_bias] = config.gyro_offset[1];
+      top[_z_gyro_bias] = config.gyro_offset[2];
     }
 
     /*
@@ -381,18 +381,18 @@ class MPU6050Driver : public Usermod {
       // setting them inside readFromConfig() is slightly more robust, handling the rare but plausible use case of single value being missing after boot (e.g. if the cfg.json was manually edited and a value was removed)
       auto old_cfg = config;
 
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
 
       bool configComplete = top.isNull();
       // Ensure default configuration is loaded
-      configComplete &= getJsonValue(top[FPSTR(_enabled)], config.enabled, true);
-      configComplete &= getJsonValue(top[FPSTR(_interrupt_pin)], config.interruptPin, -1);
-      configComplete &= getJsonValue(top[FPSTR(_x_acc_bias)], config.accel_offset[0], 0);
-      configComplete &= getJsonValue(top[FPSTR(_y_acc_bias)], config.accel_offset[1], 0);
-      configComplete &= getJsonValue(top[FPSTR(_z_acc_bias)], config.accel_offset[2], 0);
-      configComplete &= getJsonValue(top[FPSTR(_x_gyro_bias)], config.gyro_offset[0], 0);
-      configComplete &= getJsonValue(top[FPSTR(_y_gyro_bias)], config.gyro_offset[1], 0);
-      configComplete &= getJsonValue(top[FPSTR(_z_gyro_bias)], config.gyro_offset[2], 0);
+      configComplete &= getJsonValue(top[_enabled], config.enabled, true);
+      configComplete &= getJsonValue(top[_interrupt_pin], config.interruptPin, -1);
+      configComplete &= getJsonValue(top[_x_acc_bias], config.accel_offset[0], 0);
+      configComplete &= getJsonValue(top[_y_acc_bias], config.accel_offset[1], 0);
+      configComplete &= getJsonValue(top[_z_acc_bias], config.accel_offset[2], 0);
+      configComplete &= getJsonValue(top[_x_gyro_bias], config.gyro_offset[0], 0);
+      configComplete &= getJsonValue(top[_y_gyro_bias], config.gyro_offset[1], 0);
+      configComplete &= getJsonValue(top[_z_gyro_bias], config.gyro_offset[2], 0);
 
       DEBUG_PRINT(FPSTR(_name));
       if (top.isNull()) {
@@ -433,18 +433,6 @@ class MPU6050Driver : public Usermod {
     }
 
 };
-
-
-const char MPU6050Driver::_name[] PROGMEM = "MPU6050_IMU";
-const char MPU6050Driver::_enabled[] PROGMEM = "enabled";
-const char MPU6050Driver::_interrupt_pin[] PROGMEM = "interrupt_pin";
-const char MPU6050Driver::_x_acc_bias[] PROGMEM = "x_acc_bias";
-const char MPU6050Driver::_y_acc_bias[] PROGMEM = "y_acc_bias";
-const char MPU6050Driver::_z_acc_bias[] PROGMEM = "z_acc_bias";
-const char MPU6050Driver::_x_gyro_bias[] PROGMEM = "x_gyro_bias";
-const char MPU6050Driver::_y_gyro_bias[] PROGMEM = "y_gyro_bias";
-const char MPU6050Driver::_z_gyro_bias[] PROGMEM = "z_gyro_bias";
-
 
 static MPU6050Driver mpu6050_imu;
 REGISTER_USERMOD(mpu6050_imu);

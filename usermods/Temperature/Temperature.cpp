@@ -99,7 +99,7 @@ void UsermodTemperature::publishHomeAssistantAutodiscovery() {
   strcpy(buf, mqttDeviceTopic);
   strcat_P(buf, _Temperature);
   json[F("state_topic")] = buf;
-  json[F("device_class")] = FPSTR(_temperature);
+  json[F("device_class")] = _temperature;
   json[F("unique_id")] = escapedMac.c_str();
   json[F("unit_of_measurement")] = F("°C");
   payload_size = serializeJson(json, json_str);
@@ -231,7 +231,7 @@ void UsermodTemperature::addToJsonInfo(JsonObject& root) {
   JsonObject user = root["u"];
   if (user.isNull()) user = root.createNestedObject("u");
 
-  JsonArray temp = user.createNestedArray(FPSTR(_name));
+  JsonArray temp = user.createNestedArray(_name);
 
   if (temperature <= -100.0f) {
     temp.add(0);
@@ -242,9 +242,9 @@ void UsermodTemperature::addToJsonInfo(JsonObject& root) {
   temp.add(getTemperature());
   temp.add(getTemperatureUnit());
 
-  JsonObject sensor = root[FPSTR(_sensor)];
-  if (sensor.isNull()) sensor = root.createNestedObject(FPSTR(_sensor));
-  temp = sensor.createNestedArray(FPSTR(_temperature));
+  JsonObject sensor = root[_sensor];
+  if (sensor.isNull()) sensor = root.createNestedObject(_sensor);
+  temp = sensor.createNestedArray(_temperature);
   temp.add(getTemperature());
   temp.add(getTemperatureUnit());
 }
@@ -271,15 +271,15 @@ void UsermodTemperature::addToJsonInfo(JsonObject& root) {
  */
 void UsermodTemperature::addToConfig(JsonObject &root) {
   // we add JSON object: {"Temperature": {"pin": 0, "degC": true}}
-  JsonObject top = root.createNestedObject(FPSTR(_name)); // usermodname
-  top[FPSTR(_enabled)] = enabled;
+  JsonObject top = root.createNestedObject(_name); // usermodname
+  top[_enabled] = enabled;
   top["pin"]  = temperaturePin;     // usermodparam
   top[F("degC")] = degC;  // usermodparam
-  top[FPSTR(_readInterval)] = readingInterval / 1000;
-  top[FPSTR(_parasite)] = parasite;
-  top[FPSTR(_parasitePin)] = parasitePin;
-  top[FPSTR(_domoticzIDX)] = idx;
-  top[FPSTR(_resolution)] = resolution;
+  top[_readInterval] = readingInterval / 1000;
+  top[_parasite] = parasite;
+  top[_parasitePin] = parasitePin;
+  top[_domoticzIDX] = idx;
+  top[_resolution] = resolution;
   DEBUG_PRINTLN(F("Temperature config saved."));
 }
 
@@ -293,21 +293,21 @@ bool UsermodTemperature::readFromConfig(JsonObject &root) {
   int8_t newTemperaturePin = temperaturePin;
   DEBUG_PRINT(FPSTR(_name));
 
-  JsonObject top = root[FPSTR(_name)];
+  JsonObject top = root[_name];
   if (top.isNull()) {
     DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
     return false;
   }
 
-  enabled           = top[FPSTR(_enabled)] | enabled;
+  enabled           = top[_enabled] | enabled;
   newTemperaturePin = top["pin"] | newTemperaturePin;
   degC              = top[F("degC")] | degC;
-  readingInterval   = top[FPSTR(_readInterval)] | readingInterval/1000;
+  readingInterval   = top[_readInterval] | readingInterval/1000;
   readingInterval   = min(120,max(10,(int)readingInterval)) * 1000;  // convert to ms
-  parasite          = top[FPSTR(_parasite)] | parasite;
-  parasitePin       = top[FPSTR(_parasitePin)] | parasitePin;
-  idx               = top[FPSTR(_domoticzIDX)] | idx;
-  resolution        = top[FPSTR(_resolution)] | resolution;
+  parasite          = top[_parasite] | parasite;
+  parasitePin       = top[_parasitePin] | parasitePin;
+  idx               = top[_domoticzIDX] | idx;
+  resolution        = top[_resolution] | resolution;
 
   if (!initDone) {
     // first run: reading from cfg.json
@@ -328,21 +328,21 @@ bool UsermodTemperature::readFromConfig(JsonObject &root) {
     }
   }
   // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-  return !top[FPSTR(_resolution)].isNull();
+  return !top[_resolution].isNull();
 }
 
 void UsermodTemperature::appendConfigData() {
-  oappend(F("addInfo('")); oappend(String(FPSTR(_name)).c_str()); oappend(F(":")); oappend(String(FPSTR(_parasite)).c_str());
+  oappend(F("addInfo('")); oappend(_name); oappend(F(":")); oappend(_parasite);
   oappend(F("',1,'<i>(if no Vcc connected)</i>');"));  // 0 is field type, 1 is actual field
-  oappend(F("addInfo('")); oappend(String(FPSTR(_name)).c_str()); oappend(F(":")); oappend(String(FPSTR(_parasitePin)).c_str());
+  oappend(F("addInfo('")); oappend(_name); oappend(F(":")); oappend(_parasitePin);
   oappend(F("',1,'<i>(for external MOSFET)</i>');"));  // 0 is field type, 1 is actual field
-  oappend(F("dd=addDD('")); oappend(String(FPSTR(_name)).c_str()); 
-    oappend(F("','")); oappend(String(FPSTR(_resolution)).c_str()); oappend(F("');"));
+  oappend(F("dd=addDD('")); oappend(_name); 
+    oappend(F("','")); oappend(_resolution); oappend(F("');"));
   oappend(F("addO(dd,'0.5 °C (9-bit)',0);"));
   oappend(F("addO(dd,'0.25°C (10-bit)',1);"));
   oappend(F("addO(dd,'0.125°C (11-bit)',2);"));
   oappend(F("addO(dd,'0.0625°C (12-bit)',3);"));
-  oappend(F("addInfo('")); oappend(String(FPSTR(_name)).c_str()); oappend(F(":")); oappend(String(FPSTR(_resolution)).c_str());
+  oappend(F("addInfo('")); oappend(_name); oappend(F(":")); oappend(_resolution);
   oappend(F("',1,'<i>(ignored on DS18S20)</i>');"));  // 0 is field type, 1 is actual field
 }
 
@@ -356,18 +356,6 @@ const char *UsermodTemperature::getTemperatureUnit() {
 
 UsermodTemperature* UsermodTemperature::_instance = nullptr;
 
-// strings to reduce flash memory usage (used more than twice)
-const char UsermodTemperature::_name[]         PROGMEM = "Temperature";
-const char UsermodTemperature::_enabled[]      PROGMEM = "enabled";
-const char UsermodTemperature::_readInterval[] PROGMEM = "read-interval-s";
-const char UsermodTemperature::_parasite[]     PROGMEM = "parasite-pwr";
-const char UsermodTemperature::_parasitePin[]  PROGMEM = "parasite-pwr-pin";
-const char UsermodTemperature::_domoticzIDX[]  PROGMEM = "domoticz-idx";
-const char UsermodTemperature::_resolution[]   PROGMEM = "resolution";
-const char UsermodTemperature::_sensor[]       PROGMEM = "sensor";
-const char UsermodTemperature::_temperature[]  PROGMEM = "temperature";
-const char UsermodTemperature::_Temperature[]  PROGMEM = "/temperature";
-const char UsermodTemperature::_data_fx[]      PROGMEM = "Temperature@Min,Max;;!;01;pal=54,sx=255,ix=0";
 
 static void mode_temperature() {
   float low  = roundf(mapf((float)SEGMENT.speed, 0.f, 255.f, -150.f, 150.f));    // default: 15°C, range: -15°C to 15°C

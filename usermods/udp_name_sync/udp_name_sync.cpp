@@ -7,8 +7,6 @@ class UdpNameSync : public Usermod {
     bool enabled = false;
     char segmentName[WLED_MAX_SEGNAME_LEN] = {0};
     static constexpr uint8_t kPacketType = 200; // custom usermod packet type
-    static const char _name[];
-    static const char _enabled[];
 
   public:
     /**

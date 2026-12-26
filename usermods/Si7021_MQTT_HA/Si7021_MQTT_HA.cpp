@@ -32,10 +32,10 @@ class Si7021_MQTT_HA : public Usermod
     bool sendAdditionalSensors = true;
 
     // strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _sendAdditionalSensors[];
-    static const char _haAutoDiscovery[];
+    static constexpr const char* _name = "Si7021 MQTT (Home Assistant)";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _sendAdditionalSensors = "Send Dew Point, Abs. Humidity and Heat Index";
+    static constexpr const char* _haAutoDiscovery = "Home Assistant MQTT Auto-Discovery";
 
     void _initializeSensor()
     {
@@ -146,21 +146,21 @@ class Si7021_MQTT_HA : public Usermod
   public:
     void addToConfig(JsonObject& root)
     {
-      JsonObject top = root.createNestedObject(FPSTR(_name));
+      JsonObject top = root.createNestedObject(_name);
       
-      top[FPSTR(_enabled)] = enabled;
-      top[FPSTR(_sendAdditionalSensors)] = sendAdditionalSensors;
-      top[FPSTR(_haAutoDiscovery)] = haAutoDiscovery;
+      top[_enabled] = enabled;
+      top[_sendAdditionalSensors] = sendAdditionalSensors;
+      top[_haAutoDiscovery] = haAutoDiscovery;
     }
 
     bool readFromConfig(JsonObject& root)
     {
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
       
       bool configComplete = !top.isNull();
-      configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
-      configComplete &= getJsonValue(top[FPSTR(_sendAdditionalSensors)], sendAdditionalSensors);
-      configComplete &= getJsonValue(top[FPSTR(_haAutoDiscovery)], haAutoDiscovery);
+      configComplete &= getJsonValue(top[_enabled], enabled);
+      configComplete &= getJsonValue(top[_sendAdditionalSensors], sendAdditionalSensors);
+      configComplete &= getJsonValue(top[_haAutoDiscovery], haAutoDiscovery);
 
       return configComplete;
     }
@@ -221,13 +221,6 @@ class Si7021_MQTT_HA : public Usermod
       return USERMOD_ID_SI7021_MQTT_HA;
     }
 };
-
-// strings to reduce flash memory usage (used more than twice)
-const char Si7021_MQTT_HA::_name[]                   PROGMEM = "Si7021 MQTT (Home Assistant)";
-const char Si7021_MQTT_HA::_enabled[]                PROGMEM = "enabled";
-const char Si7021_MQTT_HA::_sendAdditionalSensors[]  PROGMEM = "Send Dew Point, Abs. Humidity and Heat Index";
-const char Si7021_MQTT_HA::_haAutoDiscovery[]        PROGMEM = "Home Assistant MQTT Auto-Discovery";
-
 
 static Si7021_MQTT_HA si7021_mqtt_ha;
 REGISTER_USERMOD(si7021_mqtt_ha);

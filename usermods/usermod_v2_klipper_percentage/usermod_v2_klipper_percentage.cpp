@@ -10,8 +10,8 @@ private:
   int printPercent = 0;
   int direction = 0; // 0 for along the strip, 1 for reversed direction
 
-  static const char _name[];
-  static const char _enabled[];
+  static constexpr const char* _name = "Klipper_Percentage";
+  static constexpr const char* _enabled = "enabled";
   bool enabled = false;
 
   void httpGet(WiFiClient &client, char *errorMessage)
@@ -135,7 +135,7 @@ public:
     if (user.isNull())
       user = root.createNestedObject("u");
 
-    JsonArray infoArr = user.createNestedArray(FPSTR(_name));
+    JsonArray infoArr = user.createNestedArray(_name);
     String uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({");
     uiDomString += FPSTR(_name);
     uiDomString += F(":{");
@@ -150,21 +150,21 @@ public:
 
   void addToJsonState(JsonObject &root)
   {
-    JsonObject usermod = root[FPSTR(_name)];
+    JsonObject usermod = root[_name];
     if (usermod.isNull())
     {
-      usermod = root.createNestedObject(FPSTR(_name));
+      usermod = root.createNestedObject(_name);
     }
     usermod["on"] = enabled;
   }
   void readFromJsonState(JsonObject &root)
   {
-    JsonObject usermod = root[FPSTR(_name)];
+    JsonObject usermod = root[_name];
     if (!usermod.isNull())
     {
-      if (usermod[FPSTR(_enabled)].is<bool>())
+      if (usermod[_enabled].is<bool>())
       {
-        enabled = usermod[FPSTR(_enabled)].as<bool>();
+        enabled = usermod[_enabled].as<bool>();
       }
     }
   }
@@ -216,8 +216,6 @@ public:
     return USERMOD_ID_KLIPPER;
   }
 };
-const char klipper_percentage::_name[] PROGMEM = "Klipper_Percentage";
-const char klipper_percentage::_enabled[] PROGMEM = "enabled";
 
 static klipper_percentage usermod_v2_klipper_percentage;
 REGISTER_USERMOD(usermod_v2_klipper_percentage);

@@ -56,14 +56,14 @@ class UsermodBattery : public Usermod {
     bool HomeAssistantDiscovery = false;
 
     // --- PROGMEM strings (used more than twice) ---
-    static const char _name[];
-    static const char _readInterval[];
-    static const char _enabled[];
-    static const char _threshold[];
-    static const char _preset[];
-    static const char _duration[];
-    static const char _init[];
-    static const char _haDiscovery[];
+    static constexpr const char* _name = "Battery";
+    static constexpr const char* _readInterval = "interval";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _threshold = "threshold";
+    static constexpr const char* _preset = "preset";
+    static constexpr const char* _duration = "duration";
+    static constexpr const char* _init = "init";
+    static constexpr const char* _haDiscovery = "HA-discovery";
 
     // =============================================
     //  Private helpers
@@ -293,8 +293,8 @@ class UsermodBattery : public Usermod {
       infoNextUpdate.add(F(" sec"));
 
       if (initializing) {
-        infoPercentage.add(FPSTR(_init));
-        infoVoltage.add(FPSTR(_init));
+        infoPercentage.add(_init);
+        infoVoltage.add(_init);
         return;
       }
 
@@ -315,7 +315,7 @@ class UsermodBattery : public Usermod {
 
     void addToJsonState(JsonObject& root) override {
       if (!initDone) return;  // prevent crash on boot applyPreset()
-      JsonObject battery = root.createNestedObject(FPSTR(_name));
+      JsonObject battery = root.createNestedObject(_name);
       addBatteryToJsonObject(battery, true);
       DEBUG_PRINTLN(F("Battery state exposed in JSON API."));
     }
@@ -330,18 +330,18 @@ class UsermodBattery : public Usermod {
       battery[F("max-voltage")] = bat->getMaxVoltage();
       battery[F("calibration")] = bat->getCalibration();
       battery[F("voltage-multiplier")] = bat->getVoltageMultiplier();
-      battery[FPSTR(_readInterval)] = readingInterval;
-      battery[FPSTR(_haDiscovery)] = HomeAssistantDiscovery;
+      battery[_readInterval] = readingInterval;
+      battery[_haDiscovery] = HomeAssistantDiscovery;
 
       JsonObject ao = battery.createNestedObject(F("auto-off"));  // auto off section
-      ao[FPSTR(_enabled)] = autoOffEnabled;
-      ao[FPSTR(_threshold)] = autoOffThreshold;
+      ao[_enabled] = autoOffEnabled;
+      ao[_threshold] = autoOffThreshold;
 
       JsonObject lp = battery.createNestedObject(F("indicator")); // low power section
-      lp[FPSTR(_enabled)] = lowPowerIndicatorEnabled;
-      lp[FPSTR(_preset)] = lowPowerIndicatorPreset; // dropdown trickery (String)lowPowerIndicatorPreset;
-      lp[FPSTR(_threshold)] = lowPowerIndicatorThreshold;
-      lp[FPSTR(_duration)] = lowPowerIndicatorDuration;
+      lp[_enabled] = lowPowerIndicatorEnabled;
+      lp[_preset] = lowPowerIndicatorPreset; // dropdown trickery (String)lowPowerIndicatorPreset;
+      lp[_threshold] = lowPowerIndicatorThreshold;
+      lp[_duration] = lowPowerIndicatorDuration;
     }
 
     // =============================================
@@ -349,7 +349,7 @@ class UsermodBattery : public Usermod {
     // =============================================
 
     void addToConfig(JsonObject& root) override {
-      JsonObject battery = root.createNestedObject(FPSTR(_name));
+      JsonObject battery = root.createNestedObject(_name);
 
       #ifdef ARDUINO_ARCH_ESP32
         battery[F("pin")] = batteryPin;
@@ -382,7 +382,7 @@ class UsermodBattery : public Usermod {
         int8_t newBatteryPin = batteryPin;
       #endif
 
-      JsonObject battery = root[FPSTR(_name)];
+      JsonObject battery = root[_name];
       if (battery.isNull()) {
         DEBUG_PRINT(FPSTR(_name));
         DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
@@ -411,21 +411,21 @@ class UsermodBattery : public Usermod {
       getJsonValue(battery[F("calibration")], cfg.calibration);
       getJsonValue(battery[F("voltage-multiplier")], cfg.voltageMultiplier);
 
-      setReadingInterval(battery[FPSTR(_readInterval)] | readingInterval);
-      HomeAssistantDiscovery = battery[FPSTR(_haDiscovery)] | HomeAssistantDiscovery;
+      setReadingInterval(battery[_readInterval] | readingInterval);
+      HomeAssistantDiscovery = battery[_haDiscovery] | HomeAssistantDiscovery;
 
       JsonObject ao = battery[F("auto-off")];
       JsonObject lp = battery[F("indicator")];
-      autoOffEnabled = ao[FPSTR(_enabled)] | autoOffEnabled;
-      lowPowerIndicatorEnabled = lp[FPSTR(_enabled)] | lowPowerIndicatorEnabled;
-      lowPowerIndicatorPreset = lp[FPSTR(_preset)] | lowPowerIndicatorPreset;
+      autoOffEnabled = ao[_enabled] | autoOffEnabled;
+      lowPowerIndicatorEnabled = lp[_enabled] | lowPowerIndicatorEnabled;
+      lowPowerIndicatorPreset = lp[_preset] | lowPowerIndicatorPreset;
       // the two thresholds constrain each other: load the raw indicator threshold first,
       // then run both setters so neither clamps against a stale value
-      lowPowerIndicatorThreshold = constrain((int)(lp[FPSTR(_threshold)] | lowPowerIndicatorThreshold), 1, 100);
-      setAutoOffThreshold(ao[FPSTR(_threshold)] | autoOffThreshold);
+      lowPowerIndicatorThreshold = constrain((int)(lp[_threshold] | lowPowerIndicatorThreshold), 1, 100);
+      setAutoOffThreshold(ao[_threshold] | autoOffThreshold);
       setLowPowerIndicatorThreshold(lowPowerIndicatorThreshold);
       updateReactivationThreshold();
-      lowPowerIndicatorDuration = lp[FPSTR(_duration)] | lowPowerIndicatorDuration;
+      lowPowerIndicatorDuration = lp[_duration] | lowPowerIndicatorDuration;
 
       if (initDone)
         bat->update(cfg);
@@ -446,7 +446,7 @@ class UsermodBattery : public Usermod {
         }
       #endif
 
-      bool configComplete = !battery[FPSTR(_readInterval)].isNull()
+      bool configComplete = !battery[_readInterval].isNull()
           && !battery[F("type")].isNull()
           && !battery[F("auto-off")].isNull()
           && !battery[F("indicator")].isNull();
@@ -500,17 +500,6 @@ class UsermodBattery : public Usermod {
       lowPowerIndicatorReactivationThreshold = min(100, lowPowerIndicatorThreshold + 10);
     }
 };
-
-// strings to reduce flash memory usage (used more than twice)
-const char UsermodBattery::_name[]          PROGMEM = "Battery";
-const char UsermodBattery::_readInterval[]  PROGMEM = "interval";
-const char UsermodBattery::_enabled[]       PROGMEM = "enabled";
-const char UsermodBattery::_threshold[]     PROGMEM = "threshold";
-const char UsermodBattery::_preset[]        PROGMEM = "preset";
-const char UsermodBattery::_duration[]      PROGMEM = "duration";
-const char UsermodBattery::_init[]          PROGMEM = "init";
-const char UsermodBattery::_haDiscovery[]   PROGMEM = "HA-discovery";
-
 
 static UsermodBattery battery;
 REGISTER_USERMOD(battery);

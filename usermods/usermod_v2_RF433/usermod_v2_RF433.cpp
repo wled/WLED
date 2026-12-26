@@ -14,9 +14,9 @@ private:
   bool modEnabled = true;
   int8_t receivePin = -1;
 
-  static const char _modName[];
-  static const char _modEnabled[];
-  static const char _receivePin[];
+  static constexpr const char* _modName = "RF433 Remote";
+  static constexpr const char* _modEnabled = "Enabled";
+  static constexpr const char* _receivePin = "RX Pin";
 
   bool initDone = false;
 
@@ -80,8 +80,8 @@ public:
 
   void addToConfig(JsonObject &root)
   {
-    JsonObject top = root.createNestedObject(FPSTR(_modName)); // usermodname
-    top[FPSTR(_modEnabled)] = modEnabled;
+    JsonObject top = root.createNestedObject(_modName); // usermodname
+    top[_modEnabled] = modEnabled;
     JsonArray pinArray = top.createNestedArray("pin");
     pinArray.add(receivePin);
 
@@ -90,14 +90,14 @@ public:
 
   bool readFromConfig(JsonObject &root)
   {
-    JsonObject top = root[FPSTR(_modName)];
+    JsonObject top = root[_modName];
     if (top.isNull())
     {
       DEBUG_PRINT(FPSTR(_modName));
       DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
       return false;
     }
-    getJsonValue(top[FPSTR(_modEnabled)], modEnabled);
+    getJsonValue(top[_modEnabled], modEnabled);
     getJsonValue(top["pin"][0], receivePin);
 
     DEBUG_PRINTLN(F("config (re)loaded."));
@@ -175,9 +175,6 @@ public:
   }
 };
 
-const char RF433Usermod::_modName[]          PROGMEM = "RF433 Remote";
-const char RF433Usermod::_modEnabled[]       PROGMEM = "Enabled";
-const char RF433Usermod::_receivePin[]       PROGMEM = "RX Pin";
 
 static RF433Usermod usermod_v2_RF433;
 REGISTER_USERMOD(usermod_v2_RF433);

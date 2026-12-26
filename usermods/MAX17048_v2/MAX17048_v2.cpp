@@ -39,11 +39,11 @@ class  Usermod_MAX17048 : public Usermod {
     unsigned PercentDecimals = 1;  // Number of decimal places in published percent values
 
     // string that are used multiple time (this will save some flash memory)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _maxReadInterval[];
-    static const char _minReadInterval[];
-    static const char _HomeAssistantDiscovery[];
+    static constexpr const char* _name = "Adafruit MAX17048 Battery Monitor";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _maxReadInterval = "max-read-interval-ms";
+    static constexpr const char* _minReadInterval = "min-read-interval-ms";
+    static constexpr const char* _HomeAssistantDiscovery = "HomeAssistantDiscovery";
 
     bool monitorFound = false;
     bool firstReadComplete = false;
@@ -203,53 +203,53 @@ class  Usermod_MAX17048 : public Usermod {
 
     void addToJsonState(JsonObject& root)
     {
-        JsonObject usermod = root[FPSTR(_name)];
+        JsonObject usermod = root[_name];
         if (usermod.isNull())
         {
-        usermod = root.createNestedObject(FPSTR(_name));
+        usermod = root.createNestedObject(_name);
         }
-        usermod[FPSTR(_enabled)] = enabled;
+        usermod[_enabled] = enabled;
     }
 
     void readFromJsonState(JsonObject& root)
     {
-        JsonObject usermod = root[FPSTR(_name)];
+        JsonObject usermod = root[_name];
         if (!usermod.isNull())
         {
-            if (usermod[FPSTR(_enabled)].is<bool>())
+            if (usermod[_enabled].is<bool>())
             {
-                enabled = usermod[FPSTR(_enabled)].as<bool>();
+                enabled = usermod[_enabled].as<bool>();
             }
         }
     }
 
     void addToConfig(JsonObject& root)
     {
-      JsonObject top = root.createNestedObject(FPSTR(_name));
-      top[FPSTR(_enabled)] = enabled;
-      top[FPSTR(_maxReadInterval)] = maxReadingInterval;
-      top[FPSTR(_minReadInterval)] = minReadingInterval;
-      top[FPSTR(_HomeAssistantDiscovery)] = HomeAssistantDiscovery;
-      DEBUG_PRINT(F(_name));
+      JsonObject top = root.createNestedObject(_name);
+      top[_enabled] = enabled;
+      top[_maxReadInterval] = maxReadingInterval;
+      top[_minReadInterval] = minReadingInterval;
+      top[_HomeAssistantDiscovery] = HomeAssistantDiscovery;
+      DEBUG_PRINT(FPSTR(_name));
       DEBUG_PRINTLN(F(" config saved."));
     }
 
     bool readFromConfig(JsonObject& root)
     {
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
 
       if (top.isNull()) {
-        DEBUG_PRINT(F(_name));
+        DEBUG_PRINT(FPSTR(_name));
         DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
         return false;
       }
 
       bool configComplete = !top.isNull();
 
-      configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
-      configComplete &= getJsonValue(top[FPSTR(_maxReadInterval)], maxReadingInterval, USERMOD_MAX17048_MAX_MONITOR_INTERVAL);
-      configComplete &= getJsonValue(top[FPSTR(_minReadInterval)], minReadingInterval, USERMOD_MAX17048_MIN_MONITOR_INTERVAL);
-      configComplete &= getJsonValue(top[FPSTR(_HomeAssistantDiscovery)], HomeAssistantDiscovery, false);
+      configComplete &= getJsonValue(top[_enabled], enabled);
+      configComplete &= getJsonValue(top[_maxReadInterval], maxReadingInterval, USERMOD_MAX17048_MAX_MONITOR_INTERVAL);
+      configComplete &= getJsonValue(top[_minReadInterval], minReadingInterval, USERMOD_MAX17048_MIN_MONITOR_INTERVAL);
+      configComplete &= getJsonValue(top[_HomeAssistantDiscovery], HomeAssistantDiscovery, false);
 
       DEBUG_PRINT(FPSTR(_name));
       if (!initDone) {
@@ -269,15 +269,6 @@ class  Usermod_MAX17048 : public Usermod {
     }
 
 };
-
-
-// add more strings here to reduce flash memory usage
-const char Usermod_MAX17048::_name[]    PROGMEM = "Adafruit MAX17048 Battery Monitor";
-const char Usermod_MAX17048::_enabled[] PROGMEM = "enabled";
-const char Usermod_MAX17048::_maxReadInterval[] PROGMEM = "max-read-interval-ms";
-const char Usermod_MAX17048::_minReadInterval[] PROGMEM = "min-read-interval-ms";
-const char Usermod_MAX17048::_HomeAssistantDiscovery[] PROGMEM = "HomeAssistantDiscovery";
-
 
 static Usermod_MAX17048 max17048_v2;
 REGISTER_USERMOD(max17048_v2);

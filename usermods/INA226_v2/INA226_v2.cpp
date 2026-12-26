@@ -89,7 +89,7 @@ INA226_CONV_TIME getConversionTimeEnum(uint16_t &timeUs)
 class UsermodINA226 : public Usermod
 {
 private:
-    static const char _name[];
+    static constexpr const char* _name = "INA226";
 
     unsigned long _lastLoopCheck = 0;
     unsigned long _lastTriggerTime = 0;
@@ -488,7 +488,7 @@ public:
 
     void addToConfig(JsonObject &root)
     {
-        JsonObject top = root.createNestedObject(FPSTR(_name));
+        JsonObject top = root.createNestedObject(_name);
         top[F("Enabled")] = _settingEnabled;
         top[F("I2CAddress")] = static_cast<uint8_t>(_i2cAddress);
         top[F("CheckInterval")] = _checkIntervalMs / 1000;
@@ -520,7 +520,7 @@ public:
 
     bool readFromConfig(JsonObject &root) override
     {
-        JsonObject top = root[FPSTR(_name)];
+        JsonObject top = root[_name];
 
         bool configComplete = !top.isNull();
         if (!configComplete)
@@ -630,9 +630,6 @@ public:
     }
 
 };
-
-const char UsermodINA226::_name[] PROGMEM = "INA226";
-
 
 static UsermodINA226 ina226_v2;
 REGISTER_USERMOD(ina226_v2);

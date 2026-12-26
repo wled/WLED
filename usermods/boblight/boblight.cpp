@@ -31,8 +31,8 @@ class BobLightUsermod : public Usermod {
     WiFiServer *bob;
     uint16_t   bobPort = BOB_PORT;
 
-    static const char _name[];
-    static const char _enabled[];
+    static constexpr const char* _name = "BobLight";
+    static constexpr const char* _enabled = "enabled";
 
     /*
     # boblight
@@ -255,7 +255,7 @@ class BobLightUsermod : public Usermod {
       JsonObject user = root["u"];
       if (user.isNull()) user = root.createNestedObject("u");
 
-      JsonArray infoArr = user.createNestedArray(FPSTR(_name));
+      JsonArray infoArr = user.createNestedArray(_name);
       String uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({");
       uiDomString += FPSTR(_name);
       uiDomString += F(":{");
@@ -282,12 +282,12 @@ class BobLightUsermod : public Usermod {
     void readFromJsonState(JsonObject& root) override {
       if (!initDone) return;  // prevent crash on boot applyPreset()
       bool en = enabled;
-      JsonObject um = root[FPSTR(_name)];
+      JsonObject um = root[_name];
       if (!um.isNull()) {
-        if (um[FPSTR(_enabled)].is<bool>()) {
-          en = um[FPSTR(_enabled)].as<bool>();
+        if (um[_enabled].is<bool>()) {
+          en = um[_enabled].as<bool>();
         } else {
-          String str = um[FPSTR(_enabled)]; // checkbox -> off or on
+          String str = um[_enabled]; // checkbox -> off or on
           en = (bool)(str!="off"); // off is guaranteed to be present
         }
         if (en != enabled && lights) {
@@ -314,8 +314,8 @@ class BobLightUsermod : public Usermod {
     }
 
     void addToConfig(JsonObject& root) override {
-      JsonObject umData = root.createNestedObject(FPSTR(_name));
-      umData[FPSTR(_enabled)] = enabled;
+      JsonObject umData = root.createNestedObject(_name);
+      umData[_enabled] = enabled;
       umData[  "port" ]       = bobPort;
       umData[F("top")]        = top;
       umData[F("bottom")]     = bottom;
@@ -325,11 +325,11 @@ class BobLightUsermod : public Usermod {
     }
 
     bool readFromConfig(JsonObject& root) override {
-      JsonObject umData = root[FPSTR(_name)];
+      JsonObject umData = root[_name];
       bool configComplete = !umData.isNull();
 
       bool en = enabled;
-      configComplete &= getJsonValue(umData[FPSTR(_enabled)], en);
+      configComplete &= getJsonValue(umData[_enabled], en);
       enable(en);
 
       configComplete &= getJsonValue(umData[  "port" ],   bobPort);
@@ -361,9 +361,6 @@ class BobLightUsermod : public Usermod {
 
 };
 
-// strings to reduce flash memory usage (used more than twice)
-const char BobLightUsermod::_name[]    PROGMEM = "BobLight";
-const char BobLightUsermod::_enabled[] PROGMEM = "enabled";
 
 // main boblight handling (definition here prevents inlining)
 void BobLightUsermod::pollBob() {

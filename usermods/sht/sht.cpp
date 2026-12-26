@@ -1,12 +1,6 @@
 #include "ShtUsermod.h"
 #include "SHT85.h"
 
-// Strings to reduce flash memory usage (used more than twice)
-const char ShtUsermod::_name[]            PROGMEM = "SHT-Sensor";
-const char ShtUsermod::_enabled[]         PROGMEM = "Enabled";
-const char ShtUsermod::_shtType[]         PROGMEM = "SHT-Type";
-const char ShtUsermod::_unitOfTemp[]      PROGMEM = "Unit";
-const char ShtUsermod::_haMqttDiscovery[] PROGMEM = "Add-To-HA-MQTT-Discovery";
 
 /**
  * Initialise SHT sensor.
@@ -276,12 +270,12 @@ void ShtUsermod::appendConfigData() {
  */
 void ShtUsermod::addToConfig(JsonObject &root)
 {
-  JsonObject top = root.createNestedObject(FPSTR(_name)); // usermodname
+  JsonObject top = root.createNestedObject(_name); // usermodname
 
-  top[FPSTR(_enabled)] = enabled;
-  top[FPSTR(_shtType)] = shtType;
-  top[FPSTR(_unitOfTemp)] = unitOfTemp;
-  top[FPSTR(_haMqttDiscovery)] = haMqttDiscovery;
+  top[_enabled] = enabled;
+  top[_shtType] = shtType;
+  top[_unitOfTemp] = unitOfTemp;
+  top[_haMqttDiscovery] = haMqttDiscovery;
 }
 
 /**
@@ -298,7 +292,7 @@ void ShtUsermod::addToConfig(JsonObject &root)
  */
 bool ShtUsermod::readFromConfig(JsonObject &root)
 {
-  JsonObject top = root[FPSTR(_name)];
+  JsonObject top = root[_name];
   if (top.isNull()) {
     DEBUG_PRINTF("[%s] No config found. (Using defaults.)\n", _name);
     return false;
@@ -309,10 +303,10 @@ bool ShtUsermod::readFromConfig(JsonObject &root)
   byte oldUnitOfTemp = unitOfTemp;
   bool oldHaMqttDiscovery = haMqttDiscovery;
 
-  getJsonValue(top[FPSTR(_enabled)], enabled);
-  getJsonValue(top[FPSTR(_shtType)], shtType);
-  getJsonValue(top[FPSTR(_unitOfTemp)], unitOfTemp);
-  getJsonValue(top[FPSTR(_haMqttDiscovery)], haMqttDiscovery);
+  getJsonValue(top[_enabled], enabled);
+  getJsonValue(top[_shtType], shtType);
+  getJsonValue(top[_unitOfTemp], unitOfTemp);
+  getJsonValue(top[_haMqttDiscovery], haMqttDiscovery);
 
   // First run: reading from cfg.json, nothing to do here, will be all done in setup()
   if (!firstRunDone) {

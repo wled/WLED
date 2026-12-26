@@ -26,18 +26,6 @@ static TaskHandle_t Display_Task = nullptr;
 void DisplayTaskCode(void * parameter);
 #endif
 
-// strings to reduce flash memory usage (used more than twice)
-const char FourLineDisplayUsermod::_name[]            PROGMEM = "4LineDisplay";
-const char FourLineDisplayUsermod::_enabled[]         PROGMEM = "enabled";
-const char FourLineDisplayUsermod::_contrast[]        PROGMEM = "contrast";
-const char FourLineDisplayUsermod::_refreshRate[]     PROGMEM = "refreshRate-ms";
-const char FourLineDisplayUsermod::_screenTimeOut[]   PROGMEM = "screenTimeOutSec";
-const char FourLineDisplayUsermod::_flip[]            PROGMEM = "flip";
-const char FourLineDisplayUsermod::_sleepMode[]       PROGMEM = "sleepMode";
-const char FourLineDisplayUsermod::_clockMode[]       PROGMEM = "clockMode";
-const char FourLineDisplayUsermod::_showSeconds[]     PROGMEM = "showSeconds";
-const char FourLineDisplayUsermod::_busClkFrequency[] PROGMEM = "i2c-freq-kHz";
-const char FourLineDisplayUsermod::_contrastFix[]     PROGMEM = "contrastFix";
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(FLD_ESP32_USE_THREADS)
 FourLineDisplayUsermod *FourLineDisplayUsermod::instance = nullptr;
@@ -914,23 +902,23 @@ void FourLineDisplayUsermod::appendConfigData() {
   * I highly recommend checking out the basics of ArduinoJson serialization and deserialization in order to use custom settings!
   */
 void FourLineDisplayUsermod::addToConfig(JsonObject& root) {
-  JsonObject top   = root.createNestedObject(FPSTR(_name));
-  top[FPSTR(_enabled)]       = enabled;
+  JsonObject top   = root.createNestedObject(_name);
+  top[_enabled]       = enabled;
 
   top["type"]                = type;
   JsonArray io_pin = top.createNestedArray("pin");
   for (int i=0; i<3; i++) io_pin.add(ioPin[i]);
-  top[FPSTR(_flip)]          = (bool) flip;
-  top[FPSTR(_contrast)]      = contrast;
-  top[FPSTR(_contrastFix)]   = (bool) contrastFix;
+  top[_flip]          = (bool) flip;
+  top[_contrast]      = contrast;
+  top[_contrastFix]   = (bool) contrastFix;
   #ifndef ARDUINO_ARCH_ESP32
-  top[FPSTR(_refreshRate)]   = refreshRate;
+  top[_refreshRate]   = refreshRate;
   #endif
-  top[FPSTR(_screenTimeOut)] = screenTimeout/1000;
-  top[FPSTR(_sleepMode)]     = (bool) sleepMode;
-  top[FPSTR(_clockMode)]     = (bool) clockMode;
-  top[FPSTR(_showSeconds)]   = (bool) showSeconds;
-  top[FPSTR(_busClkFrequency)] = ioFrequency/1000;
+  top[_screenTimeOut] = screenTimeout/1000;
+  top[_sleepMode]     = (bool) sleepMode;
+  top[_clockMode]     = (bool) clockMode;
+  top[_showSeconds]   = (bool) showSeconds;
+  top[_busClkFrequency] = ioFrequency/1000;
   DEBUG_PRINTLN(F("4 Line Display config saved."));
 }
 
@@ -947,31 +935,31 @@ bool FourLineDisplayUsermod::readFromConfig(JsonObject& root) {
   DisplayType newType = type;
   int8_t oldPin[3]; for (unsigned i=0; i<3; i++) oldPin[i] = ioPin[i];
 
-  JsonObject top = root[FPSTR(_name)];
+  JsonObject top = root[_name];
   if (top.isNull()) {
     DEBUG_PRINT(FPSTR(_name));
     DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
     return false;
   }
 
-  enabled       = top[FPSTR(_enabled)] | enabled;
+  enabled       = top[_enabled] | enabled;
   newType       = top["type"] | newType;
   for (unsigned i=0; i<3; i++) ioPin[i] = top["pin"][i] | ioPin[i];
-  flip          = top[FPSTR(_flip)] | flip;
-  contrast      = top[FPSTR(_contrast)] | contrast;
+  flip          = top[_flip] | flip;
+  contrast      = top[_contrast] | contrast;
   #ifndef ARDUINO_ARCH_ESP32
-  refreshRate   = top[FPSTR(_refreshRate)] | refreshRate;
+  refreshRate   = top[_refreshRate] | refreshRate;
   refreshRate   = min(5000, max(250, (int)refreshRate));
   #endif
-  screenTimeout = (top[FPSTR(_screenTimeOut)] | screenTimeout/1000) * 1000;
-  sleepMode     = top[FPSTR(_sleepMode)] | sleepMode;
-  clockMode     = top[FPSTR(_clockMode)] | clockMode;
-  showSeconds   = top[FPSTR(_showSeconds)] | showSeconds;
-  contrastFix   = top[FPSTR(_contrastFix)] | contrastFix;
+  screenTimeout = (top[_screenTimeOut] | screenTimeout/1000) * 1000;
+  sleepMode     = top[_sleepMode] | sleepMode;
+  clockMode     = top[_clockMode] | clockMode;
+  showSeconds   = top[_showSeconds] | showSeconds;
+  contrastFix   = top[_contrastFix] | contrastFix;
   if (newType == SSD1306_SPI || newType == SSD1306_SPI64)
-    ioFrequency = min(20000, max(500, (int)(top[FPSTR(_busClkFrequency)] | ioFrequency/1000))) * 1000;  // limit frequency
+    ioFrequency = min(20000, max(500, (int)(top[_busClkFrequency] | ioFrequency/1000))) * 1000;  // limit frequency
   else
-    ioFrequency = min(3400, max(100, (int)(top[FPSTR(_busClkFrequency)] | ioFrequency/1000))) * 1000;  // limit frequency
+    ioFrequency = min(3400, max(100, (int)(top[_busClkFrequency] | ioFrequency/1000))) * 1000;  // limit frequency
 
   DEBUG_PRINT(FPSTR(_name));
   if (!initDone) {
@@ -1064,7 +1052,7 @@ bool FourLineDisplayUsermod::readFromConfig(JsonObject& root) {
     else overlayLogo(3500);
   }
   // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-  return !top[FPSTR(_contrastFix)].isNull();
+  return !top[_contrastFix].isNull();
 }
 
 

@@ -79,22 +79,22 @@ private:
   };
 
   //String to reduce flash memory usage
-  static const char _str_name[];
-  static const char _str_ldrEnabled[];
-  static const char _str_timeEnabled[];
-  static const char _str_inverted[];
-  static const char _str_colonblink[];
-  static const char _str_leadingZero[];
-  static const char _str_displayMask[];
-  static const char _str_hours[];
-  static const char _str_minutes[];
-  static const char _str_seconds[];
-  static const char _str_colons[];
-  static const char _str_days[];
-  static const char _str_months[];
-  static const char _str_years[];
-  static const char _str_minBrightness[];
-  static const char _str_maxBrightness[];
+  static constexpr const char* _str_name = "UsermodSSDR";
+  static constexpr const char* _str_ldrEnabled = "enable-auto-brightness";
+  static constexpr const char* _str_timeEnabled = "enabled";
+  static constexpr const char* _str_inverted = "inverted";
+  static constexpr const char* _str_colonblink = "Colon-blinking";
+  static constexpr const char* _str_leadingZero = "Leading-Zero";
+  static constexpr const char* _str_displayMask = "Display-Mask";
+  static constexpr const char* _str_hours = "LED-Numbers-Hours";
+  static constexpr const char* _str_minutes = "LED-Numbers-Minutes";
+  static constexpr const char* _str_seconds = "LED-Numbers-Seconds";
+  static constexpr const char* _str_colons = "LED-Numbers-Colons";
+  static constexpr const char* _str_days = "LED-Numbers-Day";
+  static constexpr const char* _str_months = "LED-Numbers-Month";
+  static constexpr const char* _str_years = "LED-Numbers-Year";
+  static constexpr const char* _str_minBrightness = "auto-brightness-min";
+  static constexpr const char* _str_maxBrightness = "auto-brightness-max";
 
 #ifdef USERMOD_SN_PHOTORESISTOR
   Usermod_SN_Photoresistor *ptr;
@@ -355,26 +355,26 @@ private:
   }
 
   void _addJSONObject(JsonObject& root) {
-    JsonObject ssdrObj = root[FPSTR(_str_name)];
+    JsonObject ssdrObj = root[_str_name];
     if (ssdrObj.isNull()) {
-      ssdrObj = root.createNestedObject(FPSTR(_str_name));
+      ssdrObj = root.createNestedObject(_str_name);
     }
 
-    ssdrObj[FPSTR(_str_timeEnabled)] = umSSDRDisplayTime;
-    ssdrObj[FPSTR(_str_ldrEnabled)] = umSSDREnableLDR;
-    ssdrObj[FPSTR(_str_inverted)] = umSSDRInverted;
-    ssdrObj[FPSTR(_str_colonblink)] = umSSDRColonblink;
-    ssdrObj[FPSTR(_str_leadingZero)] = umSSDRLeadingZero;
-    ssdrObj[FPSTR(_str_displayMask)] = umSSDRDisplayMask;
-    ssdrObj[FPSTR(_str_hours)] = umSSDRHours;
-    ssdrObj[FPSTR(_str_minutes)] = umSSDRMinutes;
-    ssdrObj[FPSTR(_str_seconds)] = umSSDRSeconds;
-    ssdrObj[FPSTR(_str_colons)] = umSSDRColons;
-    ssdrObj[FPSTR(_str_days)] = umSSDRDays;
-    ssdrObj[FPSTR(_str_months)] = umSSDRMonths;
-    ssdrObj[FPSTR(_str_years)] = umSSDRYears;
-    ssdrObj[FPSTR(_str_minBrightness)] = umSSDRBrightnessMin;
-    ssdrObj[FPSTR(_str_maxBrightness)] = umSSDRBrightnessMax;
+    ssdrObj[_str_timeEnabled] = umSSDRDisplayTime;
+    ssdrObj[_str_ldrEnabled] = umSSDREnableLDR;
+    ssdrObj[_str_inverted] = umSSDRInverted;
+    ssdrObj[_str_colonblink] = umSSDRColonblink;
+    ssdrObj[_str_leadingZero] = umSSDRLeadingZero;
+    ssdrObj[_str_displayMask] = umSSDRDisplayMask;
+    ssdrObj[_str_hours] = umSSDRHours;
+    ssdrObj[_str_minutes] = umSSDRMinutes;
+    ssdrObj[_str_seconds] = umSSDRSeconds;
+    ssdrObj[_str_colons] = umSSDRColons;
+    ssdrObj[_str_days] = umSSDRDays;
+    ssdrObj[_str_months] = umSSDRMonths;
+    ssdrObj[_str_years] = umSSDRYears;
+    ssdrObj[_str_minBrightness] = umSSDRBrightnessMin;
+    ssdrObj[_str_maxBrightness] = umSSDRBrightnessMax;
   }
 
 public:
@@ -490,13 +490,13 @@ public:
   void readFromJsonState(JsonObject& root) {
     JsonObject user = root[F("u")];
     if (!user.isNull()) {
-      JsonObject ssdrObj = user[FPSTR(_str_name)];
-      umSSDRDisplayTime = ssdrObj[FPSTR(_str_timeEnabled)] | umSSDRDisplayTime;
-      umSSDREnableLDR = ssdrObj[FPSTR(_str_ldrEnabled)] | umSSDREnableLDR;
-      umSSDRInverted = ssdrObj[FPSTR(_str_inverted)] | umSSDRInverted;
-      umSSDRColonblink = ssdrObj[FPSTR(_str_colonblink)] | umSSDRColonblink;
-      umSSDRLeadingZero = ssdrObj[FPSTR(_str_leadingZero)] | umSSDRLeadingZero;
-      umSSDRDisplayMask = ssdrObj[FPSTR(_str_displayMask)] | umSSDRDisplayMask;
+      JsonObject ssdrObj = user[_str_name];
+      umSSDRDisplayTime = ssdrObj[_str_timeEnabled] | umSSDRDisplayTime;
+      umSSDREnableLDR = ssdrObj[_str_ldrEnabled] | umSSDREnableLDR;
+      umSSDRInverted = ssdrObj[_str_inverted] | umSSDRInverted;
+      umSSDRColonblink = ssdrObj[_str_colonblink] | umSSDRColonblink;
+      umSSDRLeadingZero = ssdrObj[_str_leadingZero] | umSSDRLeadingZero;
+      umSSDRDisplayMask = ssdrObj[_str_displayMask] | umSSDRDisplayMask;
     }
   }
 
@@ -546,7 +546,7 @@ public:
   }
 
   bool readFromConfig(JsonObject &root) {
-    JsonObject top = root[FPSTR(_str_name)];
+    JsonObject top = root[_str_name];
 
     if (top.isNull()) {
       DEBUG_PRINT(FPSTR(_str_name));
@@ -554,22 +554,22 @@ public:
       return false;
     }
 
-    umSSDRDisplayTime      = (top[FPSTR(_str_timeEnabled)] | umSSDRDisplayTime);
-    umSSDREnableLDR        = (top[FPSTR(_str_ldrEnabled)] | umSSDREnableLDR);
-    umSSDRInverted         = (top[FPSTR(_str_inverted)] | umSSDRInverted);
-    umSSDRColonblink       = (top[FPSTR(_str_colonblink)] | umSSDRColonblink);
-    umSSDRLeadingZero      = (top[FPSTR(_str_leadingZero)] | umSSDRLeadingZero);
+    umSSDRDisplayTime      = (top[_str_timeEnabled] | umSSDRDisplayTime);
+    umSSDREnableLDR        = (top[_str_ldrEnabled] | umSSDREnableLDR);
+    umSSDRInverted         = (top[_str_inverted] | umSSDRInverted);
+    umSSDRColonblink       = (top[_str_colonblink] | umSSDRColonblink);
+    umSSDRLeadingZero      = (top[_str_leadingZero] | umSSDRLeadingZero);
 
-    umSSDRDisplayMask      = top[FPSTR(_str_displayMask)] | umSSDRDisplayMask;
-    umSSDRHours            = top[FPSTR(_str_hours)] | umSSDRHours;
-    umSSDRMinutes          = top[FPSTR(_str_minutes)] | umSSDRMinutes;
-    umSSDRSeconds          = top[FPSTR(_str_seconds)] | umSSDRSeconds;
-    umSSDRColons           = top[FPSTR(_str_colons)] | umSSDRColons;
-    umSSDRDays             = top[FPSTR(_str_days)] | umSSDRDays;
-    umSSDRMonths           = top[FPSTR(_str_months)] | umSSDRMonths;
-    umSSDRYears            = top[FPSTR(_str_years)] | umSSDRYears;
-    umSSDRBrightnessMin    = top[FPSTR(_str_minBrightness)] | umSSDRBrightnessMin;
-    umSSDRBrightnessMax    = top[FPSTR(_str_maxBrightness)] | umSSDRBrightnessMax;
+    umSSDRDisplayMask      = top[_str_displayMask] | umSSDRDisplayMask;
+    umSSDRHours            = top[_str_hours] | umSSDRHours;
+    umSSDRMinutes          = top[_str_minutes] | umSSDRMinutes;
+    umSSDRSeconds          = top[_str_seconds] | umSSDRSeconds;
+    umSSDRColons           = top[_str_colons] | umSSDRColons;
+    umSSDRDays             = top[_str_days] | umSSDRDays;
+    umSSDRMonths           = top[_str_months] | umSSDRMonths;
+    umSSDRYears            = top[_str_years] | umSSDRYears;
+    umSSDRBrightnessMin    = top[_str_minBrightness] | umSSDRBrightnessMin;
+    umSSDRBrightnessMax    = top[_str_maxBrightness] | umSSDRBrightnessMax;
 
     DEBUG_PRINT(FPSTR(_str_name));
     DEBUG_PRINTLN(F(" config (re)loaded."));
@@ -584,24 +584,6 @@ public:
     return USERMOD_ID_SSDR;
   }
 };
-
-const char UsermodSSDR::_str_name[]        PROGMEM = "UsermodSSDR";
-const char UsermodSSDR::_str_timeEnabled[] PROGMEM = "enabled";
-const char UsermodSSDR::_str_inverted[]    PROGMEM = "inverted";
-const char UsermodSSDR::_str_colonblink[]  PROGMEM = "Colon-blinking";
-const char UsermodSSDR::_str_leadingZero[] PROGMEM = "Leading-Zero";
-const char UsermodSSDR::_str_displayMask[] PROGMEM = "Display-Mask";
-const char UsermodSSDR::_str_hours[]       PROGMEM = "LED-Numbers-Hours";
-const char UsermodSSDR::_str_minutes[]     PROGMEM = "LED-Numbers-Minutes";
-const char UsermodSSDR::_str_seconds[]     PROGMEM = "LED-Numbers-Seconds";
-const char UsermodSSDR::_str_colons[]      PROGMEM = "LED-Numbers-Colons";
-const char UsermodSSDR::_str_days[]        PROGMEM = "LED-Numbers-Day";
-const char UsermodSSDR::_str_months[]      PROGMEM = "LED-Numbers-Month";
-const char UsermodSSDR::_str_years[]       PROGMEM = "LED-Numbers-Year";
-const char UsermodSSDR::_str_ldrEnabled[]  PROGMEM = "enable-auto-brightness";
-const char UsermodSSDR::_str_minBrightness[]  PROGMEM = "auto-brightness-min";
-const char UsermodSSDR::_str_maxBrightness[]  PROGMEM = "auto-brightness-max";
-
 
 static UsermodSSDR seven_segment_display_reloaded;
 REGISTER_USERMOD(seven_segment_display_reloaded);
