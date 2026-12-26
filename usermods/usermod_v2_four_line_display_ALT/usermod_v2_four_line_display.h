@@ -126,17 +126,17 @@ class FourLineDisplayUsermod : public Usermod {
       byte markColNum = 255;
   
       // strings to reduce flash memory usage (used more than twice)
-      static const char _name[];
-      static const char _enabled[];
-      static const char _contrast[];
-      static const char _refreshRate[];
-      static const char _screenTimeOut[];
-      static const char _flip[];
-      static const char _sleepMode[];
-      static const char _clockMode[];
-      static const char _showSeconds[];
-      static const char _busClkFrequency[];
-      static const char _contrastFix[];
+      static constexpr const char* _name = "4LineDisplay";
+      static constexpr const char* _enabled = "enabled";
+      static constexpr const char* _contrast = "contrast";
+      static constexpr const char* _refreshRate = "refreshRate-ms";
+      static constexpr const char* _screenTimeOut = "screenTimeOutSec";
+      static constexpr const char* _flip = "flip";
+      static constexpr const char* _sleepMode = "sleepMode";
+      static constexpr const char* _clockMode = "clockMode";
+      static constexpr const char* _showSeconds = "showSeconds";
+      static constexpr const char* _busClkFrequency = "i2c-freq-kHz";
+      static constexpr const char* _contrastFix = "contrastFix";
   
       // If display does not work or looks corrupted check the
       // constructor reference:

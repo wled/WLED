@@ -67,18 +67,18 @@ class PWMFanUsermod : public Usermod {
     float _pwmTempStepSize = 0.5f;
 
     // strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _tachoPin[];
-    static const char _pwmPin[];
-    static const char _temperature[];
-    static const char _tachoUpdateSec[];
-    static const char _minPWMValuePct[];
-    static const char _maxPWMValuePct[];
-    static const char _IRQperRotation[];
-    static const char _speed[];
-    static const char _lock[];
-    static const char _invertPwm[];
+    static constexpr const char* _name = "PWM-fan";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _tachoPin = "tacho-pin";
+    static constexpr const char* _pwmPin = "PWM-pin";
+    static constexpr const char* _temperature = "target-temp-C";
+    static constexpr const char* _tachoUpdateSec = "tacho-update-s";
+    static constexpr const char* _minPWMValuePct = "min-PWM-percent";
+    static constexpr const char* _maxPWMValuePct = "max-PWM-percent";
+    static constexpr const char* _IRQperRotation = "IRQs-per-rotation";
+    static constexpr const char* _speed = "speed";
+    static constexpr const char* _lock = "lock";
+    static constexpr const char* _invertPwm = "invert-PWM";
 
     void initTacho(void) {
       if (tachoPin < 0 || !PinManager::allocatePin(tachoPin, false, PinOwner::UM_Unspecified)){
@@ -88,7 +88,7 @@ class PWMFanUsermod : public Usermod {
       pinMode(tachoPin, INPUT);
       digitalWrite(tachoPin, HIGH);
       attachInterrupt(digitalPinToInterrupt(tachoPin), rpm_fan, FALLING);
-      DEBUG_PRINTLN(F("Tacho sucessfully initialized."));
+      DEBUG_PRINTLN("Tacho sucessfully initialized.");
     }
 
     void deinitTacho(void) {
@@ -136,7 +136,7 @@ class PWMFanUsermod : public Usermod {
         deinitPWMfan(); return;
       }
       #endif
-      DEBUG_PRINTLN(F("Fan PWM sucessfully initialized."));
+      DEBUG_PRINTLN("Fan PWM sucessfully initialized.");
     }
 
     void deinitPWMfan(void) {
@@ -185,7 +185,7 @@ class PWMFanUsermod : public Usermod {
 
     uint8_t calculatePwmStep(float diffTemp){
       if ((diffTemp == NAN) || (diffTemp <= -100.0)) {
-        DEBUG_PRINTLN(F("WARNING: no temperature value available. Cannot do temperature control. Will set PWM fan to 255."));
+        DEBUG_PRINTLN("WARNING: no temperature value available. Cannot do temperature control. Will set PWM fan to 255.");
         return _pwmMaxStepCount;
       }
       if(diffTemp <=0){
@@ -239,36 +239,36 @@ class PWMFanUsermod : public Usermod {
       JsonObject user = root["u"];
       if (user.isNull()) user = root.createNestedObject("u");
 
-      JsonArray infoArr = user.createNestedArray(FPSTR(_name));
-      String uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({'");
+      JsonArray infoArr = user.createNestedArray(_name);
+      String uiDomString = "<button class=\"btn btn-xs\" onclick=\"requestJson({'";
       uiDomString += FPSTR(_name);
-      uiDomString += F("':{'");
+      uiDomString += "':{'";
       uiDomString += FPSTR(_enabled);
-      uiDomString += F("':");
+      uiDomString += "':";
       uiDomString += enabled ? "false" : "true";
-      uiDomString += F("}});\"><i class=\"icons ");
+      uiDomString += "}});\"><i class=\"icons ";
       uiDomString += enabled ? "on" : "off";
-      uiDomString += F("\">&#xe08f;</i></button>");
+      uiDomString += "\">&#xe08f;</i></button>";
       infoArr.add(uiDomString);
 
       if (enabled) {
-        JsonArray infoArr = user.createNestedArray(F("Manual"));
-        String uiDomString = F("<div class=\"slider\"><div class=\"sliderwrap il\"><input class=\"noslide\" onchange=\"requestJson({'");
+        JsonArray infoArr = user.createNestedArray("Manual");
+        String uiDomString = "<div class=\"slider\"><div class=\"sliderwrap il\"><input class=\"noslide\" onchange=\"requestJson({'";
         uiDomString += FPSTR(_name);
-        uiDomString += F("':{'");
+        uiDomString += "':{'";
         uiDomString += FPSTR(_speed);
-        uiDomString += F("':parseInt(this.value)}});\" oninput=\"updateTrail(this);\" max=100 min=0 type=\"range\" value=");
+        uiDomString += "':parseInt(this.value)}});\" oninput=\"updateTrail(this);\" max=100 min=0 type=\"range\" value=";
         uiDomString += pwmValuePct;
-        uiDomString += F(" /><div class=\"sliderdisplay\"></div></div></div>"); //<output class=\"sliderbubble\"></output>
+        uiDomString += " /><div class=\"sliderdisplay\"></div></div></div>"; //<output class=\"sliderbubble\"></output>
         infoArr.add(uiDomString);
 
-        JsonArray data = user.createNestedArray(F("Speed"));
+        JsonArray data = user.createNestedArray("Speed");
         if (tachoPin >= 0) {
           data.add(last_rpm);
-          data.add(F("rpm"));
+          data.add("rpm");
         } else {
-          if (lockFan) data.add(F("locked"));
-          else         data.add(F("auto"));
+          if (lockFan) data.add("locked");
+          else         data.add("auto");
         }
       }
     }
@@ -286,19 +286,19 @@ class PWMFanUsermod : public Usermod {
      */
     void readFromJsonState(JsonObject& root) override {
       if (!initDone) return;  // prevent crash on boot applyPreset()
-      JsonObject usermod = root[FPSTR(_name)];
+      JsonObject usermod = root[_name];
       if (!usermod.isNull()) {
-        if (usermod[FPSTR(_enabled)].is<bool>()) {
-          enabled = usermod[FPSTR(_enabled)].as<bool>();
+        if (usermod[_enabled].is<bool>()) {
+          enabled = usermod[_enabled].as<bool>();
           if (!enabled) updateFanSpeed(0);
         }
-        if (enabled && !usermod[FPSTR(_speed)].isNull() && usermod[FPSTR(_speed)].is<int>()) {
-          pwmValuePct = usermod[FPSTR(_speed)].as<int>();
+        if (enabled && !usermod[_speed].isNull() && usermod[_speed].is<int>()) {
+          pwmValuePct = usermod[_speed].as<int>();
           updateFanSpeed((constrain(pwmValuePct,0,100) * 255) / 100);
           if (pwmValuePct) lockFan = true;
         }
-        if (enabled && !usermod[FPSTR(_lock)].isNull() && usermod[FPSTR(_lock)].is<bool>()) {
-          lockFan = usermod[FPSTR(_lock)].as<bool>();
+        if (enabled && !usermod[_lock].isNull() && usermod[_lock].is<bool>()) {
+          lockFan = usermod[_lock].as<bool>();
         }
       }
     }
@@ -318,17 +318,17 @@ class PWMFanUsermod : public Usermod {
      * I highly recommend checking out the basics of ArduinoJson serialization and deserialization in order to use custom settings!
      */
     void addToConfig(JsonObject& root) override {
-      JsonObject top = root.createNestedObject(FPSTR(_name)); // usermodname
-      top[FPSTR(_enabled)]        = enabled;
-      top[FPSTR(_pwmPin)]         = pwmPin;
-      top[FPSTR(_tachoPin)]       = tachoPin;
-      top[FPSTR(_tachoUpdateSec)] = tachoUpdateSec;
-      top[FPSTR(_temperature)]    = targetTemperature;
-      top[FPSTR(_minPWMValuePct)] = minPWMValuePct;
-      top[FPSTR(_maxPWMValuePct)] = maxPWMValuePct;
-      top[FPSTR(_IRQperRotation)] = numberOfInterrupsInOneSingleRotation;
-      top[FPSTR(_invertPwm)]      = invertPwm;
-      DEBUG_PRINTLN(F("Autosave config saved."));
+      JsonObject top = root.createNestedObject(_name); // usermodname
+      top[_enabled]        = enabled;
+      top[_pwmPin]         = pwmPin;
+      top[_tachoPin]       = tachoPin;
+      top[_tachoUpdateSec] = tachoUpdateSec;
+      top[_temperature]    = targetTemperature;
+      top[_minPWMValuePct] = minPWMValuePct;
+      top[_maxPWMValuePct] = maxPWMValuePct;
+      top[_IRQperRotation] = numberOfInterrupsInOneSingleRotation;
+      top[_invertPwm]      = invertPwm;
+      DEBUG_PRINTLN("Autosave config saved.");
     }
 
     /*
@@ -345,37 +345,37 @@ class PWMFanUsermod : public Usermod {
       int8_t newTachoPin = tachoPin;
       int8_t newPwmPin   = pwmPin;
 
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
       DEBUG_PRINT(FPSTR(_name));
       if (top.isNull()) {
-        DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+        DEBUG_PRINTLN(": No config found. (Using defaults.)");
         return false;
       }
 
-      enabled           = top[FPSTR(_enabled)] | enabled;
-      newTachoPin       = top[FPSTR(_tachoPin)] | newTachoPin;
-      newPwmPin         = top[FPSTR(_pwmPin)] | newPwmPin;
-      tachoUpdateSec    = top[FPSTR(_tachoUpdateSec)] | tachoUpdateSec;
+      enabled           = top[_enabled] | enabled;
+      newTachoPin       = top[_tachoPin] | newTachoPin;
+      newPwmPin         = top[_pwmPin] | newPwmPin;
+      tachoUpdateSec    = top[_tachoUpdateSec] | tachoUpdateSec;
       tachoUpdateSec    = (uint8_t) max(1,(int)tachoUpdateSec); // bounds checking
-      targetTemperature = top[FPSTR(_temperature)] | targetTemperature;
-      minPWMValuePct    = top[FPSTR(_minPWMValuePct)] | minPWMValuePct;
+      targetTemperature = top[_temperature] | targetTemperature;
+      minPWMValuePct    = top[_minPWMValuePct] | minPWMValuePct;
       minPWMValuePct    = (uint8_t) min(100,max(0,(int)minPWMValuePct)); // bounds checking
-      maxPWMValuePct    = top[FPSTR(_maxPWMValuePct)] | maxPWMValuePct;
+      maxPWMValuePct    = top[_maxPWMValuePct] | maxPWMValuePct;
       maxPWMValuePct    = (uint8_t) min(100,max((int)minPWMValuePct,(int)maxPWMValuePct)); // bounds checking
-      numberOfInterrupsInOneSingleRotation = top[FPSTR(_IRQperRotation)] | numberOfInterrupsInOneSingleRotation;
+      numberOfInterrupsInOneSingleRotation = top[_IRQperRotation] | numberOfInterrupsInOneSingleRotation;
       numberOfInterrupsInOneSingleRotation = (uint8_t) max(1,(int)numberOfInterrupsInOneSingleRotation); // bounds checking
-      invertPwm         = top[FPSTR(_invertPwm)] | invertPwm;
+      invertPwm         = top[_invertPwm] | invertPwm;
 
       if (!initDone) {
         // first run: reading from cfg.json
         tachoPin = newTachoPin;
         pwmPin   = newPwmPin;
-        DEBUG_PRINTLN(F(" config loaded."));
+        DEBUG_PRINTLN(" config loaded.");
       } else {
-        DEBUG_PRINTLN(F(" config (re)loaded."));
+        DEBUG_PRINTLN(" config (re)loaded.");
         // changing paramters from settings page
         if (tachoPin != newTachoPin || pwmPin != newPwmPin) {
-          DEBUG_PRINTLN(F("Re-init pins."));
+          DEBUG_PRINTLN("Re-init pins.");
           // deallocate pin and release interrupts
           deinitTacho();
           deinitPWMfan();
@@ -387,7 +387,7 @@ class PWMFanUsermod : public Usermod {
       }
 
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[FPSTR(_invertPwm)].isNull();
+      return !top[_invertPwm].isNull();
   }
 
     /*
@@ -398,21 +398,6 @@ class PWMFanUsermod : public Usermod {
         return USERMOD_ID_PWM_FAN;
     }
 };
-
-// strings to reduce flash memory usage (used more than twice)
-const char PWMFanUsermod::_name[]           PROGMEM = "PWM-fan";
-const char PWMFanUsermod::_enabled[]        PROGMEM = "enabled";
-const char PWMFanUsermod::_tachoPin[]       PROGMEM = "tacho-pin";
-const char PWMFanUsermod::_pwmPin[]         PROGMEM = "PWM-pin";
-const char PWMFanUsermod::_temperature[]    PROGMEM = "target-temp-C";
-const char PWMFanUsermod::_tachoUpdateSec[] PROGMEM = "tacho-update-s";
-const char PWMFanUsermod::_minPWMValuePct[] PROGMEM = "min-PWM-percent";
-const char PWMFanUsermod::_maxPWMValuePct[] PROGMEM = "max-PWM-percent";
-const char PWMFanUsermod::_IRQperRotation[] PROGMEM = "IRQs-per-rotation";
-const char PWMFanUsermod::_speed[]          PROGMEM = "speed";
-const char PWMFanUsermod::_lock[]           PROGMEM = "lock";
-const char PWMFanUsermod::_invertPwm[]      PROGMEM = "invert-PWM";
-
 
 static PWMFanUsermod pwm_fan;
 REGISTER_USERMOD(pwm_fan);

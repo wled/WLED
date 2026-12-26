@@ -96,24 +96,24 @@ class MultiRelay : public Usermod {
     unsigned long lastBroadcast;
 
     // strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _relay_str[];
-    static const char _delay_str[];
-    static const char _activeHigh[];
-    static const char _external[];
-    static const char _button[];
-    static const char _broadcast[];
-    static const char _HAautodiscovery[];
-    static const char _pcf8574[];
-    static const char _pcfAddress[];
-    static const char _switch[];
-    static const char _toggle[];
-    static const char _Command[];
+    static constexpr const char* _name = "MultiRelay";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _relay_str = "relay";
+    static constexpr const char* _delay_str = "delay-s";
+    static constexpr const char* _activeHigh = "active-high";
+    static constexpr const char* _external = "external";
+    static constexpr const char* _button = "button";
+    static constexpr const char* _broadcast = "broadcast-sec";
+    static constexpr const char* _HAautodiscovery = "HA-autodiscovery";
+    static constexpr const char* _pcf8574 = "use-PCF8574";
+    static constexpr const char* _pcfAddress = "PCF8574-address";
+    static constexpr const char* _switch = "switch";
+    static constexpr const char* _toggle = "toggle";
+    static constexpr const char* _Command = "/command";
 #ifdef MULTI_RELAY_OVERLAY
-    static const char _overlayIndex[];
-    static const char _overlayCount[];
-    static const char _overlayColor[];
+    static constexpr const char* _overlayIndex = "OL-index";
+    static constexpr const char* _overlayCount = "OL-count";
+    static constexpr const char* _overlayColor = "OL-color";
 #endif
 
     void handleOffTimer();
@@ -246,7 +246,7 @@ void MultiRelay::publishMqtt(int relay) {
   //Check if MQTT Connected, otherwise it will crash the 8266
   if (WLED_MQTT_CONNECTED){
     char subuf[64];
-    sprintf_P(subuf, PSTR("%s/relay/%d"), mqttDeviceTopic, relay);
+    sprintf_P(subuf, "%s/relay/%d", mqttDeviceTopic, relay);
     mqtt->publish(subuf, 0, false, _relay[relay].state ? "on" : "off");
   }
 #endif
@@ -278,14 +278,14 @@ void MultiRelay::handleOffTimer() {
  */
 #define GEOGABVERSION "0.1.3"
 void MultiRelay::InitHtmlAPIHandle() {  // https://github.com/me-no-dev/ESPAsyncWebServer
-  DEBUG_PRINTLN(F("Relays: Initialize HTML API"));
+  DEBUG_PRINTLN("Relays: Initialize HTML API");
 
-  server.on(F("/relays"), HTTP_GET, [this](AsyncWebServerRequest *request) {
-    DEBUG_PRINTLN(F("Relays: HTML API"));
+  server.on("/relays", HTTP_GET, [this](AsyncWebServerRequest *request) {
+    DEBUG_PRINTLN("Relays: HTML API");
     String janswer;
     String error = "";
     //int params = request->params();
-    janswer = F("{\"NoOfRelays\":");
+    janswer = "{\"NoOfRelays\":";
     janswer += String(MULTI_RELAY_MAX_RELAYS) + ",";
 
     if (getActiveRelayCount()) {
@@ -297,7 +297,7 @@ void MultiRelay::InitHtmlAPIHandle() {  // https://github.com/me-no-dev/ESPAsync
         for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
           int value = getValue(p->value(), ',', i);
           if (value==-1) {
-            error = F("There must be as many arguments as relays");
+            error = "There must be as many arguments as relays";
           } else {
             // Switch
             if (_relay[i].external) switchRelay(i, (bool)value);
@@ -310,31 +310,31 @@ void MultiRelay::InitHtmlAPIHandle() {  // https://github.com/me-no-dev/ESPAsync
         for (int i=0;i<MULTI_RELAY_MAX_RELAYS;i++) {
           int value = getValue(p->value(), ',', i);
           if (value==-1) {
-            error = F("There must be as many arguments as relays");
+            error = "There must be as many arguments as relays";
           } else {
             // Toggle
             if (value && _relay[i].external) toggleRelay(i);
           }
         }
       } else {
-        error = F("No valid command found");
+        error = "No valid command found";
       }
     } else {
-      error = F("No active relays");
+      error = "No active relays";
     }
 
     // Status response
     char sbuf[16];
     for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
-      sprintf_P(sbuf, PSTR("\"%d\":%d,"), i, (_relay[i].pin<0 ? -1 : (int)_relay[i].state));
+      sprintf_P(sbuf, "\"%d\":%d,", i, (_relay[i].pin<0 ? -1 : (int)_relay[i].state));
       janswer += sbuf;
     }
-    janswer += F("\"error\":\"");
+    janswer += "\"error\":\"";
     janswer += error;
-    janswer += F("\",");
-    janswer += F("\"SW Version\":\"");
-    janswer += String(F(GEOGABVERSION));
-    janswer += F("\"}");
+    janswer += "\",";
+    janswer += "\"SW Version\":\"";
+    janswer += String(GEOGABVERSION);
+    janswer += "\"}";
     request->send(200, "application/json", janswer);
   });
 }
@@ -420,7 +420,7 @@ void MultiRelay::switchRelay(uint8_t relay, bool mode) {
       state |= (_relay[i].invert ? !_relay[i].state : _relay[i].state) << pin; // fill relay states for all pins
     }
     IOexpanderWrite(addrPcf8574, state);
-    DEBUG_PRINT(F("Writing to PCF8574: ")); DEBUG_PRINTLN(state);
+    DEBUG_PRINT("Writing to PCF8574: "); DEBUG_PRINTLN(state);
   } else if (_relay[relay].pin < 100) {
     pinMode(_relay[relay].pin, OUTPUT);
     digitalWrite(_relay[relay].pin, _relay[relay].invert ? !_relay[relay].state : _relay[relay].state);
@@ -444,7 +444,7 @@ uint8_t MultiRelay::getActiveRelayCount() {
  * topic should look like: /relay/X/command; where X is relay number, 0 based
  */
 bool MultiRelay::onMqttMessage(char* topic, char* payload) {
-  if (strlen(topic) > 8 && strncmp_P(topic, PSTR("/relay/"), 7) == 0 && strncmp_P(topic+8, _Command, 8) == 0) {
+  if (strlen(topic) > 8 && strncmp_P(topic, "/relay/", 7) == 0 && strncmp_P(topic+8, _Command, 8) == 0) {
     uint8_t relay = strtoul(topic+7, NULL, 10);
     if (relay<MULTI_RELAY_MAX_RELAYS) {
       String action = payload;
@@ -471,7 +471,7 @@ void MultiRelay::onMqttConnect(bool sessionPresent) {
   char subuf[64];
   if (mqttDeviceTopic[0] != 0) {
     strcpy(subuf, mqttDeviceTopic);
-    strcat_P(subuf, PSTR("/relay/#"));
+    strcat_P(subuf, "/relay/#");
     mqtt->subscribe(subuf, 0);
     if (HAautodiscovery) publishHomeAssistantAutodiscovery();
     for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
@@ -485,29 +485,29 @@ void MultiRelay::publishHomeAssistantAutodiscovery() {
   for (int i = 0; i < MULTI_RELAY_MAX_RELAYS; i++) {
     char uid[24], json_str[1024], buf[128];
     size_t payload_size;
-    sprintf_P(uid, PSTR("%s_sw%d"), escapedMac.c_str(), i);
+    sprintf_P(uid, "%s_sw%d", escapedMac.c_str(), i);
 
     if (_relay[i].pin >= 0 && _relay[i].external) {
       StaticJsonDocument<1024> json;
-      sprintf_P(buf, PSTR("%s Switch %d"), serverDescription, i); //max length: 33 + 8 + 3 = 44
-      json[F("name")] = buf;
+      sprintf_P(buf, "%s Switch %d", serverDescription, i); //max length: 33 + 8 + 3 = 44
+      json["name"] = buf;
 
-      sprintf_P(buf, PSTR("%s/relay/%d"), mqttDeviceTopic, i); //max length: 33 + 7 + 3 = 43
+      sprintf_P(buf, "%s/relay/%d", mqttDeviceTopic, i); //max length: 33 + 7 + 3 = 43
       json["~"] = buf;
       strcat_P(buf, _Command);
       mqtt->subscribe(buf, 0);
 
-      json[F("stat_t")]  = "~";
-      json[F("cmd_t")]   = F("~/command");
-      json[F("pl_off")]  = "off";
-      json[F("pl_on")]   = "on";
-      json[F("uniq_id")] = uid;
+      json["stat_t"]  = "~";
+      json["cmd_t"]   = "~/command";
+      json["pl_off"]  = "off";
+      json["pl_on"]   = "on";
+      json["uniq_id"] = uid;
 
       strcpy(buf, mqttDeviceTopic); //max length: 33 + 7 = 40
-      strcat_P(buf, PSTR("/status"));
-      json[F("avty_t")]       = buf;
-      json[F("pl_avail")]     = F("online");
-      json[F("pl_not_avail")] = F("offline");
+      strcat_P(buf, "/status");
+      json["avty_t"]       = buf;
+      json["pl_avail"]     = "online";
+      json["pl_not_avail"] = "offline";
       //TODO: dev
       payload_size = serializeJson(json, json_str);
     } else {
@@ -515,7 +515,7 @@ void MultiRelay::publishHomeAssistantAutodiscovery() {
       json_str[0]  = 0;
       payload_size = 0;
     }
-    sprintf_P(buf, PSTR("homeassistant/switch/%s/config"), uid);
+    sprintf_P(buf, "homeassistant/switch/%s/config", uid);
     mqtt->publish(buf, 0, true, json_str, payload_size);
   }
 }
@@ -548,7 +548,7 @@ void MultiRelay::setup() {
   }
   if (usePcf8574) {
     IOexpanderWrite(addrPcf8574, state);  // init expander (set all outputs)
-    DEBUG_PRINTLN(F("PCF8574(s) inited."));
+    DEBUG_PRINTLN("PCF8574(s) inited.");
   }
   _oldMode = offMode;
   initDone = true;
@@ -680,37 +680,37 @@ void MultiRelay::addToJsonInfo(JsonObject &root) {
     if (user.isNull())
       user = root.createNestedObject("u");
 
-    JsonArray infoArr = user.createNestedArray(FPSTR(_name)); //name
+    JsonArray infoArr = user.createNestedArray(_name); //name
     infoArr.add(String(getActiveRelayCount()));
-    infoArr.add(F(" relays"));
+    infoArr.add(" relays");
 
     String uiDomString;
     for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
       if (_relay[i].pin<0 || !_relay[i].external) continue;
-      uiDomString = F("Relay "); uiDomString += i;
+      uiDomString = "Relay "; uiDomString += i;
 #ifdef MULTI_RELAY_OVERLAY
       if (_relay[i].overlayIndex >= 0) {
-        uiDomString += F(" (OL:");
+        uiDomString += " (OL:";
         uiDomString += _relay[i].overlayIndex;
-        uiDomString += F(",#");
+        uiDomString += ",#";
         uiDomString += _relay[i].overlayPixelsToDraw;
-        uiDomString += F(")");
+        uiDomString += ")";
       }
 #endif
       infoArr = user.createNestedArray(uiDomString); // timer value
 
-      uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({");
+      uiDomString = "<button class=\"btn btn-xs\" onclick=\"requestJson({";
       uiDomString += FPSTR(_name);
-      uiDomString += F(":{");
+      uiDomString += ":{";
       uiDomString += FPSTR(_relay_str);
-      uiDomString += F(":");
+      uiDomString += ":";
       uiDomString += i;
-      uiDomString += F(",on:");
+      uiDomString += ",on:";
       uiDomString += _relay[i].state ? "false" : "true";
-      uiDomString += F("}});\">");
-      uiDomString += F("<i class=\"icons ");
+      uiDomString += "}});\">";
+      uiDomString += "<i class=\"icons ";
       uiDomString += _relay[i].state ? "on" : "off";
-      uiDomString += F("\">&#xe08f;</i></button>");
+      uiDomString += "\">&#xe08f;</i></button>";
       infoArr.add(uiDomString);
     }
   }
@@ -722,20 +722,20 @@ void MultiRelay::addToJsonInfo(JsonObject &root) {
  */
 void MultiRelay::addToJsonState(JsonObject &root) {
   if (!initDone || !enabled) return;  // prevent crash on boot applyPreset()
-  JsonObject multiRelay = root[FPSTR(_name)];
+  JsonObject multiRelay = root[_name];
   if (multiRelay.isNull()) {
-    multiRelay = root.createNestedObject(FPSTR(_name));
+    multiRelay = root.createNestedObject(_name);
   }
   #if MULTI_RELAY_MAX_RELAYS > 1
-  JsonArray rel_arr = multiRelay.createNestedArray(F("relays"));
+  JsonArray rel_arr = multiRelay.createNestedArray("relays");
   for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
     if (_relay[i].pin < 0) continue;
     JsonObject relay = rel_arr.createNestedObject();
-    relay[FPSTR(_relay_str)] = i;
+    relay[_relay_str] = i;
     relay["state"] = _relay[i].state;
   }
   #else
-  multiRelay[FPSTR(_relay_str)] = 0;
+  multiRelay[_relay_str] = 0;
   multiRelay["state"] = _relay[0].state;
   #endif
 }
@@ -746,21 +746,21 @@ void MultiRelay::addToJsonState(JsonObject &root) {
  */
 void MultiRelay::readFromJsonState(JsonObject &root) {
   if (!initDone || !enabled) return;  // prevent crash on boot applyPreset()
-  JsonObject usermod = root[FPSTR(_name)];
+  JsonObject usermod = root[_name];
   if (!usermod.isNull()) {
-    if (usermod[FPSTR(_relay_str)].is<int>() && usermod[FPSTR(_relay_str)].as<int>()>=0) {
-      int rly = usermod[FPSTR(_relay_str)].as<int>();
+    if (usermod[_relay_str].is<int>() && usermod[_relay_str].as<int>()>=0) {
+      int rly = usermod[_relay_str].as<int>();
       if (usermod["on"].is<bool>()) {
         switchRelay(rly, usermod["on"].as<bool>());
       } else if (usermod["on"].is<const char*>() && usermod["on"].as<const char*>()[0] == 't') {
         toggleRelay(rly);
       }
     }
-  } else if (root[FPSTR(_name)].is<JsonArray>()) {
-    JsonArray relays = root[FPSTR(_name)].as<JsonArray>();
+  } else if (root[_name].is<JsonArray>()) {
+    JsonArray relays = root[_name].as<JsonArray>();
     for (JsonVariant r : relays) {
-      if (r[FPSTR(_relay_str)].is<int>() && r[FPSTR(_relay_str)].as<int>()>=0) {
-        int rly = r[FPSTR(_relay_str)].as<int>();
+      if (r[_relay_str].is<int>() && r[_relay_str].as<int>()>=0) {
+        int rly = r[_relay_str].as<int>();
         if (r["on"].is<bool>()) {
           switchRelay(rly, r["on"].as<bool>());
         } else if (r["on"].is<const char*>() && r["on"].as<const char*>()[0] == 't') {
@@ -775,50 +775,50 @@ void MultiRelay::readFromJsonState(JsonObject &root) {
  * provide the changeable values
  */
 void MultiRelay::addToConfig(JsonObject &root) {
-  JsonObject top = root.createNestedObject(FPSTR(_name));
+  JsonObject top = root.createNestedObject(_name);
 
-  top[FPSTR(_enabled)] = enabled;
-  top[FPSTR(_pcf8574)] = usePcf8574;
-  top[FPSTR(_pcfAddress)] = addrPcf8574;
-  top[FPSTR(_broadcast)] = periodicBroadcastSec;
-  top[FPSTR(_HAautodiscovery)] = HAautodiscovery;
+  top[_enabled] = enabled;
+  top[_pcf8574] = usePcf8574;
+  top[_pcfAddress] = addrPcf8574;
+  top[_broadcast] = periodicBroadcastSec;
+  top[_HAautodiscovery] = HAautodiscovery;
   for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
     String parName = FPSTR(_relay_str); parName += '-'; parName += i;
     JsonObject relay = top.createNestedObject(parName);
     relay["pin"]              = _relay[i].pin;
-    relay[FPSTR(_activeHigh)] = _relay[i].invert;
-    relay[FPSTR(_delay_str)]  = _relay[i].delay;
-    relay[FPSTR(_external)]   = _relay[i].external;
-    relay[FPSTR(_button)]     = _relay[i].button;
+    relay[_activeHigh] = _relay[i].invert;
+    relay[_delay_str]  = _relay[i].delay;
+    relay[_external]   = _relay[i].external;
+    relay[_button]     = _relay[i].button;
 #ifdef MULTI_RELAY_OVERLAY
-    relay[FPSTR(_overlayIndex)] = _relay[i].overlayIndex;
-    relay[FPSTR(_overlayCount)] = _relay[i].overlayPixelsToDraw;
+    relay[_overlayIndex] = _relay[i].overlayIndex;
+    relay[_overlayCount] = _relay[i].overlayPixelsToDraw;
     char hexCol[8];
-    sprintf_P(hexCol, PSTR("#%06x"), (unsigned)(_relay[i].overlayColor & 0xFFFFFF));
-    relay[FPSTR(_overlayColor)] = String(hexCol); // "#rrggbb", shown as color picker in settings
+    sprintf_P(hexCol, "#%06x", (unsigned)(_relay[i].overlayColor & 0xFFFFFF));
+    relay[_overlayColor] = String(hexCol); // "#rrggbb", shown as color picker in settings
 #endif
   }
-  DEBUG_PRINTLN(F("MultiRelay config saved."));
+  DEBUG_PRINTLN("MultiRelay config saved.");
 }
 
 void MultiRelay::appendConfigData() {
-  oappend(F("addInfo('MultiRelay:PCF8574-address',1,'<i>(not hex!)</i>');"));
-  oappend(F("addInfo('MultiRelay:broadcast-sec',1,'(MQTT message)');"));
+  oappend("addInfo('MultiRelay:PCF8574-address',1,'<i>(not hex!)</i>');");
+  oappend("addInfo('MultiRelay:broadcast-sec',1,'(MQTT message)');");
   //oappend(F("addInfo('MultiRelay:relay-0:pin',1,'(use -1 for PCF8574)');"));
 #ifdef MULTI_RELAY_OVERLAY
   // per relay overlay fields (runs in browser): hints, limits and color picker
-  oappend(F("for(let i=0;i<"));
+  oappend("for(let i=0;i<");
   oappend(MULTI_RELAY_MAX_RELAYS);
-  oappend(F(";i++){let p='MultiRelay:relay-'+i+':';"
+  oappend(";i++){let p='MultiRelay:relay-'+i+':';"
             "addInfo(p+'OL-index',1,'<i>first overlay LED (-1 to disable)</i>');"
             "addInfo(p+'OL-count',1,'<i>number of overlay LEDs (0-255)</i>');"
             "addInfo(p+'OL-color',1,'<i>overlay color when relay is on</i>');"
             "let e=d.getElementsByName(p+'OL-index')[1];if(e){e.min=-1;e.max=32767;e.step=1;}"
             "e=d.getElementsByName(p+'OL-count')[1];if(e){e.min=0;e.max=255;e.step=1;}"
             "e=d.getElementsByName(p+'OL-color')[1];if(e){e.type='color';e.style.width='';}" // text field -> color picker
-            "}"));
+            "}");
 #endif
-  oappend(F("d.extra.push({'MultiRelay':{pin:[['P0',100],['P1',101],['P2',102],['P3',103],['P4',104],['P5',105],['P6',106],['P7',107]]}});"));
+  oappend("d.extra.push({'MultiRelay':{pin:[['P0',100],['P1',101],['P2',102],['P3',103],['P4',104],['P5',105],['P6',106],['P7',107]]}});");
 }
 
 /**
@@ -830,37 +830,37 @@ void MultiRelay::appendConfigData() {
 bool MultiRelay::readFromConfig(JsonObject &root) {
   int8_t oldPin[MULTI_RELAY_MAX_RELAYS];
 
-  JsonObject top = root[FPSTR(_name)];
+  JsonObject top = root[_name];
   if (top.isNull()) {
     DEBUG_PRINT(FPSTR(_name));
-    DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+    DEBUG_PRINTLN(": No config found. (Using defaults.)");
     return false;
   }
 
   //bool configComplete = !top.isNull();
-  //configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
-  enabled = top[FPSTR(_enabled)] | enabled;
-  usePcf8574 = top[FPSTR(_pcf8574)] | usePcf8574;
-  addrPcf8574 = top[FPSTR(_pcfAddress)] | addrPcf8574;
+  //configComplete &= getJsonValue(top[_enabled], enabled);
+  enabled = top[_enabled] | enabled;
+  usePcf8574 = top[_pcf8574] | usePcf8574;
+  addrPcf8574 = top[_pcfAddress] | addrPcf8574;
   // if I2C is not globally initialised just ignore
   if (i2c_sda<0 || i2c_scl<0) usePcf8574 = false;
-  periodicBroadcastSec = top[FPSTR(_broadcast)] | periodicBroadcastSec;
+  periodicBroadcastSec = top[_broadcast] | periodicBroadcastSec;
   periodicBroadcastSec = min(900,max(0,(int)periodicBroadcastSec));
-  HAautodiscovery = top[FPSTR(_HAautodiscovery)] | HAautodiscovery;
+  HAautodiscovery = top[_HAautodiscovery] | HAautodiscovery;
 
   for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++) {
     String parName = FPSTR(_relay_str); parName += '-'; parName += i;
     oldPin[i]          = _relay[i].pin;
     _relay[i].pin      = top[parName]["pin"] | _relay[i].pin;
-    _relay[i].invert   = top[parName][FPSTR(_activeHigh)] | _relay[i].invert;
-    _relay[i].external = top[parName][FPSTR(_external)]   | _relay[i].external;
-    _relay[i].delay    = top[parName][FPSTR(_delay_str)]  | _relay[i].delay;
-    _relay[i].button   = top[parName][FPSTR(_button)]     | _relay[i].button;
+    _relay[i].invert   = top[parName][_activeHigh] | _relay[i].invert;
+    _relay[i].external = top[parName][_external]   | _relay[i].external;
+    _relay[i].delay    = top[parName][_delay_str]  | _relay[i].delay;
+    _relay[i].button   = top[parName][_button]     | _relay[i].button;
     _relay[i].delay    = min(600,max(0,abs((int)_relay[i].delay))); // bounds checking max 10min
 #ifdef MULTI_RELAY_OVERLAY
-    _relay[i].overlayIndex        = top[parName][FPSTR(_overlayIndex)] | _relay[i].overlayIndex;
-    _relay[i].overlayPixelsToDraw = top[parName][FPSTR(_overlayCount)] | _relay[i].overlayPixelsToDraw;
-    const char *hexCol = top[parName][FPSTR(_overlayColor)] | "";
+    _relay[i].overlayIndex        = top[parName][_overlayIndex] | _relay[i].overlayIndex;
+    _relay[i].overlayPixelsToDraw = top[parName][_overlayCount] | _relay[i].overlayPixelsToDraw;
+    const char *hexCol = top[parName][_overlayColor] | "";
     if (hexCol[0] == '#' && strlen(hexCol) == 7) _relay[i].overlayColor = strtoul(hexCol+1, nullptr, 16) & 0xFFFFFF;
 #endif
   }
@@ -868,7 +868,7 @@ bool MultiRelay::readFromConfig(JsonObject &root) {
   DEBUG_PRINT(FPSTR(_name));
   if (!initDone) {
     // reading config prior to setup()
-    DEBUG_PRINTLN(F(" config loaded."));
+    DEBUG_PRINTLN(" config loaded.");
   } else {
     // deallocate all pins 1st
     for (int i=0; i<MULTI_RELAY_MAX_RELAYS; i++)
@@ -877,14 +877,14 @@ bool MultiRelay::readFromConfig(JsonObject &root) {
       }
     // allocate new pins
     setup();
-    DEBUG_PRINTLN(F(" config (re)loaded."));
+    DEBUG_PRINTLN(" config (re)loaded.");
   }
   // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
 #ifdef MULTI_RELAY_OVERLAY
-  String parName = FPSTR(_relay_str); parName += F("-0");
-  return !top[parName][FPSTR(_overlayColor)].isNull();
+  String parName = FPSTR(_relay_str); parName += "-0";
+  return !top[parName][_overlayColor].isNull();
 #else
-  return !top[FPSTR(_pcf8574)].isNull();
+  return !top[_pcf8574].isNull();
 #endif
 }
 
@@ -904,28 +904,6 @@ void MultiRelay::handleOverlayDraw() {
   }
 }
 #endif
-
-// strings to reduce flash memory usage (used more than twice)
-const char MultiRelay::_name[]            PROGMEM = "MultiRelay";
-const char MultiRelay::_enabled[]         PROGMEM = "enabled";
-const char MultiRelay::_relay_str[]       PROGMEM = "relay";
-const char MultiRelay::_delay_str[]       PROGMEM = "delay-s";
-const char MultiRelay::_activeHigh[]      PROGMEM = "active-high";
-const char MultiRelay::_external[]        PROGMEM = "external";
-const char MultiRelay::_button[]          PROGMEM = "button";
-const char MultiRelay::_broadcast[]       PROGMEM = "broadcast-sec";
-const char MultiRelay::_HAautodiscovery[] PROGMEM = "HA-autodiscovery";
-const char MultiRelay::_pcf8574[]         PROGMEM = "use-PCF8574";
-const char MultiRelay::_pcfAddress[]      PROGMEM = "PCF8574-address";
-const char MultiRelay::_switch[]          PROGMEM = "switch";
-const char MultiRelay::_toggle[]          PROGMEM = "toggle";
-const char MultiRelay::_Command[]         PROGMEM = "/command";
-#ifdef MULTI_RELAY_OVERLAY
-const char MultiRelay::_overlayIndex[]    PROGMEM = "OL-index";
-const char MultiRelay::_overlayCount[]    PROGMEM = "OL-count";
-const char MultiRelay::_overlayColor[]    PROGMEM = "OL-color";
-#endif
-
 
 static MultiRelay multi_relay;
 REGISTER_USERMOD(multi_relay);
