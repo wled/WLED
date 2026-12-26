@@ -1,0 +1,6 @@
+{
+  "name": "ACS712",
+  "build": { "libArchive": false },
+  "platforms": ["espressif32"],
+  "dependencies": {}
+}
