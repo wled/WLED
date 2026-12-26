@@ -407,8 +407,8 @@ button, .btn {
 <div id="mem" style="display:none;font-size:12px;color:#aaa;"></div>
 
 <script>
-const imgageFX = 53; // image effect number
-const txtFX = 122;   // scrolling text effect number
+const imgageFX = "Image";          // image effect (effects are identified by name)
+const txtFX = "Scrolling Text";    // scrolling text effect
 const getId = (i) => document.getElementById(i); // getId() is defined in common.js, but needed before it is loaded
 
 /* canvases */
@@ -484,11 +484,11 @@ function segLoad(){
 	fetch(getURL('/json/state')).then(r=>r.json()).then(j=>{
 		s1.innerHTML=''; s2.innerHTML='';
 		if(j.seg&&j.seg.length){
-			j.seg.forEach(({id,n,start,stop,startY,stopY,fx})=>{
+			j.seg.forEach(({id,n,start,stop,startY,stopY,ef})=>{
 				const w=stop-start,h=(stopY-startY)||1;
-				const t = (n || `Segment ${id}`) + (h>1 ? ` (${w}x${h})` : ` (${w}px)`) + (fx===imgageFX ? ' [Image]' : (fx===txtFX ? ' [Scrolling Text]' : ''));
+				const t = (n || `Segment ${id}`) + (h>1 ? ` (${w}x${h})` : ` (${w}px)`) + (ef===imgageFX ? ' [Image]' : (ef===txtFX ? ' [Scrolling Text]' : ''));
 				const o=new Option(t,id);
-				o.dataset.w=w; o.dataset.h=h; o.dataset.fx=fx||0;
+				o.dataset.w=w; o.dataset.h=h; o.dataset.fx=ef||"";
 				s1.add(o); // gif tool
 				s2.add(o.cloneNode(true)); // scrolling text tool
 			});
@@ -504,11 +504,11 @@ function segLoad(){
 	}).catch(console.error);
 }
 
-/* which seg is showing image fx (ID 53) */
+/* which seg is showing the image effect */
 function curImgSeg(){
 	const sel=getId('seg');
 	for(let i=0;i<sel.options.length;i++){
-		if(parseInt(sel.options[i].dataset.fx)===imgageFX) return parseInt(sel.options[i].value);
+		if(sel.options[i].dataset.fx===imgageFX) return parseInt(sel.options[i].value);
 	}
 	return null;
 }
@@ -1201,8 +1201,8 @@ async function imgPlay(url,name){
 		const j={
 			on:true,
 			seg: cur!==null && cur!==tgt
-				? [{id:cur,fx:0,n:""},{id:tgt,fx:53,frz:false,sx:128,n:name}]
-				: {id:tgt,fx:53,frz:false,sx:128,ix:0,n:name}
+				? [{id:cur,ef:"Solid",n:""},{id:tgt,ef:imgageFX,frz:false,sx:128,n:name}]
+				: {id:tgt,ef:imgageFX,frz:false,sx:128,ix:0,n:name}
 		};
 		const r=await fetch(getURL('/json/state'),{method:'POST',body:JSON.stringify(j)});
 		const out=await r.json();
@@ -1305,7 +1305,7 @@ async function txtSegLoad(){
 		const r=await fetch(getURL('/json/state')),j=await r.json();
 		if(j.seg&&j.seg[id]){
 			const s=j.seg[id];
-			if(s.fx!==txtFX) return; // only update when this segment uses scrolling text effect
+			if(s.ef!==txtFX) return; // only update when this segment uses scrolling text effect
 			getId('txt').value=s.n||'';
 			getId('sx').value=s.sx||128;
 			getId('ix').value=s.ix||128;
@@ -1324,7 +1324,7 @@ async function txtSegLoad(){
 /* send text settings */
 function txtUp(){
 	const id=+getId('segT').value,txt=getId('txt').value.trim().slice(0,64);
-	const j={on:true,seg:{id,fx:122,n:txt,sx:+getId('sx').value,ix:+getId('ix').value,c1:+getId('c1').value,c2:+getId('c2').value,c3:+getId('c3').value,o1:getId('o1').checked,o2:getId('o2').checked,o3:getId('o3').checked}};
+	const j={on:true,seg:{id,ef:txtFX,n:txt,sx:+getId('sx').value,ix:+getId('ix').value,c1:+getId('c1').value,c2:+getId('c2').value,c3:+getId('c3').value,o1:getId('o1').checked,o2:getId('o2').checked,o3:getId('o3').checked}};
 	fetch(getURL('/json/state'),{method:'POST',body:JSON.stringify(j)})
 		.then(r => { if(r.ok) segLoad(); })
 		.catch(console.error);
@@ -1335,7 +1335,7 @@ getId('aTxt').onclick=async()=>{
 	const id=+getId('segT').value,txt=getId('txt').value.trim();
 	ovShow();
 	try{
-		const j={on:true,seg:{id,fx:122,n:txt,sx:+getId('sx').value,ix:+getId('ix').value,c1:+getId('c1').value,c2:+getId('c2').value,c3:+getId('c3').value,o1:getId('o1').checked,o3:getId('o3').checked}};
+		const j={on:true,seg:{id,ef:txtFX,n:txt,sx:+getId('sx').value,ix:+getId('ix').value,c1:+getId('c1').value,c2:+getId('c2').value,c3:+getId('c3').value,o1:getId('o1').checked,o3:getId('o3').checked}};
 		const r=await fetch(getURL('/json/state'),{method:'POST',body:JSON.stringify(j)});
 		const out=await r.json();
 		if(out.success!==false){ msg(`Applied to Segment ${id}`); await segLoad(); }

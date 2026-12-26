@@ -436,6 +436,7 @@ namespace Effects {
     const Effect *operator*() const { return _effect; }
     Iterator &operator++() { _effect = next(_effect); return *this; }
     bool operator!=(const Iterator &other) const { return _effect != other._effect; }
+    bool operator==(const Iterator &other) const { return _effect == other._effect; }
   };
   struct Range {
     Iterator begin() const { return Iterator(&coreTable.fx[FX_MODE_STATIC]); }  // Solid is first and always exists

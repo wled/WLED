@@ -1251,7 +1251,7 @@ void serializeModeNames(JsonArray arr)
 
 // Writes a JSON-escaped string (with surrounding quotes) into dest[0..maxLen-1].
 // Returns bytes written, or 0 if the buffer was too small.
-static size_t writeJSONString(uint8_t* dest, size_t maxLen, const char* src) {
+static size_t writeJSONString(uint8_t* dest, size_t maxLen, std::string_view src) {
   size_t pos = 0;
 
   auto emit = [&](char c) -> bool {
@@ -1262,12 +1262,12 @@ static size_t writeJSONString(uint8_t* dest, size_t maxLen, const char* src) {
 
   if (!emit('"')) return 0;
 
-  for (const char* p = src; *p; ++p) {
-    char esc = ARDUINOJSON_NAMESPACE::EscapeSequence::escapeChar(*p);
+  for (char c : src) {
+    char esc = ARDUINOJSON_NAMESPACE::EscapeSequence::escapeChar(c);
     if (esc) {
       if (!emit('\\') || !emit(esc)) return 0;
     } else {
-      if (!emit(*p)) return 0;
+      if (!emit(c)) return 0;
     }
   }
 
@@ -1319,6 +1319,57 @@ void respondModeData(AsyncWebServerRequest* request) {
   });
 }
 
+// Generate a streamed JSON object of all effects by name: {"<name>":{"info":"<metadata>","id":<index>},...}
+// Sent in blocks like respondModeData(), but without entries for unused indices
+static void respondEffectMap(AsyncWebServerRequest* request) {
+  wled::Effects::Iterator next = wled::Effects::all().begin(); // next effect to send
+  bool first = true, done = false;
+  request->sendChunked(FPSTR(CONTENT_TYPE_JSON),
+    [next, first, done](uint8_t* data, size_t len, size_t) mutable -> size_t {
+      if (done) return 0;
+      size_t bytesWritten = 0;
+      const wled::Effects::Iterator last = wled::Effects::all().end();
+      for (; next != last; ++next) {
+        const wled::Effect* effect = *next;
+        std::string_view name = effect->name();
+
+        // write one entry, or stop and write it again to the next packet if it doesn't fit
+        char end[16];
+        const size_t endLen = snprintf_P(end, sizeof(end), ",\"id\":%d}", wled::Effects::indexOf(effect));
+        const char* infoKey = ":{\"info\":";
+        const size_t keyLen = strlen_P(infoKey);
+        if (len < 1) break;
+        size_t pos = 1; // '{' or ','
+        size_t n = writeJSONString(data + pos, len - pos, name);
+        pos += n;
+        if (n == 0 || pos + keyLen > len) break;
+        memcpy_P(data + pos, infoKey, keyLen);
+        pos += keyLen;
+        n = writeJSONString(data + pos, len - pos, effect->metadata());
+        pos += n;
+        if (n == 0 || pos + endLen > len) break;
+        memcpy(data + pos, end, endLen);
+        pos += endLen;
+        data[0] = first ? '{' : ',';
+        first = false;
+
+        data += pos;
+        len -= pos;
+        bytesWritten += pos;
+      }
+
+      if (next == last && len >= 1) {
+        *data = '}';
+        ++bytesWritten;
+        done = true;
+      }
+
+      // buffer full, but effect list is not complete, try again on next ACK/poll.
+      if (bytesWritten == 0) return RESPONSE_TRY_AGAIN;
+      return bytesWritten;
+  });
+}
+
 // Global buffer locking response helper class (to make sure lock is released when AsyncJsonResponse is destroyed)
 class LockedJsonResponse: public AsyncJsonResponse {
   bool _holding_lock;
@@ -1358,6 +1409,7 @@ void serveJson(AsyncWebServerRequest* request)
   else if (url.indexOf("eff")   > 0) subJson = json_target::effects;
   else if (url.indexOf("palx")  > 0) subJson = json_target::palettes;
   else if (url.indexOf("fxda")  > 0) { respondModeData(request); return; }
+  else if (url.indexOf("fxmap") > 0) { respondEffectMap(request); return; }
   else if (url.indexOf("net")   > 0) subJson = json_target::networks;
   else if (url.indexOf("cfg")   > 0) subJson = json_target::config;
   else if (url.indexOf("pins")  > 0) subJson = json_target::pins;
