@@ -66,7 +66,7 @@ private:
 
   static const int FSEQ_DEFAULT_STEP_TIME = 50;
   static PlaybackState realtimeState;
-  static PlaybackState segmentStates[MAX_NUM_SEGMENTS];
+  static PlaybackState *segmentStates[MAX_NUM_SEGMENTS]; // allocated only for segments that play a file
 
   static inline uint32_t readUInt32(File &file);
   static inline uint32_t readUInt24(File &file);
@@ -89,6 +89,7 @@ private:
   static void loadRecordingIntoState(PlaybackState &state, const char *filepath,
                                      float secondsElapsed, bool loop);
   static void clearPlaybackState(PlaybackState &state);
+  static PlaybackState *getSegmentState(uint8_t segmentId);
   static bool isStatePlaying(const PlaybackState &state);
   static void setStateLooping(PlaybackState &state, bool loop);
   static float getElapsedSeconds(const PlaybackState &state);

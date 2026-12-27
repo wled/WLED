@@ -2,6 +2,11 @@
 
 #include "wled.h"
 
+// Same fallback as the sd_card usermod: use SPI if the build environment does not select an interface.
+#if !defined(WLED_USE_SD_SPI) && !defined(WLED_USE_SD_MMC)
+  #define WLED_USE_SD_SPI
+#endif
+
 #if defined(WLED_USE_SD_SPI)
   #include <SD.h>
   #include <SPI.h>

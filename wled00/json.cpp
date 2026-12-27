@@ -784,6 +784,7 @@ void serializeInfo(JsonObject root)
     case REALTIME_MODE_TPM2NET:  root["lm"] = "tpm2.net"; break;
     case REALTIME_MODE_DDP:      root["lm"] = "DDP"; break;
     case REALTIME_MODE_DMX:      root["lm"] = "DMX"; break;
+    case REALTIME_MODE_FSEQ:     root["lm"] = "FSEQ"; break;
   }
 
   root["lip"] = realtimeIP[0] == 0 ? "" : realtimeIP.toString();

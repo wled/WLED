@@ -5,10 +5,29 @@
 namespace {
 constexpr size_t XLZ_BUFFER_SIZE = 8192;
 
-// IMPORTANT: unzipLIB uses a fixed internal structure of roughly 41 KB.
-// Do NOT put UNZIP on the task stack (e.g. as a local variable in loop()).
-// Keeping one static instance avoids stack-canary panics in loopTask.
-static UNZIP g_xlzZip;
+// Owns the unzipLIB work area, a fixed structure of roughly 41 KB, while one archive is unpacked.
+// It is too large for the task stack (stack-canary panic in loopTask), and a static instance
+// would permanently take this RAM away from the rest of WLED.
+class UnzipWorkspace {
+public:
+  UnzipWorkspace() {
+    void* mem = allocate_buffer(sizeof(UNZIP), BFRALLOC_PREFER_PSRAM);
+    if (mem) _zip = new (mem) UNZIP;
+  }
+  ~UnzipWorkspace() {
+    if (!_zip) return;
+    _zip->~UNZIP();
+    p_free(_zip);
+  }
+  UnzipWorkspace(const UnzipWorkspace&) = delete;
+  UnzipWorkspace& operator=(const UnzipWorkspace&) = delete;
+
+  // Returns nullptr if there was not enough memory.
+  UNZIP* get() const { return _zip; }
+
+private:
+  UNZIP* _zip = nullptr;
+};
 
 static bool endsWithIgnoreCase(const String& value, const char* suffix) {
   const size_t n = strlen(suffix);
@@ -173,7 +192,7 @@ bool XLZUnzip::unpackCurrentFile(UNZIP& zip, const String& outputPath, uint32_t 
     }
   } while (!done);
 
-  free(buffer);
+  d_free(buffer);
   out.flush();
   out.close();
 
@@ -201,7 +220,16 @@ bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath)
   const String zipPath = normalizePath(archivePath);
   DEBUG_PRINTF("[XLZ] unpackArchive('%s')\n", zipPath.c_str());
 
-  const int openRc = g_xlzZip.openZIP(zipPath.c_str(), openZip, closeZip, readZip, seekZip);
+  const UnzipWorkspace workspace;
+  if (!workspace.get()) {
+    // keep the archive, it is picked up again by the next scan
+    DEBUG_PRINTF("[XLZ] Not enough memory to unpack (%u bytes needed)\n", (unsigned)sizeof(UNZIP));
+    errorFlag = ERR_LOW_MEM;
+    return false;
+  }
+  UNZIP& zip = *workspace.get();
+
+  const int openRc = zip.openZIP(zipPath.c_str(), openZip, closeZip, readZip, seekZip);
   if (openRc != UNZ_OK) {
     DEBUG_PRINTF("[XLZ] openZIP() failed for %s: %d\n", zipPath.c_str(), openRc);
     return false;
@@ -212,24 +240,24 @@ bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath)
   char entryName[256] = {0};
   char comment[64] = {0};
 
-  if (g_xlzZip.gotoFirstFile() != UNZ_OK) {
+  if (zip.gotoFirstFile() != UNZ_OK) {
     DEBUG_PRINTLN(F("[XLZ] Archive contains no files"));
-    g_xlzZip.closeZIP();
+    zip.closeZIP();
     return false;
   }
 
-  const int infoRc = g_xlzZip.getFileInfo(&fileInfo, entryName, sizeof(entryName),
-                                          nullptr, 0, comment, sizeof(comment));
+  const int infoRc = zip.getFileInfo(&fileInfo, entryName, sizeof(entryName),
+                                     nullptr, 0, comment, sizeof(comment));
   if (infoRc != UNZ_OK) {
     DEBUG_PRINTF("[XLZ] getFileInfo() failed: %d\n", infoRc);
-    g_xlzZip.closeZIP();
+    zip.closeZIP();
     return false;
   }
 
   String safeName = sanitizeEntryName(entryName);
   if (safeName.isEmpty()) {
     DEBUG_PRINTLN(F("[XLZ] Invalid filename inside archive"));
-    g_xlzZip.closeZIP();
+    zip.closeZIP();
     return false;
   }
 
@@ -251,19 +279,19 @@ bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath)
     DEBUG_PRINTF("[XLZ] Not enough free space. need=%lu free=%lu\n",
                  static_cast<unsigned long>(fileInfo.uncompressed_size),
                  static_cast<unsigned long>(freeBytes));
-    g_xlzZip.closeZIP();
+    zip.closeZIP();
     return false;
   }
 
   DEBUG_PRINTF("[XLZ] Extracting %s -> %s\n", zipPath.c_str(), finalOutputPath.c_str());
-  ok = unpackCurrentFile(g_xlzZip, finalOutputPath, static_cast<uint32_t>(fileInfo.uncompressed_size));
+  ok = unpackCurrentFile(zip, finalOutputPath, static_cast<uint32_t>(fileInfo.uncompressed_size));
 
-  const int nextRc = g_xlzZip.gotoNextFile();
+  const int nextRc = zip.gotoNextFile();
   if (ok && nextRc == UNZ_OK) {
     DEBUG_PRINTLN(F("[XLZ] Warning: archive contains more than one file; only the first file was extracted"));
   }
 
-  g_xlzZip.closeZIP();
+  zip.closeZIP();
   return ok;
 }
 

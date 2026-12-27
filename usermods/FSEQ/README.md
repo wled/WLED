@@ -199,6 +199,7 @@ The extractor currently:
 - extracts **just the first file** from the archive
 - normalizes names and rejects simple path traversal entries like `../...`
 - checks available SD space before extracting
+- needs about **50 KB of free RAM while unpacking** (PSRAM is used if available); if there is not enough memory, the archive stays on the SD card and is tried again after the next `.xlz` upload or reboot
 
 ### Important note about the web UI upload
 
@@ -281,9 +282,9 @@ Based on the code in this package, the usermod expects:
 
 - a working **SD card backend** in WLED
 - the standard **`sd_card` usermod** or equivalent SD setup already handling card initialization
-- WLED built for a target that provides either:
-  - `WLED_USE_SD_SPI`, or
-  - `WLED_USE_SD_MMC`
+- optionally one of these build flags to select the SD interface (default is SPI, same as in `sd_card`):
+  - `-D WLED_USE_SD_SPI`, or
+  - `-D WLED_USE_SD_MMC`
 - `unzipLIB` for XLZ extraction
 
 This package uses `sd_adapter_compat.h` so it can talk to the available SD backend without directly depending on a specific SD object name in every source file.

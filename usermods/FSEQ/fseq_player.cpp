@@ -9,7 +9,7 @@ const char UsermodFseq::_name[] PROGMEM = "FSEQ";
 uint8_t UsermodFseq::fseqEffectId = 0;
 
 FSEQPlayer::PlaybackState FSEQPlayer::realtimeState;
-FSEQPlayer::PlaybackState FSEQPlayer::segmentStates[MAX_NUM_SEGMENTS];
+FSEQPlayer::PlaybackState *FSEQPlayer::segmentStates[MAX_NUM_SEGMENTS] = {};
 
 namespace {
 // Keep the cache larger than the effect UI range.
@@ -25,7 +25,7 @@ constexpr uint32_t FSEQ_REALTIME_LOCK_REFRESH_MS = 1000;
 uint32_t gLastSoftSyncDebugMs = 0;
 uint32_t gLastRealtimeLockMs = 0;
 
-String gIndexedFseqFiles[FSEQ_MAX_INDEXED_FILES];
+String *gIndexedFseqFiles = nullptr; // FSEQ_MAX_INDEXED_FILES entries, allocated by the first scan and then kept
 uint16_t gIndexedFseqFileCount = 0;
 bool gIndexedFseqFilesDirty = true;
 uint32_t gFppLastControlMs = 0;
@@ -71,6 +71,11 @@ void FSEQ_invalidateFileIndexCache() { gIndexedFseqFilesDirty = true; }
 
 uint16_t FSEQ_refreshFileIndexCache() {
   if (!gIndexedFseqFilesDirty) return gIndexedFseqFileCount;
+
+  if (!gIndexedFseqFiles) {
+    gIndexedFseqFiles = new (std::nothrow) String[FSEQ_MAX_INDEXED_FILES];
+    if (!gIndexedFseqFiles) return 0;
+  }
 
   gIndexedFseqFileCount = 0;
 
@@ -208,6 +213,7 @@ bool FSEQPlayer::skipRemainingFrameData(PlaybackState &state, uint32_t bytesToSk
   return true;
 }
 
+// Sets the time at which state.frame, the next frame to render, is due.
 void FSEQPlayer::scheduleNextFrame(PlaybackState &state) {
   const uint32_t step = state.file_header.step_time;
   if (step == 0) {
@@ -215,7 +221,7 @@ void FSEQPlayer::scheduleNextFrame(PlaybackState &state) {
     return;
   }
 
-  state.next_time = state.playback_start_time + ((state.frame + 1U) * step);
+  state.next_time = state.playback_start_time + (state.frame * step);
 }
 
 void FSEQPlayer::resetTimingFromCurrentFrame(PlaybackState &state, uint32_t now) {
@@ -568,30 +574,52 @@ float FSEQPlayer::getElapsedSeconds(const PlaybackState &state) {
   return (float)elapsedMs / 1000.0f;
 }
 
+// Returns the playback state of a segment, or nullptr if the segment has none.
+FSEQPlayer::PlaybackState *FSEQPlayer::getSegmentState(uint8_t segmentId) {
+  return (segmentId < MAX_NUM_SEGMENTS) ? segmentStates[segmentId] : nullptr;
+}
+
 void FSEQPlayer::loadRecordingForSegment(uint8_t segmentId, const char *filepath,
                                          float secondsElapsed, bool loop) {
   if (segmentId >= MAX_NUM_SEGMENTS) return;
-  loadRecordingIntoState(segmentStates[segmentId], filepath, secondsElapsed, loop);
+
+  if (!segmentStates[segmentId]) {
+    void *mem = d_malloc(sizeof(PlaybackState));
+    if (!mem) {
+      DEBUG_PRINTLN("[FSEQ] Not enough memory for segment playback");
+      errorFlag = ERR_LOW_MEM;
+      return;
+    }
+    segmentStates[segmentId] = new (mem) PlaybackState();
+  }
+
+  loadRecordingIntoState(*segmentStates[segmentId], filepath, secondsElapsed, loop);
+  if (!isSegmentPlaying(segmentId)) clearSegmentPlayback(segmentId);
 }
 
+// Stops playback on a segment and frees its playback state.
 void FSEQPlayer::clearSegmentPlayback(uint8_t segmentId) {
-  if (segmentId >= MAX_NUM_SEGMENTS) return;
-  clearPlaybackState(segmentStates[segmentId]);
+  PlaybackState *state = getSegmentState(segmentId);
+  if (!state) return;
+  segmentStates[segmentId] = nullptr;
+  clearPlaybackState(*state);
+  state->~PlaybackState();
+  d_free(state);
 }
 
 void FSEQPlayer::setSegmentLooping(uint8_t segmentId, bool loop) {
-  if (segmentId >= MAX_NUM_SEGMENTS) return;
-  setStateLooping(segmentStates[segmentId], loop);
+  PlaybackState *state = getSegmentState(segmentId);
+  if (state) setStateLooping(*state, loop);
 }
 
 bool FSEQPlayer::isSegmentPlaying(uint8_t segmentId) {
-  if (segmentId >= MAX_NUM_SEGMENTS) return false;
-  return isStatePlaying(segmentStates[segmentId]);
+  const PlaybackState *state = getSegmentState(segmentId);
+  return state && isStatePlaying(*state);
 }
 
 bool FSEQPlayer::isAnySegmentPlaying() {
   for (uint8_t i = 0; i < MAX_NUM_SEGMENTS; i++) {
-    if (isStatePlaying(segmentStates[i])) return true;
+    if (isSegmentPlaying(i)) return true;
   }
   return false;
 }
@@ -601,8 +629,9 @@ bool FSEQPlayer::isAnyPlaybackActive() {
 }
 
 void FSEQPlayer::renderSegmentFrame(uint8_t segmentId, Segment &segment) {
-  if (segmentId >= MAX_NUM_SEGMENTS) return;
-  PlaybackState &state = segmentStates[segmentId];
+  PlaybackState *segmentState = getSegmentState(segmentId);
+  if (!segmentState) return;
+  PlaybackState &state = *segmentState;
   state.now = millis();
   if (!isStatePlaying(state)) return;
 
