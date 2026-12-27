@@ -13,7 +13,7 @@ For repository-wide coding and review guidance, see [AGENTS.md](../AGENTS.md), t
 
 ## Setup
 
-- Node.js 20+ (see `.nvmrc`)
+- Node.js 22.12+ (see `.nvmrc`)
 - Install dependencies: `npm ci`
 - PlatformIO (required only for firmware compilation): `pip install -r requirements.txt`
 

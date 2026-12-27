@@ -73,18 +73,18 @@ class AutoSaveUsermod : public Usermod {
     #endif
 
     // strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _autoSaveEnabled[];
-    static const char _autoSaveAfterSec[];
-    static const char _autoSavePreset[];
-    static const char _autoSaveApplyOnBoot[];
-    static const char _autoSaveIgnorePresets[];
-    static const char _autoSaveOnBrightness[];
-    static const char _autoSaveOnColors[];
-    static const char _autoSaveOnEffect[];
-    static const char _autoSaveOnEffectParams[];
-    static const char _autoSaveOnPalette[];
-    static const char _autoSaveOnSegment[];
+    static constexpr const char* _name = "Autosave";
+    static constexpr const char* _autoSaveEnabled = "enabled";
+    static constexpr const char* _autoSaveAfterSec = "autoSaveAfterSec";
+    static constexpr const char* _autoSavePreset = "autoSavePreset";
+    static constexpr const char* _autoSaveApplyOnBoot = "autoSaveApplyOnBoot";
+    static constexpr const char* _autoSaveIgnorePresets = "autoSaveIgnorePresets";
+    static constexpr const char* _autoSaveOnBrightness = "autoSaveOnBrightness";
+    static constexpr const char* _autoSaveOnColors = "autoSaveOnColors";
+    static constexpr const char* _autoSaveOnEffect = "autoSaveOnEffect";
+    static constexpr const char* _autoSaveOnEffectParams = "autoSaveOnEffectParams";
+    static constexpr const char* _autoSaveOnPalette = "autoSaveOnPalette";
+    static constexpr const char* _autoSaveOnSegment = "autoSaveOnSegment";
     static const char* const _triggerKeys[TRIGGER_COUNT];
 
     // changing a single value always changes the result
@@ -118,7 +118,7 @@ class AutoSaveUsermod : public Usermod {
       char presetNameBuffer[PRESET_NAME_BUFFER_SIZE];
       updateLocalTime();
       sprintf_P(presetNameBuffer, 
-        PSTR("~ %02d-%02d %02d:%02d:%02d ~"),
+        "~ %02d-%02d %02d:%02d:%02d ~",
         month(localTime), day(localTime),
         hour(localTime), minute(localTime), second(localTime));
       cacheInvalidate++;  // force reload of presets
@@ -196,16 +196,16 @@ class AutoSaveUsermod : public Usermod {
         user = root.createNestedObject("u");
       }
 
-      JsonArray infoArr = user.createNestedArray(FPSTR(_name));  // name
+      JsonArray infoArr = user.createNestedArray(_name);  // name
 
-      String uiDomString = F("<button class=\"btn btn-xs\" onclick=\"requestJson({");
+      String uiDomString = "<button class=\"btn btn-xs\" onclick=\"requestJson({";
       uiDomString += FPSTR(_name);
-      uiDomString += F(":{");
+      uiDomString += ":{";
       uiDomString += FPSTR(_autoSaveEnabled);
-      uiDomString += enabled ? F(":false}});\">") : F(":true}});\">");
-      uiDomString += F("<i class=\"icons ");
+      uiDomString += enabled ? ":false}});\">" : ":true}});\">";
+      uiDomString += "<i class=\"icons ";
       uiDomString += enabled ? "on" : "off";
-      uiDomString += F("\">&#xe08f;</i></button>");
+      uiDomString += "\">&#xe08f;</i></button>";
       infoArr.add(uiDomString);
     }
 
@@ -223,12 +223,12 @@ class AutoSaveUsermod : public Usermod {
     void readFromJsonState(JsonObject& root) {
       if (!initDone) return;  // prevent crash on boot applyPreset()
       bool en = enabled;
-      JsonObject um = root[FPSTR(_name)];
+      JsonObject um = root[_name];
       if (!um.isNull()) {
-        if (um[FPSTR(_autoSaveEnabled)].is<bool>()) {
-          en = um[FPSTR(_autoSaveEnabled)].as<bool>();
+        if (um[_autoSaveEnabled].is<bool>()) {
+          en = um[_autoSaveEnabled].as<bool>();
         } else {
-          String str = um[FPSTR(_autoSaveEnabled)]; // checkbox -> off or on
+          String str = um[_autoSaveEnabled]; // checkbox -> off or on
           en = (bool)(str!="off"); // off is guaranteed to be present
         }
         if (en != enabled) enable(en);
@@ -251,14 +251,14 @@ class AutoSaveUsermod : public Usermod {
      */
     void addToConfig(JsonObject& root) {
       // we add JSON object: {"Autosave": {"autoSaveAfterSec": 10, "autoSavePreset": 99}}
-      JsonObject top = root.createNestedObject(FPSTR(_name)); // usermodname
-      top[FPSTR(_autoSaveEnabled)]       = enabled;
-      top[FPSTR(_autoSaveAfterSec)]      = autoSaveAfterSec;  // usermodparam
-      top[FPSTR(_autoSavePreset)]        = autoSavePreset;    // usermodparam
-      top[FPSTR(_autoSaveApplyOnBoot)]   = applyAutoSaveOnBoot;
-      top[FPSTR(_autoSaveIgnorePresets)] = autoSaveIgnorePresets;
-      for (size_t i = 0; i < TRIGGER_COUNT; i++) top[FPSTR(_triggerKeys[i])] = triggers[i];
-      DEBUG_PRINTLN(F("Autosave config saved."));
+      JsonObject top = root.createNestedObject(_name); // usermodname
+      top[_autoSaveEnabled]       = enabled;
+      top[_autoSaveAfterSec]      = autoSaveAfterSec;  // usermodparam
+      top[_autoSavePreset]        = autoSavePreset;    // usermodparam
+      top[_autoSaveApplyOnBoot]   = applyAutoSaveOnBoot;
+      top[_autoSaveIgnorePresets] = autoSaveIgnorePresets;
+      for (size_t i = 0; i < TRIGGER_COUNT; i++) top[_triggerKeys[i]] = triggers[i];
+      DEBUG_PRINTLN("Autosave config saved.");
     }
 
     /*
@@ -273,26 +273,26 @@ class AutoSaveUsermod : public Usermod {
      */
     bool readFromConfig(JsonObject& root) {
       // we look for JSON object: {"Autosave": {"enabled": true, "autoSaveAfterSec": 10, "autoSavePreset": 250, ...}}
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
       if (top.isNull()) {
         DEBUG_PRINT(FPSTR(_name));
-        DEBUG_PRINTLN(F(": No config found. (Using defaults.)"));
+        DEBUG_PRINTLN(": No config found. (Using defaults.)");
         return false;
       }
 
-      enabled               = top[FPSTR(_autoSaveEnabled)] | enabled;
-      autoSaveAfterSec      = top[FPSTR(_autoSaveAfterSec)] | autoSaveAfterSec;
+      enabled               = top[_autoSaveEnabled] | enabled;
+      autoSaveAfterSec      = top[_autoSaveAfterSec] | autoSaveAfterSec;
       autoSaveAfterSec      = (uint16_t) min(3600,max(10,(int)autoSaveAfterSec)); // bounds checking
-      autoSavePreset        = top[FPSTR(_autoSavePreset)] | autoSavePreset;
+      autoSavePreset        = top[_autoSavePreset] | autoSavePreset;
       autoSavePreset        = (uint8_t) min(250,max(100,(int)autoSavePreset)); // bounds checking
-      applyAutoSaveOnBoot   = top[FPSTR(_autoSaveApplyOnBoot)] | applyAutoSaveOnBoot;
-      autoSaveIgnorePresets = top[FPSTR(_autoSaveIgnorePresets)] | autoSaveIgnorePresets;
-      for (size_t i = 0; i < TRIGGER_COUNT; i++) triggers[i] = top[FPSTR(_triggerKeys[i])] | triggers[i];
+      applyAutoSaveOnBoot   = top[_autoSaveApplyOnBoot] | applyAutoSaveOnBoot;
+      autoSaveIgnorePresets = top[_autoSaveIgnorePresets] | autoSaveIgnorePresets;
+      for (size_t i = 0; i < TRIGGER_COUNT; i++) triggers[i] = top[_triggerKeys[i]] | triggers[i];
       DEBUG_PRINT(FPSTR(_name));
-      DEBUG_PRINTLN(F(" config (re)loaded."));
+      DEBUG_PRINTLN(" config (re)loaded.");
 
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[FPSTR(_autoSaveOnSegment)].isNull();
+      return !top[_autoSaveOnSegment].isNull();
   }
 
     /*
@@ -304,19 +304,6 @@ class AutoSaveUsermod : public Usermod {
     }
 };
 
-// strings to reduce flash memory usage (used more than twice)
-const char AutoSaveUsermod::_name[]                  PROGMEM = "Autosave";
-const char AutoSaveUsermod::_autoSaveEnabled[]       PROGMEM = "enabled";
-const char AutoSaveUsermod::_autoSaveAfterSec[]      PROGMEM = "autoSaveAfterSec";
-const char AutoSaveUsermod::_autoSavePreset[]        PROGMEM = "autoSavePreset";
-const char AutoSaveUsermod::_autoSaveApplyOnBoot[]   PROGMEM = "autoSaveApplyOnBoot";
-const char AutoSaveUsermod::_autoSaveIgnorePresets[] PROGMEM = "autoSaveIgnorePresets";
-const char AutoSaveUsermod::_autoSaveOnBrightness[]   PROGMEM = "autoSaveOnBrightness";
-const char AutoSaveUsermod::_autoSaveOnColors[]       PROGMEM = "autoSaveOnColors";
-const char AutoSaveUsermod::_autoSaveOnEffect[]       PROGMEM = "autoSaveOnEffect";
-const char AutoSaveUsermod::_autoSaveOnEffectParams[] PROGMEM = "autoSaveOnEffectParams";
-const char AutoSaveUsermod::_autoSaveOnPalette[]      PROGMEM = "autoSaveOnPalette";
-const char AutoSaveUsermod::_autoSaveOnSegment[]      PROGMEM = "autoSaveOnSegment";
 // same order as Trigger
 const char* const AutoSaveUsermod::_triggerKeys[] = {
   _autoSaveOnBrightness, _autoSaveOnColors, _autoSaveOnEffect, _autoSaveOnEffectParams, _autoSaveOnPalette, _autoSaveOnSegment

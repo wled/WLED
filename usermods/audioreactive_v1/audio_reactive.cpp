@@ -859,22 +859,22 @@ class AudioReactive : public Usermod {
     #define CYCLE_SAMPLEMAX 3500       // time window for merasuring
 
     // strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _config[];
-    static const char _dynamics[];
-    static const char _frequency[];
-    static const char _inputLvl[];
+    static constexpr const char* _name = "AudioReactive";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _config = "config";
+    static constexpr const char* _dynamics = "dynamics";
+    static constexpr const char* _frequency = "frequency";
+    static constexpr const char* _inputLvl = "inputLevel";
 #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
-    static const char _analogmic[];
+    static constexpr const char* _analogmic = "analogmic";
 #endif
-    static const char _digitalmic[];
-    static const char _addPalettes[];
-    static const char _palName0[];
-    static const char _palName1[];
-    static const char _palName2[];
-    static const char UDP_SYNC_HEADER[];
-    static const char UDP_SYNC_HEADER_v1[];
+    static constexpr const char* _digitalmic = "digitalmic";
+    static constexpr const char* _addPalettes = "add-palettes";
+    static constexpr const char* _palName0 = "Ratio";
+    static constexpr const char* _palName1 = "Hue";
+    static constexpr const char* _palName2 = "Spectrum";
+    static constexpr const char* UDP_SYNC_HEADER = "00002";
+    static constexpr const char* UDP_SYNC_HEADER_v1 = "00001";
 
     // private methods
     void removeAudioPalettes(void);
@@ -1764,7 +1764,7 @@ class AudioReactive : public Usermod {
       JsonObject user = root["u"];
       if (user.isNull()) user = root.createNestedObject("u");
 
-      JsonArray infoArr = user.createNestedArray(FPSTR(_name));
+      JsonArray infoArr = user.createNestedArray(_name);
 
       String uiDomString = "<button class=\"btn btn-xs\" onclick=\"requestJson({";
       uiDomString += FPSTR(_name);
@@ -1909,9 +1909,9 @@ class AudioReactive : public Usermod {
     void addToJsonState(JsonObject& root) override
     {
       if (!initDone) return;  // prevent crash on boot applyPreset()
-      JsonObject usermod = root[FPSTR(_name)];
+      JsonObject usermod = root[_name];
       if (usermod.isNull()) {
-        usermod = root.createNestedObject(FPSTR(_name));
+        usermod = root.createNestedObject(_name);
       }
       usermod["on"] = enabled;
     }
@@ -1925,10 +1925,10 @@ class AudioReactive : public Usermod {
     {
       if (!initDone) return;  // prevent crash on boot applyPreset()
       bool prevEnabled = enabled;
-      JsonObject usermod = root[FPSTR(_name)];
+      JsonObject usermod = root[_name];
       if (!usermod.isNull()) {
-        if (usermod[FPSTR(_enabled)].is<bool>()) {
-          enabled = usermod[FPSTR(_enabled)].as<bool>();
+        if (usermod[_enabled].is<bool>()) {
+          enabled = usermod[_enabled].as<bool>();
           if (prevEnabled != enabled) onUpdateBegin(!enabled);
           if (addPalettes) {
             // add/remove custom/audioreactive palettes
@@ -1937,8 +1937,8 @@ class AudioReactive : public Usermod {
           }
         }
 #ifdef ARDUINO_ARCH_ESP32
-        if (usermod[FPSTR(_inputLvl)].is<int>()) {
-          inputLevel = min(255,max(0,usermod[FPSTR(_inputLvl)].as<int>()));
+        if (usermod[_inputLvl].is<int>()) {
+          inputLevel = min(255,max(0,usermod[_inputLvl].as<int>()));
         }
 #endif
       }
@@ -1988,17 +1988,17 @@ class AudioReactive : public Usermod {
      */
     void addToConfig(JsonObject& root) override
     {
-      JsonObject top = root.createNestedObject(FPSTR(_name));
-      top[FPSTR(_enabled)] = enabled;
-      top[FPSTR(_addPalettes)] = addPalettes;
+      JsonObject top = root.createNestedObject(_name);
+      top[_enabled] = enabled;
+      top[_addPalettes] = addPalettes;
 
 #ifdef ARDUINO_ARCH_ESP32
     #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
-      JsonObject amic = top.createNestedObject(FPSTR(_analogmic));
+      JsonObject amic = top.createNestedObject(_analogmic);
       amic["pin"] = audioPin;
     #endif
 
-      JsonObject dmic = top.createNestedObject(FPSTR(_digitalmic));
+      JsonObject dmic = top.createNestedObject(_digitalmic);
       dmic["type"] = dmType;
       JsonArray pinArray = dmic.createNestedArray("pin");
       pinArray.add(i2ssdPin);
@@ -2006,16 +2006,16 @@ class AudioReactive : public Usermod {
       pinArray.add(i2sckPin);
       pinArray.add(mclkPin);
 
-      JsonObject cfg = top.createNestedObject(FPSTR(_config));
+      JsonObject cfg = top.createNestedObject(_config);
       cfg["squelch"] = soundSquelch;
       cfg["gain"] = sampleGain;
       cfg["AGC"] = soundAgc;
 
-      JsonObject freqScale = top.createNestedObject(FPSTR(_frequency));
+      JsonObject freqScale = top.createNestedObject(_frequency);
       freqScale["scale"] = FFTScalingMode;
 #endif
 
-      JsonObject dynLim = top.createNestedObject(FPSTR(_dynamics));
+      JsonObject dynLim = top.createNestedObject(_dynamics);
       dynLim["limiter"] = limiterOn;
       dynLim["rise"] = attackTime;
       dynLim["fall"] = decayTime;
@@ -2043,7 +2043,7 @@ class AudioReactive : public Usermod {
      */
     bool readFromConfig(JsonObject& root) override
     {
-      JsonObject top = root[FPSTR(_name)];
+      JsonObject top = root[_name];
       bool configComplete = !top.isNull();
       bool oldEnabled = enabled;
       bool oldAddPalettes = addPalettes;
@@ -2055,17 +2055,17 @@ class AudioReactive : public Usermod {
       auto oldI2SmclkPin = mclkPin;
     #endif
 
-      configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
-      configComplete &= getJsonValue(top[FPSTR(_addPalettes)], addPalettes);
+      configComplete &= getJsonValue(top[_enabled], enabled);
+      configComplete &= getJsonValue(top[_addPalettes], addPalettes);
 
 #ifdef ARDUINO_ARCH_ESP32
     #if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
-      configComplete &= getJsonValue(top[FPSTR(_analogmic)]["pin"], audioPin);
+      configComplete &= getJsonValue(top[_analogmic]["pin"], audioPin);
     #else
       audioPin = -1; // MCU does not support analog mic
     #endif
 
-      configComplete &= getJsonValue(top[FPSTR(_digitalmic)]["type"],   dmType);
+      configComplete &= getJsonValue(top[_digitalmic]["type"],   dmType);
     #if !defined(AR_ANALOG_MIC_SUPPORTED)  // no analog mic support on this MCU / IDF version
       if (dmType == 0) dmType = SR_DMTYPE;   // MCU does not support analog
     #endif
@@ -2073,20 +2073,20 @@ class AudioReactive : public Usermod {
       if (dmType == 5) dmType = SR_DMTYPE;   // MCU does not support PDM
     #endif
 
-      configComplete &= getJsonValue(top[FPSTR(_digitalmic)]["pin"][0], i2ssdPin);
-      configComplete &= getJsonValue(top[FPSTR(_digitalmic)]["pin"][1], i2swsPin);
-      configComplete &= getJsonValue(top[FPSTR(_digitalmic)]["pin"][2], i2sckPin);
-      configComplete &= getJsonValue(top[FPSTR(_digitalmic)]["pin"][3], mclkPin);
+      configComplete &= getJsonValue(top[_digitalmic]["pin"][0], i2ssdPin);
+      configComplete &= getJsonValue(top[_digitalmic]["pin"][1], i2swsPin);
+      configComplete &= getJsonValue(top[_digitalmic]["pin"][2], i2sckPin);
+      configComplete &= getJsonValue(top[_digitalmic]["pin"][3], mclkPin);
 
-      configComplete &= getJsonValue(top[FPSTR(_config)]["squelch"], soundSquelch);
-      configComplete &= getJsonValue(top[FPSTR(_config)]["gain"],    sampleGain);
-      configComplete &= getJsonValue(top[FPSTR(_config)]["AGC"],     soundAgc);
+      configComplete &= getJsonValue(top[_config]["squelch"], soundSquelch);
+      configComplete &= getJsonValue(top[_config]["gain"],    sampleGain);
+      configComplete &= getJsonValue(top[_config]["AGC"],     soundAgc);
 
-      configComplete &= getJsonValue(top[FPSTR(_frequency)]["scale"], FFTScalingMode);
+      configComplete &= getJsonValue(top[_frequency]["scale"], FFTScalingMode);
 
-      configComplete &= getJsonValue(top[FPSTR(_dynamics)]["limiter"], limiterOn);
-      configComplete &= getJsonValue(top[FPSTR(_dynamics)]["rise"],  attackTime);
-      configComplete &= getJsonValue(top[FPSTR(_dynamics)]["fall"],  decayTime);
+      configComplete &= getJsonValue(top[_dynamics]["limiter"], limiterOn);
+      configComplete &= getJsonValue(top[_dynamics]["rise"],  attackTime);
+      configComplete &= getJsonValue(top[_dynamics]["fall"],  decayTime);
 #endif
       configComplete &= getJsonValue(top["sync"]["port"], audioSyncPort);
       configComplete &= getJsonValue(top["sync"]["mode"], audioSyncEnabled);
@@ -2275,23 +2275,6 @@ void AudioReactive::fillAudioPalettes() {
   }
 }
 
-// strings to reduce flash memory usage (used more than twice)
-const char AudioReactive::_name[]       PROGMEM = "AudioReactive";
-const char AudioReactive::_enabled[]    PROGMEM = "enabled";
-const char AudioReactive::_config[]     PROGMEM = "config";
-const char AudioReactive::_dynamics[]   PROGMEM = "dynamics";
-const char AudioReactive::_frequency[]  PROGMEM = "frequency";
-const char AudioReactive::_inputLvl[]   PROGMEM = "inputLevel";
-#if defined(AR_ANALOG_MIC_SUPPORTED)  // analog mic: ADC continuous driver on IDF v5/v6
-const char AudioReactive::_analogmic[]  PROGMEM = "analogmic";
-#endif
-const char AudioReactive::_digitalmic[] PROGMEM = "digitalmic";
-const char AudioReactive::_addPalettes[]          PROGMEM = "add-palettes";
-const char AudioReactive::_palName0[]              PROGMEM = "Ratio";
-const char AudioReactive::_palName1[]              PROGMEM = "Hue";
-const char AudioReactive::_palName2[]              PROGMEM = "Spectrum";
-const char AudioReactive::UDP_SYNC_HEADER[]    PROGMEM = "00002"; // new sync header version, as format no longer compatible with previous structure
-const char AudioReactive::UDP_SYNC_HEADER_v1[] PROGMEM = "00001"; // old sync header version - need to add backwards-compatibility feature
 
 static AudioReactive ar_module;
 REGISTER_USERMOD(ar_module);
