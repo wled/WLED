@@ -3,7 +3,11 @@
 
 namespace wled {
 
-static constexpr int USERMOD_INDEX_BASE = EFFECT_INDEX_NONE + 1;
+// Index of the usermod effect at this position in the list: follows the core effects, but is never EFFECT_INDEX_NONE
+static int usermodIndex(int position) {
+  const int index = MODE_COUNT + position;
+  return index < EFFECT_INDEX_NONE ? index : index + 1;
+}
 
 // An effect added by a usermod. The link is kept here, so that core effects don't pay for it.
 struct RuntimeEffect : Effect {
@@ -23,9 +27,10 @@ static bool isCoreEffect(const Effect* effect) {
 const Effect* Effects::at(int index) {
   if (index < 0) return nullptr;
   if (index < MODE_COUNT) return coreTable.fx[index].data ? &coreTable.fx[index] : nullptr;
-  if (index < USERMOD_INDEX_BASE) return nullptr;
+  if (index == EFFECT_INDEX_NONE) return nullptr;
+  int position = index - MODE_COUNT - (index > EFFECT_INDEX_NONE ? 1 : 0);
   const RuntimeEffect* effect = firstRuntimeEffect;
-  while (effect && index-- > USERMOD_INDEX_BASE) effect = effect->next;
+  while (effect && position-- > 0) effect = effect->next;
   return effect;
 }
 
@@ -50,16 +55,16 @@ const Effect* Effects::find(const char* name) {
 // The index follows from where the effect is stored
 int Effects::indexOf(const Effect* effect) {
   if (isCoreEffect(effect)) return effect - coreTable.fx;
-  int index = USERMOD_INDEX_BASE;
-  for (const RuntimeEffect* other = firstRuntimeEffect; other; other = other->next, index++) if (other == effect) return index;
+  int position = 0;
+  for (const RuntimeEffect* other = firstRuntimeEffect; other; other = other->next, position++) if (other == effect) return usermodIndex(position);
   return EFFECT_INDEX_NONE;
 }
 
 // Without usermod effects this is the end of the core table, even if its last slot is empty
 int Effects::getHighestIndex() {
-  int index = USERMOD_INDEX_BASE - 1;
-  for (const RuntimeEffect* effect = firstRuntimeEffect; effect; effect = effect->next) index++;
-  return firstRuntimeEffect ? index : MODE_COUNT - 1;
+  int count = 0;
+  for (const RuntimeEffect* effect = firstRuntimeEffect; effect; effect = effect->next) count++;
+  return count ? usermodIndex(count - 1) : MODE_COUNT - 1;
 }
 
 // The core table, skipping empty slots, then the effects added by usermods

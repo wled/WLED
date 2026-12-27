@@ -377,10 +377,10 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 namespace wled {
 
 // An effect is identified by its name, which stays the same across builds and is what saved state should use.
-// Its index is its position in the effect list. Core effects (FX_MODE_*) use 0..254 and keep their index
-// across builds; 255 is reserved; usermod effects start at 256, in order of registration, so their index may differ
-// between builds. Only interfaces that carry a number should use an index; everything else holds an EffectRef.
-constexpr int EFFECT_INDEX_NONE = 255;  // never an effect; "not a core effect" in byte-wide interfaces
+// Its index is its position in the effect list. Core effects (FX_MODE_*) keep their index across builds. Usermod effects
+// follow them from MODE_COUNT up, in order of registration, so their index may differ between builds; 255 is skipped.
+// Only interfaces that carry a number should use an index; everything else holds an EffectRef.
+constexpr int EFFECT_INDEX_NONE = 255;  // never an effect; "does not fit" in byte-wide interfaces
 static_assert(MODE_COUNT <= EFFECT_INDEX_NONE, "core effect indices must be below EFFECT_INDEX_NONE");
 
 typedef void (*effect_function)();  // renders one frame of an effect
@@ -464,7 +464,7 @@ class EffectRef {
   const Effect *operator->() const { return _effect; }
   const Effect *get() const { return _effect; }
   int index() const { return Effects::indexOf(_effect); }
-  uint8_t coreIndex() const { int idx = index(); return idx < EFFECT_INDEX_NONE ? idx : EFFECT_INDEX_NONE; }  // for byte-wide interfaces
+  uint8_t byteIndex() const { int idx = index(); return idx < EFFECT_INDEX_NONE ? idx : EFFECT_INDEX_NONE; }  // for byte-wide interfaces
 
   EffectRef &operator+=(int steps) { return step(steps); }
   EffectRef &operator-=(int steps) { return step(-steps); }

@@ -286,7 +286,7 @@ bool getEffect(JsonVariant ef, JsonVariant fx, wled::EffectRef &effect, bool pre
     const char* name = ef.as<const char*>();
     if (name && !wled::Effects::find(name)) {
       const int index = fx | -1;
-      useFx = index < wled::EFFECT_INDEX_NONE && fxEffect == index;
+      useFx = index < MODE_COUNT && fxEffect == index;
     } else {
       useFx = !preferEf && efEffect == effect;
     }
