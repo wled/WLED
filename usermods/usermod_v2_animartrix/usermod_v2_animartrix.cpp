@@ -65,6 +65,10 @@ class ANIMartRIXMod:public ANIMartRIX {
 	  if (SEGENV.call == 0) {
 		init(SEGMENT.virtualWidth(), SEGMENT.virtualHeight(), false);
 	  }
+	  // All effects share the same animation state, and two of them alternate during a transition.
+	  // Start each frame with defaults, so that an effect never uses values left behind by the other one.
+	  set_default_values();
+	  ::pixel = {0, 0, 0};
 	  float speedFactor = 1.0;
 	  if (SEGMENT.speed < 128) {
 		speedFactor = (float) map(SEGMENT.speed,   0, 127, 1, 10) / 10.0f;
