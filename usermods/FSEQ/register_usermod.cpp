@@ -1,6 +1,6 @@
+#include "wled.h"
 #include "usermod_fpp.h"
 #include "usermod_fseq.h"
-#include "wled.h"
 
 UsermodFseq usermodFseq;
 REGISTER_USERMOD(usermodFseq);

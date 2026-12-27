@@ -2,6 +2,7 @@
 #include "fseq_player.h"
 #include "usermod_fseq.h"
 #include "sd_adapter_compat.h"
+#include "fseq_file_utils.h"
 #include <Arduino.h>
 
 // Static member definitions
@@ -18,7 +19,7 @@ namespace {
 // find more files than that by name.
 constexpr uint16_t FSEQ_MAX_INDEXED_FILES = 128;
 constexpr uint32_t FSEQ_FPP_OVERRIDE_TIMEOUT_MS = 3000;
-constexpr size_t FSEQ_SHARED_FRAME_BUFFER_SIZE = 1024;
+constexpr size_t FSEQ_SHARED_FRAME_BUFFER_SIZE = 341 * 3; // whole RGB pixels only
 constexpr uint32_t FSEQ_SYNC_DEBUG_INTERVAL_MS = 5000;
 constexpr uint32_t FSEQ_REALTIME_LOCK_REFRESH_MS = 1000;
 
@@ -34,10 +35,6 @@ bool gFppOverrideActive = false;
 // Shared read buffer to avoid large stack allocations.
 // Rendering is done sequentially in the main loop, so one shared buffer is fine.
 static uint8_t gFseqFrameBuffer[FSEQ_SHARED_FRAME_BUFFER_SIZE];
-
-bool isFseqFileName(const String &name) {
-  return name.endsWith(".fseq") || name.endsWith(".FSEQ");
-}
 
 int compareFseqName(const String &a, const String &b) {
   String al = a;
@@ -90,7 +87,7 @@ uint16_t FSEQ_refreshFileIndexCache() {
     if (!file.isDirectory()) {
       String name = file.name();
       if (name.length() > 0 && !name.startsWith("/")) name = "/" + name;
-      if (isFseqFileName(name)) insertSortedFseqName(name);
+      if (FSEQ_hasExtension(name, ".fseq")) insertSortedFseqName(name);
     }
 
     file.close();
@@ -200,10 +197,8 @@ bool FSEQPlayer::ensureFrameDataPosition(PlaybackState &state) {
   return true;
 }
 
-bool FSEQPlayer::skipRemainingFrameData(PlaybackState &state, uint32_t bytesToSkip) {
-  if (bytesToSkip == 0) return true;
-  (void)bytesToSkip;
-
+// Skips the channels of the current frame that are not shown.
+bool FSEQPlayer::seekToNextFrame(PlaybackState &state) {
   const uint32_t newOffset = state.frame_data_offset + state.file_header.channel_count;
   if (!state.recordingFile.seek(newOffset)) {
     DEBUG_PRINTLN("[FSEQ] Failed to skip remaining frame data");
@@ -301,7 +296,7 @@ void FSEQPlayer::processFrameDataForSegment(PlaybackState &state, Segment &segme
     segment.setPixelColor(i, BLACK);
   }
 
-  if (!skipRemainingFrameData(state, packetLength - bytesToRender)) return;
+  if (bytesToRender < packetLength && !seekToNextFrame(state)) return;
 
   state.frame_data_offset += state.file_header.channel_count;
 }
@@ -351,7 +346,7 @@ void FSEQPlayer::processFrameDataRealtime(PlaybackState &state) {
     }
   }
 
-  if (!skipRemainingFrameData(state, packetLength - bytesToRender)) return;
+  if (bytesToRender < packetLength && !seekToNextFrame(state)) return;
 
   refreshRealtimeLockIfNeeded(state.now);
   state.frame_data_offset += state.file_header.channel_count;
@@ -443,7 +438,7 @@ void FSEQPlayer::loadRecordingIntoState(PlaybackState &state, const char *filepa
     state.currentFileName = state.currentFileName.substring(1);
   }
 
-  if (state.file_size < sizeof(state.file_header)) {
+  if (state.file_size < FSEQ_HEADER_SIZE) {
     DEBUG_PRINTF("Invalid file size: %lu\n", (unsigned long)state.file_size);
     clearPlaybackState(state);
     return;
@@ -617,6 +612,12 @@ bool FSEQPlayer::isSegmentPlaying(uint8_t segmentId) {
   return state && isStatePlaying(*state);
 }
 
+// Playback position within the current loop.
+float FSEQPlayer::getSegmentElapsedSeconds(uint8_t segmentId) {
+  const PlaybackState *state = getSegmentState(segmentId);
+  return state ? getElapsedSeconds(*state) : 0.0f;
+}
+
 bool FSEQPlayer::isAnySegmentPlaying() {
   for (uint8_t i = 0; i < MAX_NUM_SEGMENTS; i++) {
     if (isSegmentPlaying(i)) return true;
@@ -628,22 +629,19 @@ bool FSEQPlayer::isAnyPlaybackActive() {
   return isStatePlaying(realtimeState) || isAnySegmentPlaying();
 }
 
+// True once the current frame was shown for its full time, or if the position was changed.
+bool FSEQPlayer::isFrameDue(const PlaybackState &state) {
+  return state.frame_position_dirty || state.next_time == 0 ||
+         (int32_t)(state.now - state.next_time) >= 0;
+}
+
 void FSEQPlayer::renderSegmentFrame(uint8_t segmentId, Segment &segment) {
   PlaybackState *segmentState = getSegmentState(segmentId);
   if (!segmentState) return;
   PlaybackState &state = *segmentState;
   state.now = millis();
-  if (!isStatePlaying(state)) return;
-
-  if (state.frame >= state.file_header.frame_count) {
-    if (stopBecauseAtTheEnd(state)) return;
-  }
-
-  const bool forceRender = state.frame_position_dirty;
-  if (!forceRender && state.next_time != 0 &&
-      (int32_t)(state.now - state.next_time) < 0) {
-    return;
-  }
+  if (!isStatePlaying(state) || !isFrameDue(state)) return;
+  if (stopBecauseAtTheEnd(state)) return;
 
   alignFrameToLocalTime(state, state.now);
   playNextRecordingFrameForSegment(state, segment);
@@ -666,17 +664,8 @@ float FSEQPlayer::getElapsedSeconds() { return getElapsedSeconds(realtimeState);
 void FSEQPlayer::renderRealtimeFrame() {
   PlaybackState &state = realtimeState;
   state.now = millis();
-  if (!isStatePlaying(state)) return;
-
-  if (state.frame >= state.file_header.frame_count) {
-    if (stopBecauseAtTheEnd(state)) return;
-  }
-
-  const bool forceRender = state.frame_position_dirty;
-  if (!forceRender && state.next_time != 0 &&
-      (int32_t)(state.now - state.next_time) < 0) {
-    return;
-  }
+  if (!isStatePlaying(state) || !isFrameDue(state)) return;
+  if (stopBecauseAtTheEnd(state)) return;
 
   alignFrameToLocalTime(state, state.now);
   playNextRealtimeFrame(state);

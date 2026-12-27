@@ -24,6 +24,7 @@ private:
   static int32_t readZip(void* p, uint8_t* buffer, int32_t length);
   static int32_t seekZip(void* p, int32_t position, int iType);
 
+  static bool isSequenceEntry(UNZIP& zip);
   static bool unpackArchive(const String& archivePath, String& finalOutputPath);
   static bool unpackCurrentFile(UNZIP& zip, const String& outputPath, uint32_t expectedSize);
   static String sanitizeEntryName(const char* rawName);

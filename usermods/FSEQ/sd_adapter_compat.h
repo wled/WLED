@@ -68,6 +68,20 @@ public:
     return remove(path.c_str());
   }
 
+  bool rename(const char* from, const char* to) const {
+  #if defined(WLED_USE_SD_SPI) || defined(WLED_USE_SD_MMC)
+    return backend().rename(from, to);
+  #else
+    (void)from;
+    (void)to;
+    return false;
+  #endif
+  }
+
+  bool rename(const String& from, const String& to) const {
+    return rename(from.c_str(), to.c_str());
+  }
+
   uint64_t totalBytes() const {
   #if defined(WLED_USE_SD_SPI) || defined(WLED_USE_SD_MMC)
     return backend().totalBytes();

@@ -40,7 +40,7 @@ Current behavior:
 
 - scans **root only** (`/`)
 - ignores subfolders
-- includes `.fseq` and `.FSEQ`
+- includes files ending in `.fseq` (upper and lower case are treated as equal)
 - sorts files **alphabetically, case-insensitive**
 - caches up to **128** indexed FSEQ filenames internally
 
@@ -105,10 +105,10 @@ After Wi-Fi connects, the usermod sends a short discovery burst and then continu
 
 Current behavior:
 
-- sends discovery to **subnet broadcast** and **global broadcast**
+- sends discovery to the **subnet broadcast** address
 - sends an initial burst of **5** announcements
 - burst interval: **1 second**
-- regular ping/discovery interval: **10 seconds**
+- regular ping/discovery interval: **30 seconds**
 
 ### Supported incoming UDP packet types
 
@@ -130,6 +130,8 @@ Highlights from the current implementation:
 - a **SYNC** packet can also start playback if the current file is not already active
 - sync updates use a **soft drift correction** / slew-based approach instead of constant hard jumps
 - a **STOP** or **BLANK** packet stops realtime FPP playback
+- if the requested file is missing or not playable, the device leaves FPP playback and local effects keep running
+- the WLED setting **Use main segment only** (Config → Sync Interfaces → Realtime) is respected
 
 ### Local effect as sync source
 
@@ -139,7 +141,8 @@ Current behavior:
 
 - sends **START** when playback begins or settings change
 - sends periodic **SYNC** updates every **500 ms** while enabled
-- sends **STOP** when playback ends or sync sending is disabled
+- sends **START** again each time a looped sequence restarts
+- sends **STOP** when playback ends, the segment switches to another effect, or sync sending is disabled
 - can send to **multicast**, **broadcast**, or both depending on the effect checkboxes
 
 ---
@@ -180,6 +183,7 @@ For `.xlz` uploads received through `/fpp`:
 - unpacking only runs when **no playback is active**
 - the extracted file is written as `.fseq`
 - the original `.xlz` archive is removed after successful extraction
+- an existing `.fseq` with the same name is kept until the new one is complete, so the SD card needs room for both
 
 ### Boot-time XLZ scan
 
@@ -196,7 +200,7 @@ Current behavior:
 The extractor currently:
 
 - scans the **SD root only**
-- extracts **just the first file** from the archive
+- extracts **the first FSEQ file** found in the archive (recognized by its content) and ignores everything else
 - normalizes names and rejects simple path traversal entries like `../...`
 - checks available SD space before extracting
 - needs about **50 KB of free RAM while unpacking** (PSRAM is used if available); if there is not enough memory, the archive stays on the SD card and is tried again after the next `.xlz` upload or reboot
@@ -233,6 +237,15 @@ This page is an SD manager for the usermod.
 - **Delete** buttons for files
 - short usage instructions
 
+### Protection
+
+Uploading and deleting files (`/fpp`, `/api/sd/upload`, `/api/sd/delete`) follows the same rules as the WLED file editor:
+
+- if a **settings PIN** is configured, it must be unlocked in WLED first. FPP Connect cannot send the PIN, so open the WLED settings and enter it before uploading; otherwise the upload is refused with status 401
+- requests triggered by other websites are blocked
+
+Data is written to a temporary `.part` file first and replaces an existing file only after the upload is complete.
+
 ### Web UI API endpoints
 
 These endpoints are registered by `WebUIManager`:
@@ -249,7 +262,7 @@ These endpoints are registered by `WebUIManager`:
 
 ## How to use local playback
 
-1. Copy one or more `.fseq` files to the **root** of the SD card.
+1. Copy one or more `.fseq` files to the **root** of the SD card. When copying `.fseq` files to the SD card manually, export them **uncompressed** (FPP Connect does this automatically). The compression options inside the FSEQ format (zstd, zlib) are not supported.
 2. In WLED, select the **FSEQ Player** effect.
 3. Choose the file using the **Index** control.
 4. Enable **Loop** if needed.

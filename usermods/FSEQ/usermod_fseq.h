@@ -30,8 +30,8 @@ public:
 
   // Loop function called continuously
   void loop() {
-    // FSEQ playback is now driven by the WLED effect engine via mode_fseq_player.
-    // No work needed here.
+    // FSEQ playback is driven by the WLED effect engine via mode_fseq_player.
+    FSEQ_releaseUnusedSegments(fseqEffectId);
   }
 
   // Unique ID for the usermod
@@ -52,6 +52,7 @@ public:
     arr.add(button);
   }
 
+  // No settings: files are managed in the web UI and playback is configured in the effect.
   void addToConfig(JsonObject &root) override {}
   bool readFromConfig(JsonObject &root) override { return true; }
 };

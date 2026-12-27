@@ -1,5 +1,7 @@
+#include "wled.h"
 #include "web_ui_manager.h"
 #include "usermod_fseq.h"
+#include "fseq_file_utils.h"
 
 uint16_t FSEQ_refreshFileIndexCache();
 bool FSEQ_getFileNameByIndex(uint16_t index, String &outName);
@@ -7,7 +9,7 @@ void FSEQ_invalidateFileIndexCache();
 
 struct UploadContext {
   File* file;
-  String path;
+  String path; // final name, data is written to a temporary file first
   bool error;
   int statusCode;
   const char* message;
@@ -25,6 +27,21 @@ static bool isUnsafeSdPath(const String& path) {
   if (path.indexOf("..") >= 0) return true;
   if (path.indexOf('\\') >= 0) return true;
   return false;
+}
+
+// Closes the file and frees the context. The temporary file is removed if it was not moved to its final name.
+static void releaseUpload(AsyncWebServerRequest *request) {
+  UploadContext* ctx = static_cast<UploadContext*>(request->_tempObject);
+  if (!ctx) return;
+  request->_tempObject = nullptr;
+
+  const bool opened = ctx->file != nullptr;
+  if (ctx->file) {
+    if (*(ctx->file)) ctx->file->close();
+    delete ctx->file;
+  }
+  if (opened) SD_ADAPTER.remove(FSEQ_tempPath(ctx->path));
+  delete ctx;
 }
 
 static String normalizeSdPath(String path) {
@@ -211,7 +228,8 @@ function updateStorage(used,total){
 function deleteFile(name){
   if(!confirm('Delete '+name+'?'))return;
   fetch('/api/sd/delete', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'path='+encodeURIComponent(name)})
-    .then(()=>{ loadSDList(); });
+    .then(r=>{ if(!r.ok) r.text().then(t=>alert('Delete failed: '+t)); loadSDList(); })
+    .catch(()=>alert('Delete failed: no connection'));
 }
 
 function uploadFile(){
@@ -232,14 +250,21 @@ function uploadFile(){
     }
   };
 
+  function uploadFailed(reason){
+    progressBar.style.width='0%';
+    statusText.innerText='Upload failed: '+reason;
+  }
+
   xhr.onload=function(){
-    statusText.innerText='Upload complete';
     loadSDList();
+    if(xhr.status!==200){ uploadFailed(xhr.responseText||('HTTP '+xhr.status)); return; }
+    statusText.innerText='Upload complete';
     setTimeout(()=>{
       progressBar.style.width='0%';
       statusText.innerText='';
     },2000);
   };
+  xhr.onerror=function(){ uploadFailed('no connection'); };
 
   xhr.send(formData);
 }
@@ -335,7 +360,7 @@ void WebUIManager::registerEndpoints() {
         if (!file.isDirectory()) {
           String name = file.name();
           if (!name.startsWith("/")) name = "/" + name;
-          if (!(name.endsWith(".fseq") || name.endsWith(".FSEQ"))) {
+          if (!FSEQ_hasExtension(name, ".fseq")) {
             JsonObject obj = otherFiles.createNestedObject();
             obj["name"] = name;
             obj["size"] = (float)file.size() / 1024.0f;
@@ -392,42 +417,46 @@ void WebUIManager::registerEndpoints() {
     [](AsyncWebServerRequest *request) {
       UploadContext* ctx = static_cast<UploadContext*>(request->_tempObject);
 
-      if (!ctx || ctx->error || !ctx->file || !*(ctx->file)) {
-        const int statusCode = ctx ? ctx->statusCode : 500;
-        const char* message = ctx ? ctx->message : "Failed to open file for writing";
-        request->send(statusCode, "text/plain", message);
+      if (ctx && !ctx->error && ctx->file && *(ctx->file)) {
+        ctx->file->close();
+        if (FSEQ_commitTempFile(FSEQ_tempPath(ctx->path), ctx->path)) {
+          FSEQ_invalidateFileIndexCache();
+        } else {
+          ctx->error = true;
+          ctx->message = "Upload could not be saved";
+        }
+      } else if (ctx) {
+        ctx->error = true;
+      }
+
+      if (!ctx || ctx->error) {
+        request->send(ctx ? ctx->statusCode : 400, "text/plain", ctx ? ctx->message : "No file received");
       } else {
         request->send(200, "text/plain", "Upload complete");
       }
 
-      if (ctx) {
-        if (!ctx->error) FSEQ_invalidateFileIndexCache();
-        if (ctx->file) {
-          if (*(ctx->file)) ctx->file->close();
-          delete ctx->file;
-          ctx->file = nullptr;
-        }
-
-        if (ctx->error && !ctx->path.isEmpty()) {
-          SD_ADAPTER.remove(ctx->path.c_str());
-        }
-
-        delete ctx;
-        request->_tempObject = nullptr;
-      }
+      releaseUpload(request);
     },
     [](AsyncWebServerRequest *request, String filename, size_t index,
        uint8_t *data, size_t len, bool final) {
       UploadContext* ctx = static_cast<UploadContext*>(request->_tempObject);
 
       if (index == 0) {
+        releaseUpload(request); // only one file per request
         ctx = new UploadContext();
+        request->_tempObject = ctx;
+        request->onDisconnect([request]() { releaseUpload(request); }); // sender disappeared
+
+        if (const char* reason = FSEQ_denyFileChange(request, ctx->statusCode)) {
+          ctx->error = true;
+          ctx->message = reason;
+          return;
+        }
 
         if (isUnsafeSdPath(filename)) {
           ctx->error = true;
           ctx->statusCode = 400;
           ctx->message = "Invalid path";
-          request->_tempObject = ctx;
           return;
         }
 
@@ -437,25 +466,19 @@ void WebUIManager::registerEndpoints() {
           ctx->error = true;
           ctx->statusCode = 400;
           ctx->message = "Invalid filename";
-          request->_tempObject = ctx;
           return;
         }
 
         ctx->path = filename;
 
-        if (SD_ADAPTER.exists(filename.c_str())) SD_ADAPTER.remove(filename.c_str());
-        ctx->file = new File(SD_ADAPTER.open(filename.c_str(), FILE_WRITE));
+        ctx->file = new File(SD_ADAPTER.open(FSEQ_tempPath(filename), FILE_WRITE));
 
         if (!ctx->file || !*(ctx->file)) {
           ctx->error = true;
           ctx->statusCode = 500;
           ctx->message = "Failed to open file for writing";
         }
-
-        request->_tempObject = ctx;
       }
-
-      ctx = static_cast<UploadContext*>(request->_tempObject);
 
       if (!ctx || ctx->error || !ctx->file || !*(ctx->file))
         return;
@@ -470,6 +493,12 @@ void WebUIManager::registerEndpoints() {
   );
 
   server.on("/api/sd/delete", HTTP_POST, [](AsyncWebServerRequest *request) {
+    int statusCode = 403;
+    if (const char* reason = FSEQ_denyFileChange(request, statusCode)) {
+      request->send(statusCode, "text/plain", reason);
+      return;
+    }
+
     if (!request->hasArg("path")) {
       request->send(400, "text/plain", "Missing path");
       return;

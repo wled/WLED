@@ -11,18 +11,24 @@ const char _data_FX_MODE_FSEQ_PLAYER[] PROGMEM =
 
 namespace {
 constexpr uint32_t FSEQ_EFFECT_SYNC_INTERVAL_MS = 500;
+constexpr uint32_t FSEQ_LOAD_RETRY_INTERVAL_MS = 2000;
+constexpr uint32_t FSEQ_UNUSED_CHECK_INTERVAL_MS = 500;
+constexpr uint32_t FSEQ_UNUSED_TIMEOUT_MS = 2000; // longer than the gap between two effect calls, also during transitions
 
 struct EffectState {
   String lastFileName;
-  uint32_t syncStartMs = 0;
+  uint32_t lastRunMs = 0;
+  uint32_t lastLoadMs = 0;
   uint32_t lastSyncMs = 0;
+  float lastSyncSeconds = 0.0f;
+  bool loadFailed = false;
   bool wasPlaying = false;
   bool wasSyncing = false;
   bool lastSendMulticast = false;
   bool lastSendBroadcast = false;
 };
 
-// Allocated when the effect first runs on a segment, then kept until reboot.
+// Allocated when the effect first runs on a segment, see FSEQ_releaseUnusedSegments().
 EffectState *effectStates[MAX_NUM_SEGMENTS] = {};
 
 // Returns the state of a segment, or nullptr if there was not enough memory.
@@ -38,8 +44,8 @@ EffectState *acquireEffectState(uint8_t segId) {
 // Marks the segment as not playing.
 void resetPlaybackTiming(EffectState &state) {
   state.wasPlaying = false;
-  state.syncStartMs = 0;
   state.lastSyncMs = 0;
+  state.lastSyncSeconds = 0.0f;
 }
 
 // Tells sync receivers to stop, if this segment was sending sync packets.
@@ -54,6 +60,32 @@ void stopSyncIfNeeded(EffectState &state, const String &fileName = String()) {
 }
 }  // namespace
 
+// Frees playback and effect state of segments that were removed or switched to another effect.
+// Without this their files stay open, and .xlz archives are not unpacked because playback seems active.
+void FSEQ_releaseUnusedSegments(uint8_t fseqEffectId) {
+  static uint32_t lastCheckMs = 0;
+  const uint32_t now = millis();
+  if (now - lastCheckMs < FSEQ_UNUSED_CHECK_INTERVAL_MS) return;
+  lastCheckMs = now;
+
+  for (uint8_t segId = 0; segId < MAX_NUM_SEGMENTS; segId++) {
+    EffectState *state = effectStates[segId];
+    if (!state) continue;
+
+    if (segId < strip.getSegmentsNum()) {
+      const Segment &segment = strip.getSegment(segId);
+      if (segment.isActive() && segment.mode == fseqEffectId) continue; // may be paused, frozen or overridden by FPP
+    }
+    if (now - state->lastRunMs < FSEQ_UNUSED_TIMEOUT_MS) continue; // still visible in a transition
+
+    stopSyncIfNeeded(*state, state->lastFileName);
+    FSEQPlayer::clearSegmentPlayback(segId);
+    effectStates[segId] = nullptr;
+    state->~EffectState();
+    d_free(state);
+  }
+}
+
 void mode_fseq_player() {
   const uint8_t segId = strip.getCurrSegmentId();
   EffectState *effectState = acquireEffectState(segId);
@@ -63,6 +95,8 @@ void mode_fseq_player() {
     return;
   }
   EffectState &state = *effectState;
+  const uint32_t now = millis();
+  state.lastRunMs = now;
 
   // While FPP is active, local segmented playback must stay out of the way.
   if (FSEQ_isFppOverrideActive()) {
@@ -92,16 +126,21 @@ void mode_fseq_player() {
     resetPlaybackTiming(state);
     SEGMENT.fill(BLACK);
     state.lastFileName = String();
+    state.loadFailed = false;
     return;
   }
 
   const bool fileChanged = !state.lastFileName.equals(currentFileName);
 
-  if (fileChanged) {
+  const bool retryLoad = state.loadFailed && (now - state.lastLoadMs >= FSEQ_LOAD_RETRY_INTERVAL_MS);
+
+  if (fileChanged || retryLoad) {
     char path[256];
     currentFileName.toCharArray(path, sizeof(path));
     FSEQPlayer::loadRecordingForSegment(segId, path, 0.0f, loop);
-    state.syncStartMs = millis();
+    // only failed loads are repeated, a sequence that has played to its end is not started again
+    state.loadFailed = !FSEQPlayer::isSegmentPlaying(segId);
+    state.lastLoadMs = now;
     state.lastSyncMs = 0;
   }
 
@@ -116,18 +155,14 @@ void mode_fseq_player() {
     return;
   }
 
-  const uint32_t now = millis();
-  if (!state.wasPlaying || state.syncStartMs == 0) {
-    state.syncStartMs = now;
-  }
-
   if (!sendSyncEnabled) {
     stopSyncIfNeeded(state, currentFileName);
   } else {
-    const float secondsElapsed = (float)(now - state.syncStartMs) / 1000.0f;
+    const float secondsElapsed = FSEQPlayer::getSegmentElapsedSeconds(segId);
+    const bool loopRestarted = secondsElapsed < state.lastSyncSeconds;
     const bool transportChanged = (state.lastSendMulticast != sendSyncMulticast) ||
                                   (state.lastSendBroadcast != sendSyncBroadcast);
-    const bool needsStart = fileChanged || !state.wasPlaying || !state.wasSyncing || transportChanged;
+    const bool needsStart = fileChanged || !state.wasPlaying || !state.wasSyncing || transportChanged || loopRestarted;
 
     if (needsStart) {
       if (state.wasSyncing && transportChanged) {
@@ -144,6 +179,7 @@ void mode_fseq_player() {
       state.lastSyncMs = now;
     }
 
+    state.lastSyncSeconds = secondsElapsed;
     state.lastSendMulticast = sendSyncMulticast;
     state.lastSendBroadcast = sendSyncBroadcast;
   }

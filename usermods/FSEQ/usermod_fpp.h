@@ -1,9 +1,10 @@
 #pragma once
 
+#include "wled.h"
 #include "usermod_fseq.h"
 #include "xlz_unzip.h"
-#include "wled.h"
 #include "sd_adapter_compat.h"
+#include "fseq_file_utils.h"
 
 #include <AsyncUDP.h>
 #include <ESPAsyncWebServer.h>
@@ -114,6 +115,23 @@ private:
   bool _writeError = false;
 };
 
+// Holds the upload mutex for the current scope, check with operator bool if it was acquired.
+class FPPUploadLock {
+public:
+  FPPUploadLock(SemaphoreHandle_t mutex, TickType_t maxWait)
+      : _mutex(mutex), _locked(mutex && xSemaphoreTake(mutex, maxWait) == pdTRUE) {}
+  ~FPPUploadLock() {
+    if (_locked) xSemaphoreGive(_mutex);
+  }
+  FPPUploadLock(const FPPUploadLock &) = delete;
+  FPPUploadLock &operator=(const FPPUploadLock &) = delete;
+  explicit operator bool() const { return _locked; }
+
+private:
+  SemaphoreHandle_t _mutex;
+  bool _locked;
+};
+
 #define FILE_UPLOAD_BUFFER_SIZE 8192
 #define CTRL_PKT_SYNC 1
 #define CTRL_PKT_PING 4
@@ -139,19 +157,22 @@ private:
   const unsigned long announceBurstInterval = 1000;
   wl_status_t lastWiFiStatus = WL_IDLE_STATUS;
 
+  static constexpr uint32_t UPLOAD_LOCK_TIMEOUT_MS = 1000;
+  static constexpr float MAX_ELAPSED_SECONDS = 24.0f * 3600.0f; // keeps the player's millisecond values within uint32_t
+
+  // Upload state, shared between the web server task and loop(). Protected by uploadMutex.
+  SemaphoreHandle_t uploadMutex = nullptr;
+  AsyncWebServerRequest *volatile uploadOwner = nullptr; // request that writes the current file, nullptr if idle
   File currentUploadFile;
-  String currentUploadFileName = "";
-  unsigned long uploadStartTime = 0;
+  String currentUploadFileName = "";                     // final name, data is written to a temporary file first
+  size_t uploadReceived = 0;
   WriteBufferingStream *uploadStream = nullptr;
   const unsigned long uploadInactivityTimeout = 60000;
 
   bool xlzChecked = false;
   unsigned long xlzStartTime = 0;
-  bool uploadSessionActive = false;
-  bool xlzPendingScan = false;
-  bool xlzProcessing = false;
-  unsigned long lastUploadActivity = 0;
-  unsigned long lastUploadFinished = 0;
+  volatile bool xlzPendingScan = false; // an archive was uploaded and waits to be unpacked, independent of later uploads
+  volatile unsigned long lastUploadActivity = 0;
 
   enum PendingCommandType : uint8_t {
     PENDING_NONE = 0,
@@ -679,56 +700,125 @@ private:
     return path;
   }
 
-  void cleanupFppUploadState(bool removePartialFile) {
-    const String partialFile = currentUploadFileName;
-
-    if (uploadStream) {
-      delete uploadStream;
-      uploadStream = nullptr;
-    }
-
-    if (currentUploadFile) {
-      currentUploadFile.close();
-    }
-
-    if (removePartialFile && partialFile.length() > 0) {
-      SD_ADAPTER.remove(partialFile.c_str());
-      DEBUG_PRINTF("[FPP] Removed partial upload: %s\n", partialFile.c_str());
-    }
-
+  // Ends the current upload and removes its temporary file. The caller must hold uploadMutex.
+  void discardUpload() {
+    delete uploadStream;
+    uploadStream = nullptr;
+    if (currentUploadFile) currentUploadFile.close();
     currentUploadFile = File();
+
+    if (currentUploadFileName.length() > 0) {
+      SD_ADAPTER.remove(FSEQ_tempPath(currentUploadFileName));
+      DEBUG_PRINTF("[FPP] Discarded upload: %s\n", currentUploadFileName.c_str());
+    }
+
     currentUploadFileName = "";
-    uploadStartTime = 0;
-    lastUploadActivity = 0;
-    uploadSessionActive = false;
-    xlzPendingScan = false;
+    uploadReceived = 0;
+    uploadOwner = nullptr;
   }
 
   void cleanupStaleFppUploadIfNeeded() {
-    if (!uploadStream && !currentUploadFile) return;
-    if (lastUploadActivity == 0) return;
+    if (!uploadOwner) return;
+    FPPUploadLock lock(uploadMutex, 0);
+    if (!lock || !uploadOwner) return; // the web server is just writing, so the upload is not stale
     if (millis() - lastUploadActivity < uploadInactivityTimeout) return;
 
     DEBUG_PRINTLN(F("[FPP] Upload timed out; cleaning partial state"));
-    cleanupFppUploadState(true);
+    discardUpload();
   }
 
-  void finishSuccessfulFppUpload(const String &uploadedFile) {
-    String lowerName = uploadedFile;
-    lowerName.toLowerCase();
-
-    lastUploadFinished = millis();
-    lastUploadActivity = lastUploadFinished;
-    currentUploadFileName = "";
+  // Closes the received file and moves it to its final name. The caller must hold uploadMutex.
+  bool finishUpload() {
+    uploadStream->flush();
+    const bool writeOk = !uploadStream->hasWriteError();
+    delete uploadStream;
+    uploadStream = nullptr;
+    currentUploadFile.close();
     currentUploadFile = File();
-    uploadStartTime = 0;
 
-    if (lowerName.endsWith(".xlz")) {
+    if (!writeOk || !FSEQ_commitTempFile(FSEQ_tempPath(currentUploadFileName), currentUploadFileName)) {
+      discardUpload();
+      return false;
+    }
+
+    if (FSEQ_hasExtension(currentUploadFileName, ".xlz")) {
       xlzPendingScan = true;
-      uploadSessionActive = true;
     } else {
       FSEQ_invalidateFileIndexCache();
-      uploadSessionActive = false;
+    }
+
+    currentUploadFileName = "";
+    uploadReceived = 0;
+    uploadOwner = nullptr;
+    return true;
+  }
+
+  // Opens the temporary file for a new upload, or answers the request with an error.
+  void beginUpload(AsyncWebServerRequest *request) {
+    int statusCode = 500;
+    if (const char *reason = FSEQ_denyFileChange(request, statusCode)) {
+      request->send(statusCode, "text/plain", reason);
+      return;
+    }
+
+    if (uploadOwner) {
+      request->send(409, "text/plain", "Upload already in progress");
+      return;
+    }
+
+    const String fileParam = request->hasParam("filename") ? request->arg("filename") : String();
+    const String fileName = normalizeUploadPath(fileParam.length() > 0 ? fileParam : String("default.fseq"));
+    if (isUnsafeUploadPath(fileName) || fileName == "/") {
+      request->send(400, "text/plain", "Invalid filename");
+      return;
+    }
+
+    currentUploadFile = SD_ADAPTER.open(FSEQ_tempPath(fileName), FILE_WRITE);
+    if (!currentUploadFile) {
+      request->send(500, "text/plain", "File open failed");
+      return;
+    }
+
+    currentUploadFileName = fileName;
+    uploadReceived = 0;
+    uploadOwner = request;
+    uploadStream = new (std::nothrow) WriteBufferingStream(currentUploadFile, FILE_UPLOAD_BUFFER_SIZE);
+    if (!uploadStream) {
+      discardUpload();
+      request->send(500, "text/plain", "Upload buffer allocation failed");
+      return;
+    }
+
+    // free the slot at once if the sender disappears, does nothing after a completed upload
+    request->onDisconnect([this, request]() {
+      FPPUploadLock lock(uploadMutex, pdMS_TO_TICKS(UPLOAD_LOCK_TIMEOUT_MS));
+      if (lock && uploadOwner == request) discardUpload();
+    });
+  }
+
+  // Receives one part of a file sent to /fpp. Runs in the web server task.
+  void handleUploadChunk(AsyncWebServerRequest *request, const uint8_t *data, size_t len, size_t index, size_t total) {
+    FPPUploadLock lock(uploadMutex, pdMS_TO_TICKS(UPLOAD_LOCK_TIMEOUT_MS));
+    if (!lock) {
+      // a skipped part is noticed below by its position when the next one arrives
+      if (index == 0) request->send(503, "text/plain", "Upload busy");
+      return;
+    }
+
+    if (index == 0) beginUpload(request);
+    if (uploadOwner != request) return; // refused or already failed, the answer was sent then
+
+    lastUploadActivity = millis();
+    if (index != uploadReceived || uploadStream->write(data, len) != len || uploadStream->hasWriteError()) {
+      discardUpload();
+      request->send(500, "text/plain", "Upload write failed");
+      return;
+    }
+    uploadReceived += len;
+
+    if (uploadReceived == total) {
+      const bool ok = finishUpload();
+      request->send(ok ? 200 : 500, "text/plain", ok ? "Upload complete" : "Upload could not be saved");
     }
   }
 
@@ -761,6 +851,13 @@ private:
 
       float secondsElapsed = 0.0f;
       memcpy(&secondsElapsed, packet.data() + 13, sizeof(secondsElapsed));
+      if (syncAction == 0 || syncAction == 2) {
+        if (!(secondsElapsed <= MAX_ELAPSED_SECONDS)) { // also true for NaN
+          DEBUG_PRINTLN(F("[FPP] Sync packet with invalid time, ignoring"));
+          break;
+        }
+        if (secondsElapsed < 0.0f) secondsElapsed = 0.0f;
+      }
 
       const size_t filenameOffset = 17;
       const size_t filenameBytes = packet.length() > filenameOffset
@@ -824,19 +921,20 @@ private:
     DEBUG_PRINTF("[FPP] Start realtime playback: %s @ %.3fs\n",
                  normalized.c_str(), secondsElapsed);
 
-    rememberSyncProgressLoopOnly(normalized.c_str(), secondsElapsed);
-    FSEQ_markFppControlActivity();
-    realtimeIP = senderIP;
-    useMainSegmentOnly = false;
-    realtimeLock(3000, REALTIME_MODE_FSEQ);
+    // Load first: without a playable file this device must neither suppress local effects nor report playback.
     FSEQPlayer::loadRecording(normalized.c_str(), secondsElapsed, true);
 
     if (!FSEQPlayer::isPlaying()) {
       DEBUG_PRINTF("[FPP] Failed to activate realtime playback for %s\n",
                    normalized.c_str());
+      stopRealtimeFppPlayback();
       return;
     }
 
+    rememberSyncProgressLoopOnly(normalized.c_str(), secondsElapsed);
+    FSEQ_markFppControlActivity();
+    realtimeIP = senderIP;
+    realtimeLock(3000, REALTIME_MODE_FSEQ);
     FSEQPlayer::renderRealtimeFrame();
   }
 
@@ -844,7 +942,7 @@ private:
     FSEQ_clearFppOverride();
     FSEQPlayer::clearLastPlayback();
     clearPlaybackStatusCacheLoopOnly(false);
-    exitRealtime();
+    if (realtimeMode == REALTIME_MODE_FSEQ) exitRealtime(); // leave other realtime sources alone
   }
 
   void processPendingFppCommand() {
@@ -902,7 +1000,6 @@ private:
         rememberSyncProgressLoopOnly(normalized.c_str(), seconds);
         FSEQ_markFppControlActivity();
         realtimeIP = senderIP;
-        useMainSegmentOnly = false;
         realtimeLock(3000, REALTIME_MODE_FSEQ);
         FSEQPlayer::syncPlayback(seconds);
         break;
@@ -918,6 +1015,7 @@ public:
   void setup() {
     DEBUG_PRINTF("[%s] FPP Usermod loaded\n", _name);
     FPP_usermodInstance() = this;
+    uploadMutex = xSemaphoreCreateMutex();
     server.on("/api/system/info", HTTP_GET, [this](AsyncWebServerRequest *request) {
       request->send(200, "application/json", buildSystemInfoJSON());
     });
@@ -930,108 +1028,34 @@ public:
 
     server.on("/fpp", HTTP_POST, [](AsyncWebServerRequest *request) {}, NULL,
       [this](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
-        const unsigned long now = millis();
-        lastUploadActivity = now;
-
-        if (index == 0) {
-          cleanupStaleFppUploadIfNeeded();
-
-          if (uploadStream || currentUploadFile) {
-            request->send(409, "text/plain", "Upload already in progress");
-            return;
-          }
-
-          String fileParam = "";
-          if (request->hasParam("filename")) fileParam = request->arg("filename");
-          currentUploadFileName = normalizeUploadPath(fileParam.length() > 0 ? fileParam : "default.fseq");
-
-          if (isUnsafeUploadPath(currentUploadFileName) || currentUploadFileName == "/") {
-            currentUploadFileName = "";
-            request->send(400, "text/plain", "Invalid filename");
-            return;
-          }
-
-          if (SD_ADAPTER.exists(currentUploadFileName.c_str())) {
-            SD_ADAPTER.remove(currentUploadFileName.c_str());
-          }
-
-          currentUploadFile = SD_ADAPTER.open(currentUploadFileName.c_str(), FILE_WRITE);
-          if (!currentUploadFile) {
-            cleanupFppUploadState(false);
-            request->send(500, "text/plain", "File open failed");
-            return;
-          }
-
-          uploadStream = new WriteBufferingStream(currentUploadFile, FILE_UPLOAD_BUFFER_SIZE);
-          if (!uploadStream) {
-            cleanupFppUploadState(true);
-            request->send(500, "text/plain", "Upload buffer allocation failed");
-            return;
-          }
-
-          uploadStartTime = now;
-          uploadSessionActive = true;
-        }
-
-        if (!uploadStream) {
-          request->send(500, "text/plain", "Upload stream missing");
-          return;
-        }
-
-        const size_t written = uploadStream->write(data, len);
-        if (written != len || uploadStream->hasWriteError()) {
-          cleanupFppUploadState(true);
-          request->send(500, "text/plain", "Upload write failed");
-          return;
-        }
-
-        if (index + len == total) {
-          uploadStream->flush();
-          const bool writeOk = !uploadStream->hasWriteError();
-          delete uploadStream;
-          uploadStream = nullptr;
-
-          String uploadedFile = currentUploadFileName;
-          if (currentUploadFile) {
-            currentUploadFile.close();
-          }
-
-          if (!writeOk) {
-            if (uploadedFile.length() > 0) {
-              SD_ADAPTER.remove(uploadedFile.c_str());
-            }
-            cleanupFppUploadState(false);
-            request->send(500, "text/plain", "Upload flush failed");
-            return;
-          }
-
-          finishSuccessfulFppUpload(uploadedFile);
-          request->send(200, "text/plain", "Upload complete");
-        }
+        handleUploadChunk(request, data, len, index, total);
       });
 
     server.on("/fseqfilelist", HTTP_GET, [](AsyncWebServerRequest *request) {
-      DynamicJsonDocument doc(1024);
-      JsonArray files = doc.createNestedArray("files");
+      // written file by file, so that the number of files is not limited by a JSON document
+      AsyncResponseStream *response = request->beginResponseStream("application/json");
+      response->print("{\"files\":[");
       File root = SD_ADAPTER.open("/");
-      if (root && root.isDirectory()) {
+      const bool rootOk = root && root.isDirectory();
+      if (rootOk) {
+        bool first = true;
         File file = root.openNextFile();
         while (file) {
-          String name = file.name();
-          if (name.endsWith(".fseq") || name.endsWith(".FSEQ")) {
-            JsonObject fileObj = files.createNestedObject();
-            fileObj["name"] = name;
-            fileObj["size"] = file.size();
+          const String name = file.name();
+          if (!file.isDirectory() && FSEQ_hasExtension(name, ".fseq")) {
+            StaticJsonDocument<512> entry;
+            entry["name"] = name;
+            entry["size"] = file.size();
+            if (!first) response->print(',');
+            serializeJson(entry, *response);
+            first = false;
           }
           file.close();
           file = root.openNextFile();
         }
-      } else {
-        doc["error"] = "Cannot open SD root directory";
       }
-      String json;
-      serializeJson(doc, json);
-      request->send(200, "application/json", json);
+      response->print(rootOk ? "]}" : "],\"error\":\"Cannot open SD root directory\"}");
+      request->send(response);
     });
 
     lastWiFiStatus = WiFi.status();
@@ -1125,15 +1149,11 @@ public:
       }
     }
 
-    if (uploadSessionActive && xlzPendingScan && !xlzProcessing) {
-      if (millis() - lastUploadActivity >= 10000) {
-        if (FSEQPlayer::isAnyPlaybackActive()) return;
-        xlzProcessing = true;
-        XLZUnzip::processAllPendingXLZ();
-        xlzProcessing = false;
-        xlzPendingScan = false;
-        uploadSessionActive = false;
-      }
+    const unsigned long lastActivity = lastUploadActivity; // read before millis(), the web server task may update it
+    if (xlzPendingScan && !uploadOwner && millis() - lastActivity >= 10000) {
+      if (FSEQPlayer::isAnyPlaybackActive()) return;
+      xlzPendingScan = false; // cleared first, an archive uploaded in the meantime sets it again
+      XLZUnzip::processAllPendingXLZ();
     }
   }
 

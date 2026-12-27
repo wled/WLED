@@ -1,11 +1,11 @@
 #ifndef FSEQ_PLAYER_H
 #define FSEQ_PLAYER_H
 
-static constexpr int16_t RECORDING_REPEAT_LOOP = -1;
-static constexpr int16_t RECORDING_REPEAT_DEFAULT = 0;
-
 #include "wled.h"
 #include "sd_adapter_compat.h"
+
+static constexpr int16_t RECORDING_REPEAT_LOOP = -1;
+static constexpr int16_t RECORDING_REPEAT_DEFAULT = 0;
 
 class FSEQPlayer {
 public:
@@ -29,6 +29,7 @@ public:
   static bool isSegmentPlaying(uint8_t segmentId);
   static bool isAnySegmentPlaying();
   static bool isAnyPlaybackActive();
+  static float getSegmentElapsedSeconds(uint8_t segmentId);
   static void renderSegmentFrame(uint8_t segmentId, Segment &segment);
 
   static void loadRecording(const char *filepath,
@@ -65,6 +66,7 @@ private:
   };
 
   static const int FSEQ_DEFAULT_STEP_TIME = 50;
+  static constexpr size_t FSEQ_HEADER_SIZE = 20; // bytes read from the file, not sizeof(FileHeader) which has padding
   static PlaybackState realtimeState;
   static PlaybackState *segmentStates[MAX_NUM_SEGMENTS]; // allocated only for segments that play a file
 
@@ -80,7 +82,8 @@ private:
   static void processFrameDataRealtime(PlaybackState &state);
   static bool stopBecauseAtTheEnd(PlaybackState &state);
   static bool ensureFrameDataPosition(PlaybackState &state);
-  static bool skipRemainingFrameData(PlaybackState &state, uint32_t bytesToSkip);
+  static bool seekToNextFrame(PlaybackState &state);
+  static bool isFrameDue(const PlaybackState &state);
   static void scheduleNextFrame(PlaybackState &state);
   static void resetTimingFromCurrentFrame(PlaybackState &state, uint32_t now);
   static void alignFrameToLocalTime(PlaybackState &state, uint32_t now);

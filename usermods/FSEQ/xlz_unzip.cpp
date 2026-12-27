@@ -1,6 +1,8 @@
+#include "wled.h"
 #include "xlz_unzip.h"
 #include "usermod_fseq.h" // Contains FSEQ playback logic and getter methods for pins
 #include "fseq_player.h"
+#include "fseq_file_utils.h"
 
 namespace {
 constexpr size_t XLZ_BUFFER_SIZE = 8192;
@@ -29,12 +31,6 @@ private:
   UNZIP* _zip = nullptr;
 };
 
-static bool endsWithIgnoreCase(const String& value, const char* suffix) {
-  const size_t n = strlen(suffix);
-  if (value.length() < n) return false;
-  return value.substring(value.length() - n).equalsIgnoreCase(suffix);
-}
-
 static String normalizePath(const String& path) {
   if (path.isEmpty()) return String("/");
   if (path[0] == '/') return path;
@@ -43,7 +39,7 @@ static String normalizePath(const String& path) {
 } // namespace
 
 bool XLZUnzip::hasXLZExtension(const String& path) {
-  return endsWithIgnoreCase(path, ".xlz");
+  return FSEQ_hasExtension(path, ".xlz");
 }
 
 void* XLZUnzip::openZip(const char* filename, int32_t* size) {
@@ -146,10 +142,6 @@ bool XLZUnzip::unpackCurrentFile(UNZIP& zip, const String& outputPath, uint32_t 
     return false;
   }
 
-  if (SD_ADAPTER.exists(outputPath.c_str())) {
-    SD_ADAPTER.remove(outputPath.c_str());
-  }
-
   File out = SD_ADAPTER.open(outputPath.c_str(), FILE_WRITE);
   if (!out) {
     DEBUG_PRINTF("[XLZ] Failed to create output file: %s\n", outputPath.c_str());
@@ -188,7 +180,7 @@ bool XLZUnzip::unpackCurrentFile(UNZIP& zip, const String& outputPath, uint32_t 
       }
 
       written += static_cast<uint32_t>(rc);
-      yield();
+      delay(1); // yield() would not let the idle task run and reset the watchdog
     }
   } while (!done);
 
@@ -216,6 +208,16 @@ bool XLZUnzip::unpackCurrentFile(UNZIP& zip, const String& outputPath, uint32_t 
   return ok;
 }
 
+// True if the current archive entry starts like an FSEQ file.
+bool XLZUnzip::isSequenceEntry(UNZIP& zip) {
+  static constexpr char FSEQ_MAGIC[4] = {'P', 'S', 'E', 'Q'};
+  uint8_t start[sizeof(FSEQ_MAGIC)] = {0};
+  if (zip.openCurrentFile() != UNZ_OK) return false;
+  const int bytesRead = zip.readCurrentFile(start, sizeof(start));
+  zip.closeCurrentFile();
+  return bytesRead == (int)sizeof(start) && memcmp(start, FSEQ_MAGIC, sizeof(start)) == 0;
+}
+
 bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath) {
   const String zipPath = normalizePath(archivePath);
   DEBUG_PRINTF("[XLZ] unpackArchive('%s')\n", zipPath.c_str());
@@ -235,28 +237,20 @@ bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath)
     return false;
   }
 
-  bool ok = false;
+  // Look for the sequence, the archive may also contain folders or other files. It is recognized by its
+  // content, because the name inside the archive is chosen by the sender and can be a temporary name.
   unz_file_info fileInfo{};
   char entryName[256] = {0};
-  char comment[64] = {0};
-
-  if (zip.gotoFirstFile() != UNZ_OK) {
-    DEBUG_PRINTLN(F("[XLZ] Archive contains no files"));
-    zip.closeZIP();
-    return false;
+  bool found = false;
+  for (int rc = zip.gotoFirstFile(); rc == UNZ_OK && !found; ) {
+    if (zip.getFileInfo(&fileInfo, entryName, sizeof(entryName), nullptr, 0, nullptr, 0) != UNZ_OK) break;
+    entryName[sizeof(entryName) - 1] = '\0'; // long names are not terminated by the library
+    found = isSequenceEntry(zip);
+    if (!found) rc = zip.gotoNextFile();
   }
 
-  const int infoRc = zip.getFileInfo(&fileInfo, entryName, sizeof(entryName),
-                                     nullptr, 0, comment, sizeof(comment));
-  if (infoRc != UNZ_OK) {
-    DEBUG_PRINTF("[XLZ] getFileInfo() failed: %d\n", infoRc);
-    zip.closeZIP();
-    return false;
-  }
-
-  String safeName = sanitizeEntryName(entryName);
-  if (safeName.isEmpty()) {
-    DEBUG_PRINTLN(F("[XLZ] Invalid filename inside archive"));
+  if (!found) {
+    DEBUG_PRINTLN(F("[XLZ] Archive contains no FSEQ file"));
     zip.closeZIP();
     return false;
   }
@@ -266,11 +260,20 @@ bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath)
     finalOutputPath.remove(finalOutputPath.length() - 4);
     finalOutputPath += ".fseq";
   } else {
+    const String safeName = sanitizeEntryName(entryName);
+    if (safeName.isEmpty()) {
+      DEBUG_PRINTLN(F("[XLZ] Invalid filename inside archive"));
+      zip.closeZIP();
+      return false;
+    }
     finalOutputPath = normalizePath(safeName);
-    if (!endsWithIgnoreCase(finalOutputPath, ".fseq")) {
+    if (!FSEQ_hasExtension(finalOutputPath, ".fseq")) {
       finalOutputPath += ".fseq";
     }
   }
+
+  const String tempPath = FSEQ_tempPath(finalOutputPath);
+  if (SD_ADAPTER.exists(tempPath)) SD_ADAPTER.remove(tempPath); // left over from an interrupted run
 
   const uint64_t totalBytes = SD_ADAPTER.totalBytes();
   const uint64_t usedBytes = SD_ADAPTER.usedBytes();
@@ -284,15 +287,11 @@ bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath)
   }
 
   DEBUG_PRINTF("[XLZ] Extracting %s -> %s\n", zipPath.c_str(), finalOutputPath.c_str());
-  ok = unpackCurrentFile(zip, finalOutputPath, static_cast<uint32_t>(fileInfo.uncompressed_size));
-
-  const int nextRc = zip.gotoNextFile();
-  if (ok && nextRc == UNZ_OK) {
-    DEBUG_PRINTLN(F("[XLZ] Warning: archive contains more than one file; only the first file was extracted"));
-  }
-
+  const bool unpacked = unpackCurrentFile(zip, tempPath, static_cast<uint32_t>(fileInfo.uncompressed_size));
   zip.closeZIP();
-  return ok;
+
+  // an existing recording is kept until the new one is complete
+  return unpacked && FSEQ_commitTempFile(tempPath, finalOutputPath);
 }
 
 bool XLZUnzip::unpackAndDelete(const String& archivePath, String* outFile) {
@@ -355,7 +354,7 @@ uint8_t XLZUnzip::processAllPendingXLZ() {
     }
 
     file = root.openNextFile();
-    yield();
+    delay(1);
   }
 
   root.close();
