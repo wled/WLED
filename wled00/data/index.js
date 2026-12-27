@@ -260,7 +260,8 @@ function onLoad()
 	if (localStorage.getItem('pcm') == "true" || (!/Mobi/.test(navigator.userAgent) && localStorage.getItem('pcm') == null)) togglePcMode(true);
 	applyCfg();
 	if (cfg.comp.hdays) { //load custom holiday list
-		fetch(getURL("/holidays.json"), {	// may be loaded from external source
+		hol = []; // custom list replaces built-in holidays
+		fetch(getURL("/holidays.json"), { // may be loaded from external source
 			method: 'get'
 		})
 		.then((res)=>{
@@ -272,7 +273,7 @@ function onLoad()
 			//TODO: do some parsing first
 		})
 		.catch((e)=>{
-			console.log("No array of holidays in holidays.json. Defaults loaded.");
+			console.log("No holidays.json with holidays array.");
 		})
 		.finally(()=>{
 			loadBg();
