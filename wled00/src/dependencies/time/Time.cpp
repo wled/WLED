@@ -106,7 +106,7 @@ int year(time_t t) { // the year for the given time
 // leap year calculator expects year argument as years offset from 1970
 #define LEAP_YEAR(Y)     ( ((1970+Y)>0) && !((1970+Y)%4) && ( ((1970+Y)%100) || !((1970+Y)%400) ) )
 
-static  const uint8_t monthDays[]={31,28,31,30,31,30,31,31,30,31,30,31}; // API starts months from 1, this array starts from 0
+static  const uint8_t monthDays[] PROGMEM ={31,28,31,30,31,30,31,31,30,31,30,31}; // API starts months from 1, this array starts from 0
  
 void breakTime(time_t timeInput, tmElements_t &tm){
 // break the given time_t into time components
@@ -148,7 +148,7 @@ void breakTime(time_t timeInput, tmElements_t &tm){
         monthLength=28;
       }
     } else {
-      monthLength = monthDays[month];
+      monthLength = pgm_read_byte(&monthDays[month]);
     }
     
     if (time >= monthLength) {
@@ -182,7 +182,7 @@ time_t makeTime(tmElements_t &tm){
     if ( (i == 2) && LEAP_YEAR(tm.Year)) { 
       seconds += SECS_PER_DAY * 29;
     } else {
-      seconds += SECS_PER_DAY * monthDays[i-1];  //monthDay array starts from 0
+      seconds += SECS_PER_DAY * pgm_read_byte(&monthDays[i-1]);  //monthDay array starts from 0
     }
   }
   seconds+= (tm.Day-1) * SECS_PER_DAY;

@@ -37,9 +37,13 @@ class PwmOutput {
         PinManager::deallocatePin(pin_, PinOwner::UM_PWM_OUTPUTS);
         return;
       }
-
-      ledcSetup(channel_, freq_, bit_depth_);
-      ledcAttachPin(pin_, channel_);
+      if (!ledcAttachChannel(pin_, freq_, bit_depth_, channel_)) {
+        DEBUG_PRINTF("pwm_output[%d]: ledcAttachChannel failed\n", pin_);
+        PinManager::deallocateLedc(channel_, 1);
+        PinManager::deallocatePin(pin_, PinOwner::UM_PWM_OUTPUTS);
+        channel_ = 255;
+        return;
+      }
       DEBUG_PRINTF("pwm_output[%d]: init successful\n", pin_);
       enabled_ = true;
     }
@@ -48,9 +52,11 @@ class PwmOutput {
       DEBUG_PRINTF("pwm_output[%d]: close\n", pin_);
       if (!enabled_)
         return;
-      PinManager::deallocatePin(pin_, PinOwner::UM_PWM_OUTPUTS);
-      if (channel_ != 255)
+      if (channel_ != 255) {
+        ledcDetach(pin_);
         PinManager::deallocateLedc(channel_, 1);
+      }
+      PinManager::deallocatePin(pin_, PinOwner::UM_PWM_OUTPUTS);
       channel_ = 255;
       duty_ = 0.0f;
       enabled_ = false;
@@ -62,7 +68,7 @@ class PwmOutput {
         return;
       duty_ = min(1.0f, max(0.0f, duty));
       const uint32_t value = static_cast<uint32_t>((1 << bit_depth_) * duty_);
-      ledcWrite(channel_, value);
+      ledcWrite(pin_, value);
     }
 
     void setDuty(const uint16_t duty) {
@@ -74,7 +80,7 @@ class PwmOutput {
     }
 
     void addToJsonState(JsonObject& pwmState) const {
-      pwmState[F("duty")] = duty_;
+      pwmState["duty"] = duty_;
     }
 
     void readFromJsonState(JsonObject& pwmState) {
@@ -82,7 +88,7 @@ class PwmOutput {
         return;
       }
       float duty;
-      if (getJsonValue(pwmState[F("duty")], duty)) {
+      if (getJsonValue(pwmState["duty"], duty)) {
         setDuty(duty);
       }
     }
@@ -91,15 +97,15 @@ class PwmOutput {
       if (!enabled_)
         return;
       char buffer[12];
-      sprintf_P(buffer, PSTR("PWM pin %d"), pin_);
+      sprintf_P(buffer, "PWM pin %d", pin_);
       JsonArray data = user.createNestedArray(buffer);
       data.add(1e2f * duty_);
-      data.add(F("%"));
+      data.add("%");
     }
 
     void addToConfig(JsonObject& pwmConfig) const {
-      pwmConfig[F("pin")] = pin_;
-      pwmConfig[F("freq")] = freq_;
+      pwmConfig["pin"] = pin_;
+      pwmConfig["freq"] = freq_;
     }
 
     bool readFromConfig(JsonObject& pwmConfig) {
@@ -109,8 +115,8 @@ class PwmOutput {
       bool configComplete = true;
       int8_t newPin = pin_;
       uint32_t newFreq = freq_;
-      configComplete &= getJsonValue(pwmConfig[F("pin")], newPin);  
-      configComplete &= getJsonValue(pwmConfig[F("freq")], newFreq);
+      configComplete &= getJsonValue(pwmConfig["pin"], newPin);  
+      configComplete &= getJsonValue(pwmConfig["freq"], newFreq);
 
       open(newPin, newFreq);
 
@@ -130,8 +136,8 @@ class PwmOutput {
 class PwmOutputsUsermod : public Usermod {
   public:
 
-    static const char USERMOD_NAME[];
-    static const char PWM_STATE_NAME[];
+    static constexpr const char* USERMOD_NAME = "PwmOutputs";
+    static constexpr const char* PWM_STATE_NAME = "pwm";
 
     void setup() {
       // By default all PWM outputs are disabled, no setup do be done
@@ -147,7 +153,7 @@ class PwmOutputsUsermod : public Usermod {
         if (!pwm.isEnabled())
           continue;
         char buffer[4];
-        sprintf_P(buffer, PSTR("%d"), i);
+        sprintf_P(buffer, "%d", i);
         JsonObject pwmState = pwmStates.createNestedObject(buffer);
         pwm.addToJsonState(pwmState);
       }
@@ -163,16 +169,16 @@ class PwmOutputsUsermod : public Usermod {
         if (!pwm.isEnabled())
           continue;
         char buffer[4];
-        sprintf_P(buffer, PSTR("%d"), i);
+        sprintf_P(buffer, "%d", i);
         JsonObject pwmState = pwmStates[buffer];
         pwm.readFromJsonState(pwmState);
       }
     }
 
     void addToJsonInfo(JsonObject& root) {
-      JsonObject user = root[F("u")];
+      JsonObject user = root["u"];
       if (user.isNull())
-        user = root.createNestedObject(F("u"));
+        user = root.createNestedObject("u");
 
       for (int i = 0; i < USERMOD_PWM_OUTPUT_PINS; i++) {
         const PwmOutput& pwm = pwms_[i];
@@ -185,7 +191,7 @@ class PwmOutputsUsermod : public Usermod {
       for (int i = 0; i < USERMOD_PWM_OUTPUT_PINS; i++) {
         const PwmOutput& pwm = pwms_[i];
         char buffer[8];
-        sprintf_P(buffer, PSTR("PWM %d"), i);
+        sprintf_P(buffer, "PWM %d", i);
         JsonObject pwmConfig = top.createNestedObject(buffer);
         pwm.addToConfig(pwmConfig);
       }
@@ -200,7 +206,7 @@ class PwmOutputsUsermod : public Usermod {
       for (int i = 0; i < USERMOD_PWM_OUTPUT_PINS; i++) {
         PwmOutput& pwm = pwms_[i];
         char buffer[8];
-        sprintf_P(buffer, PSTR("PWM %d"), i);
+        sprintf_P(buffer, "PWM %d", i);
         JsonObject pwmConfig = top[buffer];
         configComplete &= pwm.readFromConfig(pwmConfig);
       }
@@ -215,10 +221,6 @@ class PwmOutputsUsermod : public Usermod {
     PwmOutput pwms_[USERMOD_PWM_OUTPUT_PINS];
 
 };
-
-const char PwmOutputsUsermod::USERMOD_NAME[] PROGMEM = "PwmOutputs";
-const char PwmOutputsUsermod::PWM_STATE_NAME[] PROGMEM = "pwm";
-
 
 static PwmOutputsUsermod pwm_outputs;
 REGISTER_USERMOD(pwm_outputs);

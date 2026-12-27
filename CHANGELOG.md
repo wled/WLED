@@ -1,4 +1,9 @@
-## WLED changelog
+## WLED changelog (up to release 0.15.0)
+
+### WARNING - Outdated List
+> [!CAUTION]
+> This changelog is no longer actively maintained. [Release Notes for each WLED version](https://github.com/wled/WLED/releases) provide a summary of major changes.
+> The changelog only serves as a historical reference.
 
 #### Build 2410270
 -   WLED 0.15.0-b7 release
