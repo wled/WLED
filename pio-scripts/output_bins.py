@@ -1,7 +1,7 @@
 Import('env')
 import os
 import shutil
-import gzip
+import subprocess
 import json
 
 OUTPUT_DIR = "build_output{}".format(os.path.sep)
@@ -61,8 +61,16 @@ def bin_gzip(source, target):
         return
     
     print(f"Creating gzip file {target} from {source}")
-    with open(source,"rb") as fp:
-        with gzip.open(target, "wb", compresslevel = 9) as f:
-            shutil.copyfileobj(fp, f)
+    # Call Node to reuse @gfx/zopfli from package.json instead of adding a Python dependency.
+    script = os.path.join(env["PROJECT_DIR"], "tools", "gzip.js")
+    try:
+        subprocess.run(
+            ["node", script, "--input", source, "--output", target],
+            check=True,
+        )
+    except FileNotFoundError as err:
+        raise RuntimeError(
+            "Node.js is required to create .bin.gz files; ensure 'node' is installed and in PATH."
+        ) from err
 
 env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", bin_rename_copy)
