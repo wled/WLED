@@ -11156,6 +11156,40 @@ typedef struct SlowTransitionData {
   uint8_t endCCT;
 } slow_transition_data;
 
+// Color shown by Slow Transition in Sweep/Dither mode: hue-locked integer gamma8/gamma8inv step (linear when gamma is off)
+// bri: pre-gamma brightness the output steps are calculated for, threshold: pixel advances to the next step once progress within the step exceeds it
+static uint32_t slowTransitionStep(uint32_t colStart, uint32_t colEnd, uint16_t prog16, uint8_t bri, uint16_t threshold) {
+  uint8_t outStart[4] = { R(colStart), G(colStart), B(colStart), W(colStart) };
+  uint8_t outEnd[4]   = { R(colEnd),   G(colEnd),   B(colEnd),   W(colEnd) };
+  uint8_t maxDelta = 0;                                         // largest post-gamma channel delta (step count)
+  int32_t sumStart = 0, sumEnd = 0;                             // total output sum to detect fade-up vs fade-down
+  for (uint8_t ch = 0; ch < 4; ch++) {
+    outStart[ch] = gamma8((uint8_t)(((uint16_t)outStart[ch] * bri + 127U) / 255U)); // effective 8-bit LED output at start
+    outEnd[ch]   = gamma8((uint8_t)(((uint16_t)outEnd[ch]   * bri + 127U) / 255U)); // effective 8-bit LED output at end
+    maxDelta = max(maxDelta, (uint8_t)abs((int)outEnd[ch] - (int)outStart[ch]));
+    sumStart += outStart[ch]; sumEnd += outEnd[ch];
+  }
+  if (!maxDelta) return colEnd; // no visible change
+  uint32_t prog = prog16;
+  if (sumEnd < sumStart) { prog = 65535U - prog; for (uint8_t ch = 0; ch < 4; ch++) std::swap(outStart[ch], outEnd[ch]); } // flip when dimming down so slow steps stay at low light
+  uint8_t step = (uint8_t)(((uint16_t)gamma8(prog >> 8) * maxDelta) / 255U); // initial estimate of active output step (0..maxDelta-1)
+  if (step >= maxDelta) step = maxDelta - 1;
+  while (step + 1 < maxDelta && ((uint32_t)gamma8inv(((step + 1) * 255U) / maxDelta) << 8) <= prog) step++; // advance if estimate is below prog
+  while (step > 0 && ((uint32_t)gamma8inv((step * 255U) / maxDelta) << 8) > prog) step--;                   // step back if estimate is above prog
+  uint32_t stepStart = (uint32_t)gamma8inv((step * 255U) / maxDelta) << 8;                                  // progress where step begins
+  uint32_t stepEnd = (step + 1 >= maxDelta) ? 65535U : ((uint32_t)gamma8inv(((step + 1) * 255U) / maxDelta) << 8); // progress where step+1 begins
+  uint16_t frac16 = (stepEnd > stepStart && prog > stepStart) ? (uint16_t)min((uint32_t)65535U, ((prog - stepStart) * 65535U) / (stepEnd - stepStart)) : 0; // linear 0..65535 progress within step
+  uint32_t pixStep = step + ((threshold < frac16) ? 1U : 0U);   // pick step or step+1 for this pixel (single threshold keeps hue locked)
+  uint8_t res[4];
+  for (uint8_t ch = 0; ch < 4; ch++) {
+    int32_t delta = (int32_t)outEnd[ch] - (int32_t)outStart[ch]; // signed output range for this channel
+    int32_t bias = (delta >= 0) ? (int32_t)(maxDelta >> 1) : -(int32_t)(maxDelta >> 1); // symmetric rounding bias
+    uint8_t level = (uint8_t)(outStart[ch] + (delta * (int32_t)pixStep + bias) / maxDelta); // interpolated post-gamma output level
+    res[ch] = (level && bri) ? (uint8_t)min((uint32_t)255U, ((uint32_t)gamma8inv(level) * 255U + (bri >> 1)) / bri) : 0; // map output back to pre-gamma input
+  }
+  return RGBW32(res[0], res[1], res[2], res[3]);
+}
+
 void mode_slow_transition(void) {
   // aliases
   uint32_t* startTime  = &SEGMENT.step;  // use step to store start time of transition
@@ -11168,6 +11202,8 @@ void mode_slow_transition(void) {
   // Note: compare currentCCT (not endCCT). SEGMENT.cct is set to currentCCT at the end of each call, if they differ, it was changed externally
   bool changed = (data->endPalette != SEGPALETTE || *startSpeed != SEGMENT.speed || data->endWhite != W(SEGCOLOR(0)) || data->currentCCT != SEGMENT.cct); // detect changes in target color or speed setting
 
+  const bool useDither = SEGMENT.check3, useSweep = SEGMENT.check2;
+
   // (re) init
   if (changed || SEGMENT.call == 0) {
     if (SEGMENT.call == 0) {
@@ -11178,6 +11214,17 @@ void mode_slow_transition(void) {
     } else {
       if (*lastProg >= 0xFFFF) {
         data->startPalette = data->endPalette;
+      } else if (useSweep || useDither) {
+        // Sweep/Dither crossfade colors per pixel: sample the displayed colors as new start palette (morphing key positions would jump)
+        WLEDpalette palStart(data->startPalette), palEnd(data->endPalette);
+        uint32_t colors[WLEDpalette16::MAX_CLR_KEYS];
+        for (uint8_t i = 0; i < WLEDpalette16::MAX_CLR_KEYS; i++) {
+          uint32_t colStart = ColorFromPalette(palStart, i * 17, 255, LINEARBLEND_NOWRAP) | ((uint32_t)data->startWhite << 24);
+          uint32_t colEnd   = ColorFromPalette(palEnd,   i * 17, 255, LINEARBLEND_NOWRAP) | ((uint32_t)data->endWhite << 24);
+          colors[i] = slowTransitionStep(colStart, colEnd, *lastProg, 255, 0x7FFF); // full brightness for best color resolution
+        }
+        data->startPalette.loadFrom16Colors(colors);
+        data->currentWhite = W(colors[WLEDpalette16::MAX_CLR_KEYS / 2]); // single start value for all pixels: use center sample (displayed white can vary per pixel if RGB fades in different directions)
       } else {
         WLEDpalette16 startEq = data->startPalette, endEq = data->endPalette;
         equalizePaletteKeys(startEq, endEq);
@@ -11201,7 +11248,6 @@ void mode_slow_transition(void) {
   data->currentWhite = (prog16 == 0xFFFFU) ? data->endWhite : (data->startWhite * (255 - blendAmount) + data->endWhite * blendAmount) / 255;
   data->currentCCT   = (prog16 == 0xFFFFU) ? data->endCCT   : (data->startCCT   * (255 - blendAmount) + data->endCCT   * blendAmount) / 255;
 
-  const bool useDither = SEGMENT.check3, useSweep = SEGMENT.check2;
   const bool stepMode  = (prog16 < 0xFFFFU) && (useSweep || useDither); // active Sweep/Dither transition
   const uint8_t bri    = gamma8inv(strip.getBrightness()); // match BusDigital's pre-gamma brightness scaling
   WLEDpalette palStart(stepMode ? data->startPalette : data->endPalette);
@@ -11223,41 +11269,10 @@ void mode_slow_transition(void) {
       SEGMENT.setPixelColor(i, palcol.color32);
       continue;
     }
-    // AI: below section was generated by an AI
-    // Hue-locked integer gamma8/gamma8inv step (linear when gamma is off); Dither uses R1 golden-ratio order
-    uint32_t colStart = ColorFromPalette(palStart, paletteIndex, 255, LINEARBLEND_NOWRAP);
-    uint32_t colEnd   = ColorFromPalette(palEnd,   paletteIndex, 255, LINEARBLEND_NOWRAP);
-    uint8_t outStart[4] = { R(colStart), G(colStart), B(colStart), data->startWhite };
-    uint8_t outEnd[4]   = { R(colEnd),   G(colEnd),   B(colEnd),   data->endWhite };
-    uint8_t maxDelta = 0;                                         // largest post-gamma channel delta (step count)
-    int32_t sumStart = 0, sumEnd = 0;                             // total output sum to detect fade-up vs fade-down
-    for (uint8_t ch = 0; ch < 4; ch++) {
-      outStart[ch] = gamma8((uint8_t)(((uint16_t)outStart[ch] * bri + 127U) / 255U)); // effective 8-bit LED output at start
-      outEnd[ch]   = gamma8((uint8_t)(((uint16_t)outEnd[ch]   * bri + 127U) / 255U)); // effective 8-bit LED output at end
-      maxDelta = max(maxDelta, (uint8_t)abs((int)outEnd[ch] - (int)outStart[ch]));
-      sumStart += outStart[ch]; sumEnd += outEnd[ch];
-    }
-    if (!maxDelta) { SEGMENT.setPixelColor(i, (colEnd & 0x00FFFFFFU) | ((uint32_t)data->endWhite << 24)); continue; } // no visible change
-    uint32_t prog = prog16;
-    if (sumEnd < sumStart) { prog = 65535U - prog; for (uint8_t ch = 0; ch < 4; ch++) std::swap(outStart[ch], outEnd[ch]); } // flip when dimming down so slow steps stay at low light
-    uint8_t step = (uint8_t)(((uint16_t)gamma8(prog >> 8) * maxDelta) / 255U); // initial estimate of active output step (0..maxDelta-1)
-    if (step >= maxDelta) step = maxDelta - 1;
-    while (step + 1 < maxDelta && ((uint32_t)gamma8inv(((step + 1) * 255U) / maxDelta) << 8) <= prog) step++; // advance if estimate is below prog
-    while (step > 0 && ((uint32_t)gamma8inv((step * 255U) / maxDelta) << 8) > prog) step--;                   // step back if estimate is above prog
-    uint32_t stepStart = (uint32_t)gamma8inv((step * 255U) / maxDelta) << 8;                                  // progress where step begins
-    uint32_t stepEnd = (step + 1 >= maxDelta) ? 65535U : ((uint32_t)gamma8inv(((step + 1) * 255U) / maxDelta) << 8); // progress where step+1 begins
-    uint16_t frac16 = (stepEnd > stepStart && prog > stepStart) ? (uint16_t)min((uint32_t)65535U, ((prog - stepStart) * 65535U) / (stepEnd - stepStart)) : 0; // linear 0..65535 progress within step
+    uint32_t colStart = ColorFromPalette(palStart, paletteIndex, 255, LINEARBLEND_NOWRAP) | ((uint32_t)data->startWhite << 24);
+    uint32_t colEnd   = ColorFromPalette(palEnd,   paletteIndex, 255, LINEARBLEND_NOWRAP) | ((uint32_t)data->endWhite << 24);
     uint16_t threshold = useDither ? (uint16_t)(i * 40503U) : (uint16_t)((i * 65535U) / SEGLEN); // R1 golden-ratio hash (Dither) or sequential order (Sweep)
-    uint32_t pixStep = step + ((threshold < frac16) ? 1U : 0U);   // pick step or step+1 for this pixel (single threshold keeps hue locked)
-    uint8_t res[4];
-    for (uint8_t ch = 0; ch < 4; ch++) {
-      int32_t delta = (int32_t)outEnd[ch] - (int32_t)outStart[ch]; // signed output range for this channel
-      int32_t bias = (delta >= 0) ? (int32_t)(maxDelta >> 1) : -(int32_t)(maxDelta >> 1); // symmetric rounding bias
-      uint8_t level = (uint8_t)(outStart[ch] + (delta * (int32_t)pixStep + bias) / maxDelta); // interpolated post-gamma output level
-      res[ch] = (level && bri) ? (uint8_t)min((uint32_t)255U, ((uint32_t)gamma8inv(level) * 255U + (bri >> 1)) / bri) : 0; // map output back to pre-gamma input
-    }
-    SEGMENT.setPixelColor(i, RGBW32(res[0], res[1], res[2], res[3]));
-    // AI: end
+    SEGMENT.setPixelColor(i, slowTransitionStep(colStart, colEnd, prog16, bri, threshold));
   }
   SEGMENT.cct = data->currentCCT;
 }

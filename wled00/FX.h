@@ -511,8 +511,8 @@ class Segment {
     static WLEDpalette4      _randomPalette;      // actual random palette (4 keys, 16 B)
     static WLEDpalette4      _newRandomPalette;   // target random palette (4 keys, 16 B)
     static WLEDpalette4      _randomFromPalette;  // start snapshot for smooth transition morph (4 keys, 16 B)
+    static uint32_t      _lastPaletteBlend;   // start time of the last random palette morph (in millis())
     static uint16_t      _lastPaletteChange;  // last random palette change time (in seconds)
-    static uint16_t      _lastPaletteBlend;   // last random palette morph step (in millis(), 16 bit)
     // clipping rectangle used for blending
     static uint16_t      _clipStart, _clipStop;
     static uint8_t       _clipStartY, _clipStopY;
@@ -530,7 +530,7 @@ class Segment {
       uint16_t      _fadeDur;             // duration of fade channel in ms
       uint16_t      _spatialProgress;            // spatial channel progress (0-65535); pre-calculated in updateTransitionProgress()
       uint16_t      _fadeProgress;        // fade channel progress (0-65535)
-      bool          _palEqualized;        // true once _palFrom and _palTo have been equalized for the current target
+      bool          _palEqualized;        // true while _palTo holds the (equalized) target of the last drawn fade frame
       uint8_t       _palette, _bri, _cct; // palette ID, brightness and CCT at the start of fade channel (brightness will be 0 if segment was off)
       uint8_t       _flags;               // TRANSITION_FLAG_* power state
       Transition(uint16_t dur=750)

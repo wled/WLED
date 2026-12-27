@@ -46,12 +46,13 @@ WLEDpalette       Segment::_currentPalette    = WLEDpalette();
 WLEDpalette4      Segment::_randomPalette     = generateRandomPalette();
 WLEDpalette4      Segment::_newRandomPalette  = Segment::_randomPalette;
 WLEDpalette4      Segment::_randomFromPalette = Segment::_randomPalette;
+// note: ordered by size to avoid alignment padding
+uint32_t      Segment::_lastPaletteBlend  = 0; // in millis
 uint16_t      Segment::_lastPaletteChange = 0; // in seconds; perhaps it should be per segment
-uint16_t      Segment::_lastPaletteBlend  = 0; // in millis
 
-bool     Segment::_modeBlend = false;
 uint16_t Segment::_clipStart = 0;
 uint16_t Segment::_clipStop = 0;
+bool     Segment::_modeBlend = false;
 uint8_t  Segment::_clipStartY = 0;
 uint8_t  Segment::_clipStopY = 1;
 
@@ -521,12 +522,10 @@ void Segment::beginDraw(uint16_t prog) {
   if (isInTransition() && prog < 0xFFFFU && fadeTransitionActive()) {
     // blend colors
     for (unsigned i = 0; i < NUM_COLORS; i++) _currentColors[i] = color_blend16(_t->_colors[i], colors[i], prog);
-    // equalize stop counts once with the new target palette, then morph both position and color using 16-bit prog
-    if (!_t->_palEqualized) {
-      _t->_palTo = Segment::_currentPalette;
-      equalizePaletteKeys(_t->_palFrom, _t->_palTo);
-      _t->_palEqualized = true;
-    }
+    // refresh the target every frame as it can change during the fade (random & usermod palettes), then morph both position and color using 16-bit prog
+    _t->_palTo = Segment::_currentPalette;
+    equalizePaletteKeys(_t->_palFrom, _t->_palTo); // returns early if key counts already match
+    _t->_palEqualized = true;
     morphPalette(Segment::_currentPalette, _t->_palFrom, _t->_palTo, prog);
   }
   Segment::_currentPalette.buildTables();
@@ -536,26 +535,25 @@ void Segment::beginDraw(uint16_t prog) {
 void Segment::handleRandomPalette() {
   uint32_t now    = millis();
   uint16_t now_s  = now / 1000U;    // 16 bit seconds (wraps after ~18h 12min)
-  uint16_t now_ms = (uint16_t)now;  // 16 bit millis (wraps every ~65s)
 
   // is it time to generate a new palette? (16 bit unsigned subtraction is wrap-safe)
   if ((uint16_t)(now_s - Segment::_lastPaletteChange) > randomPaletteChangeTime) {
     Segment::_randomFromPalette = Segment::_randomPalette;
     Segment::_newRandomPalette  = useHarmonicRandomPalette ? generateHarmonicRandomPalette(Segment::_randomPalette) : generateRandomPalette();
     Segment::_lastPaletteChange = now_s;
-    Segment::_lastPaletteBlend  = now_ms;
+    Segment::_lastPaletteBlend  = now;
   }
 
   if (Segment::_randomPalette == Segment::_newRandomPalette) return;
 
   uint32_t transitionTime = strip.getTransition();
-  uint16_t elapsed = now_ms - Segment::_lastPaletteBlend; // wrap-safe
+  uint32_t elapsed = now - Segment::_lastPaletteBlend; // wrap-safe
   if (transitionTime == 0 || elapsed >= transitionTime) {
     Segment::_randomPalette = Segment::_newRandomPalette;
     return;
   }
 
-  uint16_t prog16 = (uint16_t)(((uint32_t)elapsed * 65535UL) / transitionTime);
+  uint16_t prog16 = (uint16_t)((elapsed * 65535UL) / transitionTime); // no overflow: elapsed < transitionTime <= 65535
   WLEDpalette16 from(Segment::_randomFromPalette), to(Segment::_newRandomPalette);
   morphPalette(from, from, to, prog16);
   memcpy(Segment::_randomPalette.clrKeys, from.clrKeys, sizeof(Segment::_randomPalette.clrKeys));
