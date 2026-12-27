@@ -18,14 +18,6 @@
 
 #include "Arduino.h"
 
-// dummy macro for 8266
-#ifndef ARDUINO_ARCH_ESP32
-#ifndef ESP_IDF_VERSION_VAL
-#define ESP_IDF_VERSION_VAL(n1,n2,n3) 500
-#define ESPALEXA_DEFINED_ESP_IDF_VERSION_VAL 1  // remember to undef this later
-#endif
-#endif
-
 //you can use these defines for library config in your sketch. Just use them before #include <Espalexa.h>
 //#define ESPALEXA_ASYNC
 
@@ -107,10 +99,10 @@ private:
   {
     switch (t)
     {
-      case EspalexaDeviceType::dimmable:      return PSTR("Dimmable light");
-      case EspalexaDeviceType::whitespectrum: return PSTR("Color temperature light");
-      case EspalexaDeviceType::color:         return PSTR("Color light");
-      case EspalexaDeviceType::extendedcolor: return PSTR("Extended color light");
+      case EspalexaDeviceType::dimmable:      return "Dimmable light";
+      case EspalexaDeviceType::whitespectrum: return "Color temperature light";
+      case EspalexaDeviceType::color:         return "Color light";
+      case EspalexaDeviceType::extendedcolor: return "Extended color light";
       default: return "";
     }
   }
@@ -130,7 +122,7 @@ private:
   void encodeLightId(uint8_t idx, char* out)
   {
     String mymac = WiFi.macAddress();
-	sprintf_P(out, PSTR("%02X:%s:AB-%02X"), idx, mymac.c_str(), idx);
+	sprintf_P(out, "%02X:%s:AB-%02X", idx, mymac.c_str(), idx);
   }
 
   // construct 'globally unique' Json dict key fitting into signed int
@@ -160,7 +152,7 @@ private:
       //TODO: %f is not working for some reason on ESP8266 in v0.11.0 (was fine in 0.10.2). Need to investigate
       //sprintf_P(buf_col,PSTR(",\"hue\":%u,\"sat\":%u,\"effect\":\"none\",\"xy\":[%f,%f]")
       //  ,dev->getHue(), dev->getSat(), dev->getX(), dev->getY());
-      snprintf_P(buf_col, sizeof(buf_col), PSTR(",\"hue\":%u,\"sat\":%u,\"effect\":\"none\",\"xy\":[%s,%s]"),dev->getHue(), dev->getSat(),
+      snprintf_P(buf_col, sizeof(buf_col), ",\"hue\":%u,\"sat\":%u,\"effect\":\"none\",\"xy\":[%s,%s]",dev->getHue(), dev->getSat(),
         ((String)dev->getX()).c_str(), ((String)dev->getY()).c_str());
       
     char buf_ct[16] = "";
@@ -170,11 +162,11 @@ private:
     
     char buf_cm[20] = "";
     if (static_cast<uint8_t>(dev->getType()) > 1)
-      snprintf(buf_cm, sizeof(buf_cm), PSTR("\",\"colormode\":\"%s"), modeString(dev->getColorMode()));
+      snprintf(buf_cm, sizeof(buf_cm), "\",\"colormode\":\"%s", modeString(dev->getColorMode()));
     
-    snprintf_P(buf, maxBuf, PSTR("{\"state\":{\"on\":%s,\"bri\":%u%s%s,\"alert\":\"none%s\",\"mode\":\"homeautomation\",\"reachable\":true},"
+    snprintf_P(buf, maxBuf, "{\"state\":{\"on\":%s,\"bri\":%u%s%s,\"alert\":\"none%s\",\"mode\":\"homeautomation\",\"reachable\":true},"
                    "\"type\":\"%s\",\"name\":\"%s\",\"modelid\":\"%s\",\"manufacturername\":\"Philips\",\"productname\":\"E%u"
-                   "\",\"uniqueid\":\"%s\",\"swversion\":\"espalexa-2.7.0\"}")
+                   "\",\"uniqueid\":\"%s\",\"swversion\":\"espalexa-2.7.0\"}"
                    
     , (dev->getValue())?"true":"false", dev->getLastValue()-1, buf_col, buf_ct, buf_cm, typeString(dev->getType()),
     dev->getName().c_str(), modelidString(dev->getType()), static_cast<uint8_t>(dev->getType()), buf_lightid);
@@ -229,7 +221,7 @@ private:
     snprintf(s, sizeof(s), "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
     char buf[1024];
     
-    snprintf_P(buf, sizeof(buf), PSTR("<?xml version=\"1.0\" ?>"
+    snprintf_P(buf, sizeof(buf), "<?xml version=\"1.0\" ?>"
         "<root xmlns=\"urn:schemas-upnp-org:device-1-0\">"
         "<specVersion><major>1</major><minor>0</minor></specVersion>"
         "<URLBase>http://%s:80/</URLBase>"
@@ -246,7 +238,7 @@ private:
           "<UDN>uuid:2f402f80-da50-11e1-9b23-%s</UDN>"
           "<presentationURL>index.html</presentationURL>"
         "</device>"
-        "</root>"),s,s,escapedMac.c_str(),escapedMac.c_str());
+        "</root>",s,s,escapedMac.c_str(),escapedMac.c_str());
           
     server->send(200, "text/xml", buf);
     
@@ -300,11 +292,11 @@ private:
   {
     IPAddress localIP = WLEDNetwork.localIP();
     char s[16];
-    sprintf(s, "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
+    snprintf(s, sizeof(s), "%d.%d.%d.%d", localIP[0], localIP[1], localIP[2], localIP[3]);
 
     char buf[1024];
 
-    snprintf_P(buf, sizeof(buf), PSTR("HTTP/1.1 200 OK\r\n"
+    snprintf_P(buf, sizeof(buf), "HTTP/1.1 200 OK\r\n"
       "EXT:\r\n"
       "CACHE-CONTROL: max-age=86400\r\n" // SSDP_INTERVAL
       "LOCATION: http://%s:80/description.xml\r\n"
@@ -312,7 +304,7 @@ private:
       "hue-bridgeid: %s\r\n"
       "ST: urn:schemas-upnp-org:device:Basic:1\r\n"  // _deviceType
       "USN: uuid:2f402f80-da50-11e1-9b23-%s::urn:schemas-upnp-org:device:Basic:1\r\n" // _uuid::_deviceType
-      "\r\n"),s,bridgeId.c_str(),escapedMac.c_str());
+      "\r\n",s,bridgeId.c_str(),escapedMac.c_str());
 
     espalexaUdp.beginPacket(espalexaUdp.remoteIP(), espalexaUdp.remotePort());
     #ifdef ARDUINO_ARCH_ESP32
@@ -393,21 +385,21 @@ public:
     espalexaUdp.read(packetBuffer, packetSize);
     packetBuffer[packetSize] = 0;
   
-    #if defined(ARDUINO_ARCH_ESP32) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0))
-      espalexaUdp.clear();  // flush() is deprecated in arduino-esp32 3.x.y
+    #if defined(ARDUINO_ARCH_ESP32)
+      espalexaUdp.clear();
     #else
       espalexaUdp.flush();
     #endif
     if (!discoverable) return; //do not reply to M-SEARCH if not discoverable
   
     const char* request = (const char *) packetBuffer;
-    if (strstr(request, "M-SEARCH") == nullptr) return;
+    if (strstr_P(request, "M-SEARCH") == nullptr) return;
 
     EA_DEBUGLN(request);
-    if (strstr(request, "ssdp:disc")  != nullptr &&  //short for "ssdp:discover"
-        (strstr(request, "upnp:rootd") != nullptr || //short for "upnp:rootdevice"
-         strstr(request, "ssdp:all")   != nullptr ||
-         strstr(request, "asic:1")     != nullptr )) //short for "device:basic:1"
+    if (strstr_P(request, "ssdp:disc")  != nullptr &&  //short for "ssdp:discover"
+        (strstr_P(request, "upnp:rootd") != nullptr || //short for "upnp:rootdevice"
+         strstr_P(request, "ssdp:all")   != nullptr ||
+         strstr_P(request, "asic:1")     != nullptr )) //short for "device:basic:1"
     {
       EA_DEBUGLN("Responding search req...");
       respondToSearch();
@@ -477,10 +469,10 @@ public:
     server = request; //copy request reference
     String req = request->url(); //body from global variable
     EA_DEBUGLN(request->contentType());
-    if (request->hasParam("body", true)) // This is necessary, otherwise ESP crashes if there is no body
+    if (request->hasParam(F("body"), true)) // This is necessary, otherwise ESP crashes if there is no body
     {
       EA_DEBUG("BodyMethod2");
-      body = request->getParam("body", true)->value();
+      body = request->getParam(F("body"), true)->value();
     }
     EA_DEBUG("FinalBody: ");
     EA_DEBUGLN(body);
@@ -498,7 +490,7 @@ public:
     {
       EA_DEBUGLN("devType");
       body = "";
-      server->send(200, "application/json", F("[{\"success\":{\"username\":\"2BLEDHardQrI3WHYTHoMcXHgEspsM8ZZRpSKtBGr\"}}]"));
+      server->send(200, "application/json", "[{\"success\":{\"username\":\"2BLEDHardQrI3WHYTHoMcXHgEspsM8ZZRpSKtBGr\"}}]");
       return true;
     }
 
@@ -509,7 +501,7 @@ public:
       unsigned idx = decodeLightKey(devId);
       EA_DEBUGLN(idx);
       char buf[50];
-      snprintf_P(buf,sizeof(buf),PSTR("[{\"success\":{\"/lights/%u/state/\": true}}]"),devId);
+      snprintf_P(buf,sizeof(buf),"[{\"success\":{\"/lights/%u/state/\": true}}]",devId);
       server->send(200, "application/json", buf);
       if (idx >= currentDeviceCount) return true; //return if invalid ID
       EspalexaDevice* dev = devices[idx];
@@ -544,7 +536,7 @@ public:
       
       if (body.indexOf("xy")   >0) //COLOR command (XY mode)
       {
-        dev->setColorXY(body.substring(body.indexOf("[") +1).toFloat(), body.substring(body.indexOf(",0") +1).toFloat());
+        dev->setColorXY(body.substring(body.indexOf('[') +1).toFloat(), body.substring(body.indexOf(",0") +1).toFloat());
         dev->setPropertyChanged(EspalexaDeviceProperty::xy);
       }
       
@@ -644,13 +636,5 @@ public:
   
   ~Espalexa(){} //note: Espalexa is NOT meant to be destructed
 };
-
-// dummy macro cleanup
-#ifndef ARDUINO_ARCH_ESP32
-#ifdef ESPALEXA_DEFINED_ESP_IDF_VERSION_VAL
-#undef ESP_IDF_VERSION_VAL
-#undef ESPALEXA_DEFINED_ESP_IDF_VERSION_VAL
-#endif
-#endif
 
 #endif

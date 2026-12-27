@@ -277,7 +277,7 @@ SEGENV.step = strip.now;
 At the end of every effect is an important line of code called the **metadata string**.
 It defines how the effect is to be interacted with in the UI:
 ```cpp
-static const char _data_FX_MODE_DIFFUSIONFIRE[] PROGMEM = "Diffusion Fire@!,Spark rate,Diffusion Speed,Turbulence,,Use palette;;Color;;2;pal=35";
+static constexpr const char* _data_FX_MODE_DIFFUSIONFIRE = "Diffusion Fire@!,Spark rate,Diffusion Speed,Turbulence,,Use palette;;Color;;2;pal=35";
 ```
 This metadata string is passed into `strip.addEffect()` and parsed by WLED to determine how your effect appears and behaves in the UI. 
 The string follows the syntax of `<Effect Parameters>;<Colors>;<Palette>;<Flags>;<Defaults>`, where Effect Parameters are specified by a comma-separated list.
@@ -425,9 +425,9 @@ void mode_sinelon_rainbow(void) {
 
 And then the last part defines the metadata strings for each effect to specify how it will be portrayed in the UI:
 ```cpp
-static const char _data_FX_MODE_SINELON[] PROGMEM = "Sinelon@!,Trail;!,!,!;!";
-static const char _data_FX_MODE_SINELON_DUAL[] PROGMEM = "Sinelon Dual@!,Trail;!,!,!;!";
-static const char _data_FX_MODE_SINELON_RAINBOW[] PROGMEM = "Sinelon Rainbow@!,Trail;,,!;!";
+static constexpr const char* _data_FX_MODE_SINELON = "Sinelon@!,Trail;!,!,!;!";
+static constexpr const char* _data_FX_MODE_SINELON_DUAL = "Sinelon Dual@!,Trail;!,!,!;!";
+static constexpr const char* _data_FX_MODE_SINELON_RAINBOW = "Sinelon Rainbow@!,Trail;,,!;!";
 ```
 Refer to the section above for guidance on understanding metadata strings.
 
@@ -464,7 +464,7 @@ class UserFxUsermod : public Usermod {
 * The `strip.addEffect` line is an important one that registers the custom effect so WLED knows about it.
   * 255: Temporary ID — WLED will assign a unique ID automatically.  (**Create all custom effects with the 255 ID.**)
   * `&mode_diffusionfire`: Pointer to the effect function.
-  * `_data_FX_MODE_DIFFUSIONFIRE`: Metadata string stored in PROGMEM, describing the effect name and UI fields (like sliders).
+  * `_data_FX_MODE_DIFFUSIONFIRE`: Metadata string (a string literal, stored in flash), describing the effect name and UI fields (like sliders).
   * After this, your custom effect shows up in the WLED effects list.
 * The `loop()` function remains empty because this usermod doesn’t need to do anything continuously. WLED still calls this every main loop, but nothing is done here.
   * If your usermod had to respond to input or update state, you'd do it here.

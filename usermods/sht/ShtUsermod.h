@@ -45,11 +45,11 @@ class ShtUsermod : public Usermod
 
   public:
     // Strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _shtType[];
-    static const char _unitOfTemp[];
-    static const char _haMqttDiscovery[];
+    static constexpr const char* _name = "SHT-Sensor";
+    static constexpr const char* _enabled = "Enabled";
+    static constexpr const char* _shtType = "SHT-Type";
+    static constexpr const char* _unitOfTemp = "Unit";
+    static constexpr const char* _haMqttDiscovery = "Add-To-HA-MQTT-Discovery";
 
     void setup();
     void loop();

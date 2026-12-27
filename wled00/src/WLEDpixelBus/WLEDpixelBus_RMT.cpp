@@ -22,14 +22,12 @@ Note: S3 would support GDMA for RMT but all others variants do not, it is not im
 #include "esp_rom_gpio.h" // for gpio routing to set inverted signal
 #include "soc/rmt_struct.h"
 #include "soc/gpio_sig_map.h" // RMT_SIG_OUT0_IDX
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5,0,0)
 #include "hal/rmt_ll.h"
 #include "esp_private/gpio.h"
 #include "esp_private/esp_clk_tree_common.h"
 // these macro wrappers require the RCC critical-section, which is not usable from Arduino builds. We call the functions directly (same name)
 #undef rmt_ll_enable_bus_clock // macros are defined for some ESP32 variants only, if not defined, this is a no-op
 #undef rmt_ll_reset_register
-#endif
 #endif
 
 namespace WLEDpixelBus {
@@ -110,18 +108,13 @@ bool RmtBus::begin() {
     return ticks > 0 ? ticks : 1;
   };
 
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5,0,0)
   rmt_symbol_word_t bit0 = {}, bit1 = {};
-#else
-  rmt_item32_t bit0 = {}, bit1 = {}; // legacy type, same 32-bit layout
-#endif
   bit0.level0 = 1; bit0.duration0 = nsToTicks(_timing.t0h_ns);
   bit0.level1 = 0; bit0.duration1 = nsToTicks(_timing.t0l_ns);
   bit1.level0 = 1; bit1.duration0 = nsToTicks(_timing.t1h_ns);
   bit1.level1 = 0; bit1.duration1 = nsToTicks(_timing.t1l_ns);
 
   esp_err_t err;
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5,0,0)
   // The IDF RMT driver is bypassed entirely; configure the peripheral via rmt_ll register access.
   if (_allocatedCount == 1) {
     // first bus: enable and reset the peripheral (register reset is global to all channels)
@@ -148,40 +141,6 @@ bool RmtBus::begin() {
     rmt_ll_rx_set_mem_owner(&RMT, i, RMT_LL_MEM_OWNER_SW);
   }
   #endif
-#else
-  // legacy driver performs the initial clock/line setup (IDF V4), RmtHiDriver takes over from there
-  rmt_config_t config = {};
-
-  config.rmt_mode = RMT_MODE_TX;
-  config.channel = (rmt_channel_t)_channel;
-  config.gpio_num = (gpio_num_t)_pin;
-  config.mem_block_num = blocksToUse;
-  config.clk_div = 2;  // 40MHz
-
-  config.tx_config.loop_en = false;
-  config.tx_config.carrier_en = false;
-  config.tx_config.idle_output_en = true;
-  config.tx_config.idle_level = RMT_IDLE_LEVEL_LOW;
-
-  err = rmt_config(&config);
-  if (err != ESP_OK) {
-    return false;
-  }
-
-  // Register hack for memory blocks normally assigned to RX (S3 / C3): set owner to TX
-  // TODO: need this for ESP32 as well?
-#ifndef RMT_USE_SINGLE_MEM_BLOCK
-  #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  for (int i = 4; i < 8; i++) {
-    rmt_set_memory_owner((rmt_channel_t)i, RMT_MEM_OWNER_TX);
-  }
-  #elif defined(CONFIG_IDF_TARGET_ESP32C3)
-  for (int i = 2; i < 4; i++) {
-    rmt_set_memory_owner((rmt_channel_t)i, RMT_MEM_OWNER_TX);
-  }
-  #endif
-#endif
-#endif
 
   const uint32_t resetUs = (_timing.reset_us > 0) ? _timing.reset_us : 300;
   err = RmtHiDriver::Install(_channel, bit0.val, bit1.val, (resetUs * 1000 + 12) / 25, blocksToUse);

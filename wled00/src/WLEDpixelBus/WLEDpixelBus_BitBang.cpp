@@ -15,11 +15,7 @@ Each bus can have individual configuration of color channels but all must share 
 #include "WLEDpixelBus_BitBang.h"
 #if (WLED_MAX_BB_CHANNELS > 0)
 #if defined(ARDUINO_ARCH_ESP32)
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-  #include "esp_private/esp_clk.h"
-#else
-  #include "clk.h"    // esp_clk_cpu_freq()
-#endif
+#include "esp_private/esp_clk.h"
 
 
 #include "esp_cpu.h"
@@ -55,11 +51,7 @@ BitBangBus::BBstate* BitBangBus::_bitBangState = nullptr;
 #else
 
   static inline __attribute__((always_inline)) uint32_t getCycleCount() {
-  #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
     return esp_cpu_get_cycle_count();
-  #else
-    return esp_cpu_get_ccount();
-  #endif
   }
 #if defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32H2) || defined(CONFIG_IDF_TARGET_ESP32P4)
   static constexpr uint32_t LATENCY_CYCLES = 8;
