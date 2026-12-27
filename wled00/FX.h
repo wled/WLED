@@ -99,7 +99,7 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #endif
 
 /* How much data bytes each segment should max allocate to leave enough space for other segments,
-  assuming each segment uses the same amount of data. 640 for ESP8266 (384 without IRAM heap), 640 for S2, 1024 for other ESP32. */
+  assuming each segment uses the same amount of data. 512 for ESP8266 (384 without IRAM heap), 640 for S2, 1024 for other ESP32. */
 #define FAIR_DATA_PER_SEG (MAX_SEGMENT_DATA / MAX_NUM_SEGMENTS)
 
 #define NUM_COLORS       3 /* number of colors per segment */

@@ -1446,9 +1446,10 @@ void serveJson(AsyncWebServerRequest* request)
       serializeInfo(info);
       if (subJson == json_target::all)
       {
+        // effect names without WLED-SR extensions. If not enough memory for the raw string, add names one by one
+        // Also add them one by one if the raw string does not fit into the JSON buffer. In that case, array will be incomplete, but not null.
         String raw = modeNamesRaw();
-        if (raw.length()) lDoc["effects"] = serialized(raw); // effect names without WLED-SR extensions
-        else addModeNames(lDoc.createNestedArray("effects")); // not enough memory for the raw string: add names one by one
+        if (!raw.length() || !lDoc["effects"].set(serialized(raw))) addModeNames(lDoc["effects"].to<JsonArray>());
         lDoc["palettes"] = serialized((const __FlashStringHelper*)JSON_palette_names);
       }
       //lDoc["m"] = lDoc.memoryUsage(); // JSON buffer usage, for remote debugging
