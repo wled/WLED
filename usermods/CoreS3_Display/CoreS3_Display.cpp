@@ -365,6 +365,8 @@ class CoreS3DisplayUsermod : public Usermod {
   bool presetSaveHoldTriggered = false;
 
   unsigned long presetSaveResultStartMs = 0;
+  bool presetSaveDeferredByRealtime = false;
+  bool presetSaveBackReady = false;
 
   static constexpr unsigned long PRESET_SAVE_HOLD_MS = 1000;
   static constexpr unsigned long PRESET_SAVE_RESULT_HOLD_MS = 900;
@@ -928,7 +930,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
       lastPresetValue = getDisplayedPresetId();
     }
-    else if ( currentPage == SCREEN_PRESET && presetSubPage == PRESET_SUBPAGE_MANAGE && displayPowerState == DISPLAY_POWER_ACTIVE && touchState.touchTarget == M5STACK_TOUCH_TARGET_NONE ) {
+    else if ( currentPage == SCREEN_PRESET && presetSubPage == PRESET_SUBPAGE_MANAGE && !presetSaveDeferredByRealtime && displayPowerState == DISPLAY_POWER_ACTIVE && touchState.touchTarget == M5STACK_TOUCH_TARGET_NONE ) {
       drawPresetManageScreen();
     }
     else if ( currentPage == SCREEN_PRESET && presetSubPage == PRESET_SUBPAGE_SAVE && presetSaveOperationState == PRESET_SAVE_OP_IDLE && displayPowerState == DISPLAY_POWER_ACTIVE && touchState.touchTarget == M5STACK_TOUCH_TARGET_NONE ) {
@@ -1649,6 +1651,13 @@ class CoreS3DisplayUsermod : public Usermod {
     return true;
   }
 
+  // A deferred save can keep showing its status after Back returns to PRESET MANAGE.
+  bool isPresetSaveStatusPage() const {
+    return currentPage == SCREEN_PRESET &&
+           ( presetSubPage == PRESET_SUBPAGE_SAVE || presetSubPage == PRESET_SUBPAGE_OVERWRITE ||
+             (presetSaveDeferredByRealtime && presetSubPage == PRESET_SUBPAGE_MANAGE) );
+  }
+
   void servicePresetSaveOperation() {
     if ( presetSaveOperationState == PRESET_SAVE_OP_IDLE ) {
       return;
@@ -1658,6 +1667,12 @@ class CoreS3DisplayUsermod : public Usermod {
 
     if ( presetSaveOperationState == PRESET_SAVE_OP_WAIT_WLED ) {
       if ( presetNeedsSaving() ) {
+        if ( !presetSaveDeferredByRealtime && isPresetSaveBlockedByRealtime() ) {
+          presetSaveDeferredByRealtime = true;
+          presetSaveBackReady = false;
+          touchState.touchReleaseCandidate = 0;
+          if ( displayPowerState == DISPLAY_POWER_ACTIVE ) drawPresetSaveOperationStatus();
+        }
         return;
       }
 
@@ -1667,7 +1682,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
       presetSaveOperationState = PRESET_SAVE_OP_WAIT_CACHE;
 
-      if ( currentPage == SCREEN_PRESET && ( presetSubPage == PRESET_SUBPAGE_SAVE || presetSubPage == PRESET_SUBPAGE_OVERWRITE ) && displayPowerState == DISPLAY_POWER_ACTIVE ) {
+      if ( displayPowerState == DISPLAY_POWER_ACTIVE ) {
         drawPresetSaveOperationStatus();
       }
 
@@ -1701,7 +1716,7 @@ class CoreS3DisplayUsermod : public Usermod {
 
       presetSaveResultStartMs = now;
 
-      if ( currentPage == SCREEN_PRESET && ( presetSubPage == PRESET_SUBPAGE_SAVE || presetSubPage == PRESET_SUBPAGE_OVERWRITE ) && displayPowerState == DISPLAY_POWER_ACTIVE ) {
+      if ( displayPowerState == DISPLAY_POWER_ACTIVE ) {
         drawPresetSaveOperationStatus();
       }
 
@@ -1715,6 +1730,9 @@ class CoreS3DisplayUsermod : public Usermod {
         return;
       }
 
+      // Let an in-progress Back tap settle before replacing the result screen.
+      if ( presetSaveDeferredByRealtime && presetSaveBackReady && touchState.touchActive ) return;
+
       int16_t touchX = -1;
       int16_t touchY = -1;
 
@@ -1726,6 +1744,9 @@ class CoreS3DisplayUsermod : public Usermod {
 
       bool completedOverwrite = presetSaveOperationIsOverwrite;
 
+      const bool stayInManage = presetSaveDeferredByRealtime && presetSubPage == PRESET_SUBPAGE_MANAGE;
+      presetSaveDeferredByRealtime = false;
+      presetSaveBackReady = false;
       presetSaveOperationState = PRESET_SAVE_OP_IDLE;
 
       presetSaveOperationIsOverwrite = false;
@@ -1745,21 +1766,51 @@ class CoreS3DisplayUsermod : public Usermod {
         presetOverwriteTargetName = "";
       }
 
-      if (saveSucceeded) {
-        presetSaveCandidateId = 0;
+      presetSaveCandidateId = 0;
+      presetSaveCandidateName = "";
 
-        presetSaveCandidateName = "";
-
+      if ( saveSucceeded && !stayInManage ) {
         drawPresetScreen();
       }
       else {
-        presetSaveCandidateId = 0;
-
-        presetSaveCandidateName = "";
-
         drawPresetManageScreen();
       }
     }
+  }
+
+  // While WLED owns the queued save, only a fresh Back tap can leave confirmation.
+  void handleDeferredPresetSaveBack() {
+    if ( !touchReady || !readyScreenShown || !isPresetSaveStatusPage() || presetSubPage == PRESET_SUBPAGE_MANAGE ) return;
+
+    const unsigned long now = millis();
+    if ( now - touchState.lastTouchPoll < TOUCH_POLL_MS ) return;
+    touchState.lastTouchPoll = now;
+
+    int16_t touchX = -1, touchY = -1;
+    if ( readDisplayTouch( touchX, touchY ) ) {
+      lastUserActivityMs = now;
+      touchState.touchReleaseCandidate = 0;
+      if ( !presetSaveBackReady ) return;
+
+      const bool insideBack = M5StackDisplayTouchHelpers::isBackButtonTouched( touchX, touchY );
+      if ( !touchState.touchActive ) {
+        touchState.touchActive = true;
+        touchState.touchTarget = insideBack ? M5STACK_TOUCH_TARGET_BACK : M5STACK_TOUCH_TARGET_NONE;
+      }
+      const bool backPressed = touchState.touchTarget == M5STACK_TOUCH_TARGET_BACK && insideBack;
+      if ( backPressed != touchState.backButtonVisualPressed ) drawBackButton( backPressed );
+      return;
+    }
+
+    if ( presetSaveBackReady && !touchState.touchActive ) return;
+    if ( touchState.touchReleaseCandidate == 0 ) touchState.touchReleaseCandidate = now;
+    if ( now - touchState.touchReleaseCandidate < TOUCH_RELEASE_CONFIRM_MS ) return;
+
+    const bool goBack = presetSaveBackReady && touchState.backButtonVisualPressed;
+    resetTouchGesture();
+    presetSaveBackReady = true;
+    if (goBack) drawPresetManageScreen();
+    else drawBackButton( false );
   }
 
   void servicePresetDeleteOperation() {
@@ -3236,7 +3287,7 @@ class CoreS3DisplayUsermod : public Usermod {
   }
 
   void drawPowerButton( bool ledOn, bool pressed ) {
-    uint16_t stateColor = ledOn ? TFT_GREEN : TFT_RED;
+    uint16_t stateColor = presetSaveDeferredByRealtime ? TFT_DARKGREY : ( ledOn ? TFT_GREEN : TFT_RED );
 
     uint16_t backgroundColor = pressed ? stateColor : TFT_BLACK;
 
@@ -4154,8 +4205,8 @@ class CoreS3DisplayUsermod : public Usermod {
     touchState.presetOpenButtonVisualPressed = pressed;
   }
 
-  void drawBackButton( bool pressed ) {
-    const uint16_t buttonColor = TFT_CYAN;
+  void drawBackButton( bool pressed, bool enabled = true ) {
+    const uint16_t buttonColor = enabled ? TFT_CYAN : TFT_DARKGREY;
 
     uint16_t backgroundColor = pressed ? buttonColor : TFT_BLACK;
 
@@ -5223,13 +5274,19 @@ class CoreS3DisplayUsermod : public Usermod {
   }
 
   void drawPresetManageScreen() {
-    selectedPreset.id = 0;
     display.fillScreen( TFT_BLACK );
 
     currentPage = SCREEN_PRESET;
 
     presetSubPage = PRESET_SUBPAGE_MANAGE;
 
+    if ( presetSaveDeferredByRealtime ) {
+      drawStandardPageHeader( "PRESET MANAGE", "Preset save status" );
+      drawPresetSaveOperationStatus();
+      return;
+    }
+
+    selectedPreset.id = 0;
     presetSaveOperationState = PRESET_SAVE_OP_IDLE;
 
     presetSaveOperationIsOverwrite = false;
@@ -5317,8 +5374,13 @@ class CoreS3DisplayUsermod : public Usermod {
   }
 
   void drawPresetSaveOperationStatus() {
-    if ( currentPage != SCREEN_PRESET || ( presetSubPage != PRESET_SUBPAGE_SAVE && presetSubPage != PRESET_SUBPAGE_OVERWRITE ) ) {
-      return;
+    if ( !isPresetSaveStatusPage() ) return;
+
+    if ( presetSaveDeferredByRealtime ) {
+      drawPowerButton( bri > 0, false );
+      if ( presetSubPage != PRESET_SUBPAGE_MANAGE ) {
+        drawBackButton( touchState.backButtonVisualPressed, presetSaveBackReady );
+      }
     }
 
     display.fillRect( 0, 60, screenWidth, 180, TFT_BLACK );
@@ -5330,7 +5392,8 @@ class CoreS3DisplayUsermod : public Usermod {
 
       display.setTextSize( 2 );
 
-      display.drawString( presetSaveOperationIsOverwrite ? "Overwriting..." : "Saving...", screenWidth / 2, 110 );
+      const char* title = presetSaveOperationIsOverwrite ? "Overwriting..." : "Saving...";
+      display.drawString( presetSaveDeferredByRealtime ? "SAVE PENDING" : title, screenWidth / 2, 110 );
 
       display.setTextColor( TFT_WHITE, TFT_BLACK );
 
@@ -5346,7 +5409,13 @@ class CoreS3DisplayUsermod : public Usermod {
 
       display.setTextColor( TFT_DARKGREY, TFT_BLACK );
 
-      display.drawString( "Writing WLED Preset", screenWidth / 2, 188 );
+      if ( presetSaveDeferredByRealtime ) {
+        display.drawString( "Realtime input delayed the save", screenWidth / 2, 188 );
+        display.drawString( "Save may finish after going back", screenWidth / 2, 208 );
+      }
+      else {
+        display.drawString( "Writing WLED Preset", screenWidth / 2, 188 );
+      }
 
       return;
     }
@@ -6940,6 +7009,8 @@ class CoreS3DisplayUsermod : public Usermod {
 
   void updatePresetPageState( uint8_t displayedPreset, bool presetPendingSettled ) {
     if ( presetSubPage == PRESET_SUBPAGE_MANAGE ) {
+      if ( presetSaveDeferredByRealtime ) return;
+
       const bool presetFileChanged =
         ( presetsModifiedTime != lastPresetsModifiedTime );
 
@@ -7185,7 +7256,8 @@ class CoreS3DisplayUsermod : public Usermod {
     syncPresetNavigationCursorFromCurrentPreset();
 
     if ( displayPowerState == DISPLAY_POWER_ACTIVE ) {
-      handleTouch();
+      if ( presetSaveDeferredByRealtime ) handleDeferredPresetSaveBack();
+      else handleTouch();
     }
 
     if ( handleDisplayPowerManagement() ) {
