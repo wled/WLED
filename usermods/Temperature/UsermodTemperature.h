@@ -51,17 +51,17 @@ class UsermodTemperature : public Usermod {
     uint8_t resolution = 0; // 9bits=0, 10bits=1, 11bits=2, 12bits=3
 
     // strings to reduce flash memory usage (used more than twice)
-    static const char _name[];
-    static const char _enabled[];
-    static const char _readInterval[];
-    static const char _parasite[];
-    static const char _parasitePin[];
-    static const char _domoticzIDX[];
-    static const char _resolution[];
-    static const char _sensor[];
-    static const char _temperature[];
-    static const char _Temperature[];
-    static const char _data_fx[];
+    static constexpr const char* _name = "Temperature";
+    static constexpr const char* _enabled = "enabled";
+    static constexpr const char* _readInterval = "read-interval-s";
+    static constexpr const char* _parasite = "parasite-pwr";
+    static constexpr const char* _parasitePin = "parasite-pwr-pin";
+    static constexpr const char* _domoticzIDX = "domoticz-idx";
+    static constexpr const char* _resolution = "resolution";
+    static constexpr const char* _sensor = "sensor";
+    static constexpr const char* _temperature = "temperature";
+    static constexpr const char* _Temperature = "/temperature";
+    static constexpr const char* _data_fx = "Temperature@Min,Max;;!;01;pal=54,sx=255,ix=0";
     
     //Dallas sensor quick (& dirty) reading. Credit to - Author: Peter Scargill, August 17th, 2013
     float readDallas();
