@@ -4,7 +4,7 @@
 	"features": {
     	"ghcr.io/ar90n/devcontainer-features/platformio:1": {},
 		"ghcr.io/devcontainers/features/node:2": {
-			"version": "v20.18.3"
+			"version": "22"
 		}
 	},
 

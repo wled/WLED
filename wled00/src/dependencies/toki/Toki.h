@@ -156,6 +156,6 @@ class Toki {
     }
 
     void printTime(const Time& t, Print &dest = Serial) {
-      dest.printf_P(PSTR("%u,%03u\n"),t.sec,t.ms);
+      dest.printf_P("%u,%03u\n",t.sec,t.ms);
     }
 };

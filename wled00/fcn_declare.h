@@ -368,6 +368,7 @@ void fillStr2MAC(uint8_t *mac, const char *str);
 int  findWiFi(bool doScan = false);
 bool isWiFiConfigured();
 void WiFiEvent(WiFiEvent_t event);
+bool isLocalClient(const IPAddress& srcIP, const IPAddress& destIP, bool allowPrivateRanges = false);
 
 //um_manager.cpp
 typedef enum UM_Data_Types {
@@ -489,6 +490,7 @@ void userLoop();
 #define inoise8 perlin8   // fastled legacy alias
 #define inoise16 perlin16 // fastled legacy alias
 #define hex2int(a) (((a)>='0' && (a)<='9') ? (a)-'0' : ((a)>='A' && (a)<='F') ? (a)-'A'+10 : ((a)>='a' && (a)<='f') ? (a)-'a'+10 : 0)
+String htmlEscape(const String& input);                               // returns an escaped HTML String
 uint8_t parseHexBytes(const char* hex, uint8_t* out, uint8_t maxLen); // returns number of bytes written to out
 void formatHexBytes(const uint8_t* data, uint8_t len, char* out);     // out must hold len*2+1 chars
 [[gnu::pure]] int getNumVal(const String &req, uint16_t pos);
@@ -508,7 +510,7 @@ void prepareHostname(char* hostname, size_t maxLen);                        // l
 [[gnu::pure]] bool isAsterisksOnly(const char* str, byte maxLen);
 uint32_t utf8_decode(const char *s, uint8_t *len);
 size_t utf8_strlen(const char *s);
-bool requestJSONBufferLock(uint8_t moduleID=JSON_LOCK_UNKNOWN);
+bool requestJSONBufferLock(uint8_t moduleID=JSON_LOCK_UNKNOWN, bool wait=true); // wait: up to 250ms if the lock is taken
 void releaseJSONBufferLock();
 uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen);
 uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var = nullptr);
@@ -634,6 +636,7 @@ float sin_approx(float theta); // uses integer math (converted to float), accura
 float cos_approx(float theta);
 float tan_approx(float x);
 float atan2_t(float y, float x);
+uint16_t atan2_16(int32_t y, int32_t x);
 float acos_t(float x);
 float asin_t(float x);
 template <typename T> T atan_t(T x);
@@ -662,7 +665,6 @@ void initServer();
 void serveMessage(AsyncWebServerRequest* request, uint16_t code, const String& headl, const String& subl="", byte optionT=255);
 void serveJsonError(AsyncWebServerRequest* request, uint16_t code, uint16_t error);
 bool isTrustedSource(AsyncWebServerRequest *request, bool requireEvidence = false); // CSRF check for sensitive endpoints
-bool inSameSubnet(const IPAddress &client); // client is on the same network as WLED (station/Ethernet subnet or WLED AP)
 void serveSettings(AsyncWebServerRequest* request, bool post = false);
 void serveSettingsJS(AsyncWebServerRequest* request);
 

@@ -22,10 +22,10 @@
 #include <string.h>
 
 // E1.17 ACN Packet Identifier "ASC-E1.17"
-const byte ESPAsyncE131::ACN_ID[12] = { 0x41, 0x53, 0x43, 0x2d, 0x45, 0x31, 0x2e, 0x31, 0x37, 0x00, 0x00, 0x00 };
+const byte ESPAsyncE131::ACN_ID[12] PROGMEM = { 0x41, 0x53, 0x43, 0x2d, 0x45, 0x31, 0x2e, 0x31, 0x37, 0x00, 0x00, 0x00 };
 
 // Art-Net Packet Identifier "Art-Net"
-const byte ESPAsyncE131::ART_ID[8]  = { 0x41, 0x72, 0x74, 0x2d, 0x4e, 0x65, 0x74, 0x00 };
+const byte ESPAsyncE131::ART_ID[8]  PROGMEM = { 0x41, 0x72, 0x74, 0x2d, 0x4e, 0x65, 0x74, 0x00 };
 
 // Constructor
 ESPAsyncE131::ESPAsyncE131(e131_packet_callback_function callback) {
@@ -106,12 +106,12 @@ void ESPAsyncE131::parsePacket(AsyncUDPPacket _packet) {
 
   // E1.31 packet identifier (ACN_ID = "ASC-E1.17"), need at least 16 bytes to safely read acn_id (offset 4, length 12).
   if (pktLen >= 16) {
-    if (!memcmp(sbuff->acn_id, ESPAsyncE131::ACN_ID, sizeof(sbuff->acn_id)))
+    if (!memcmp_P(sbuff->acn_id, ESPAsyncE131::ACN_ID, sizeof(sbuff->acn_id)))
       protocol = P_E131;
   }
 
   if (protocol == P_ARTNET) {
-    if (memcmp(sbuff->art_id, ESPAsyncE131::ART_ID, sizeof(sbuff->art_id)))
+    if (memcmp_P(sbuff->art_id, ESPAsyncE131::ART_ID, sizeof(sbuff->art_id)))
       error = true; //not ART_ID = "Art-Net"
     if (sbuff->art_opcode != ARTNET_OPCODE_OPDMX && sbuff->art_opcode != ARTNET_OPCODE_OPPOLL)
       error = true; //not a DMX or poll packet

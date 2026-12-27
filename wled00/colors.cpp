@@ -272,15 +272,15 @@ void loadCustomPalettes() {
   unsigned emptyPaletteGap = 0; // count gaps in palette files to stop looking for more (each exists() call takes ~5ms)
   for (int index = 0; index < WLED_MAX_CUSTOM_PALETTES; index++) {
     char fileName[32];
-    sprintf_P(fileName, PSTR("/palette%d.json"), index);
+    sprintf_P(fileName, "/palette%d.json", index);
     if (WLED_FS.exists(fileName)) {
       // add gray placeholders to preserve palette IDs for subsequent slots (is omitted in UI but shown in cpal.htm)
       for (unsigned g = 0; g < emptyPaletteGap; g++)
         customPalettes.push_back(CRGBPalette16(CRGB(128, 128, 128)));
       emptyPaletteGap = 0;  // reset gap counter if file exists
-      DEBUGFX_PRINTF_P(PSTR("Reading palette from %s\n"), fileName);
+      DEBUGFX_PRINTF_P("Reading palette from %s\n", fileName);
       if (readObjectFromFile(fileName, nullptr, &pDoc)) {
-        JsonArray pal = pDoc[F("palette")];
+        JsonArray pal = pDoc["palette"];
         if (!pal.isNull() && pal.size()>3) { // not an empty palette (at least 2 entries)
           memset(tcp, 255, sizeof(tcp));
           if (pal[0].is<int>() && pal[1].is<const char *>()) {
@@ -292,7 +292,7 @@ void loadCustomPalettes() {
               if (colorFromHexString(rgbw, pal[i+1].as<const char *>())) { // will catch non-string entires
                 tcp[ j ] = (uint8_t) pal[ i ].as<int>(); // index
                 for (size_t c=0; c<3; c++) tcp[j+1+c] = rgbw[c]; // only use RGB component
-                DEBUGFX_PRINTF_P(PSTR("%2u -> %3d [%3d,%3d,%3d]\n"), i, int(tcp[j]), int(tcp[j+1]), int(tcp[j+2]), int(tcp[j+3]));
+                DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[j]), int(tcp[j+1]), int(tcp[j+2]), int(tcp[j+3]));
                 j += 4;
               }
             }
@@ -302,12 +302,12 @@ void loadCustomPalettes() {
             for (size_t i=0; i<palSize && pal[i].as<int>()<256; i+=4) {
               tcp[ i ] = (uint8_t) pal[ i ].as<int>(); // index
               for (size_t c=0; c<3; c++) tcp[i+1+c] = (uint8_t) pal[i+1+c].as<int>();
-              DEBUGFX_PRINTF_P(PSTR("%2u -> %3d [%3d,%3d,%3d]\n"), i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
+              DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
             }
           }
           customPalettes.push_back(targetPalette.loadDynamicGradientPalette(tcp));
         } else {
-          DEBUGFX_PRINTLN(F("Wrong palette format."));
+          DEBUGFX_PRINTLN("Wrong palette format.");
         }
       }
     } else {
