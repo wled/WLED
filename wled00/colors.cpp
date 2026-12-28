@@ -185,38 +185,38 @@ CRGBPalette16 generateHarmonicRandomPalette(const CRGBPalette16 &basepalette)
 
   // now generate three new hues based off of the hue of the chosen current color
   uint8_t basehue = palettecolors[keepcolorposition].hue;
-  uint8_t harmonics[3]; // hues that are harmonic but still a little random
+  uint8_t harmonics[3]; // hues that are harmonic but still a little random (256 steps = 360 degrees)
   uint8_t type = hw_random8(5); // choose a harmony type
 
   switch (type) {
     case 0: // analogous
-      harmonics[0] = basehue + hw_random8(30, 50);
-      harmonics[1] = basehue + hw_random8(10, 30);
-      harmonics[2] = basehue - hw_random8(10, 30);
+      harmonics[0] = basehue + hw_random8(21, 36);
+      harmonics[1] = basehue + hw_random8(7, 21);
+      harmonics[2] = basehue - hw_random8(7, 21);
       break;
 
     case 1: // triadic
-      harmonics[0] = basehue + 113 + hw_random8(15);
-      harmonics[1] = basehue + 233 + hw_random8(15);
-      harmonics[2] = basehue -   7 + hw_random8(15);
+      harmonics[0] = basehue +  80 + hw_random8(11); // 120 degrees
+      harmonics[1] = basehue + 166 + hw_random8(11); // 240 degrees
+      harmonics[2] = basehue -   5 + hw_random8(11);
       break;
 
     case 2: // split-complementary
-      harmonics[0] = basehue + 145 + hw_random8(10);
-      harmonics[1] = basehue + 205 + hw_random8(10);
-      harmonics[2] = basehue -   5 + hw_random8(10);
+      harmonics[0] = basehue + 104 + hw_random8(7); // 150 degrees
+      harmonics[1] = basehue + 146 + hw_random8(7); // 210 degrees
+      harmonics[2] = basehue -   3 + hw_random8(7);
       break;
 
     case 3: // square
-      harmonics[0] = basehue +  85 + hw_random8(10);
-      harmonics[1] = basehue + 175 + hw_random8(10);
-      harmonics[2] = basehue + 265 + hw_random8(10);
+      harmonics[0] = basehue +  61 + hw_random8(7); //  90 degrees
+      harmonics[1] = basehue + 125 + hw_random8(7); // 180 degrees
+      harmonics[2] = basehue + 189 + hw_random8(7); // 270 degrees
      break;
 
     case 4: // tetradic
-      harmonics[0] = basehue +  80 + hw_random8(20);
-      harmonics[1] = basehue + 170 + hw_random8(20);
-      harmonics[2] = basehue -  15 + hw_random8(30);
+      harmonics[0] = basehue +  57 + hw_random8(14); //  90 degrees
+      harmonics[1] = basehue + 121 + hw_random8(14); // 180 degrees
+      harmonics[2] = basehue -  11 + hw_random8(21);
      break;
   }
 
