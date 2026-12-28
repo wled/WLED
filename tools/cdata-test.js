@@ -117,24 +117,26 @@ describe('Script', () => {
     await checkIfBuiltFilesExist();
   }
 
-  async function checkIfFileWasNewlyCreated(file) {
+  function checkIfFileWasNewlyCreated(file, previousMtimeMs) {
     const modifiedTime = fs.statSync(file).mtimeMs;
-    assert(Date.now() - modifiedTime < 850, file + ' was not modified');
+    assert(modifiedTime > previousMtimeMs, file + ' was not modified');
   }
 
   async function testFileModification(sourceFilePath, resultFile) {
     // run cdata.js to ensure html_*.h files are created
     await execPromise('node tools/cdata.js');
+    const resultPath = path.join(folderPath, resultFile);
+    const previousMtimeMs = fs.statSync(resultPath).mtimeMs;
 
+    // delay briefly to ensure the modified time is different
+    await new Promise(resolve => setTimeout(resolve, 50));
     // modify file
     fs.appendFileSync(sourceFilePath, ' ');
-    // delay for 1 second to ensure the modified time is different
-    await new Promise(resolve => setTimeout(resolve, 1400));
 
     // run script cdata.js again and wait for it to finish
     await execPromise('node tools/cdata.js');
 
-    await checkIfFileWasNewlyCreated(path.join(folderPath, resultFile));
+    checkIfFileWasNewlyCreated(resultPath, previousMtimeMs);
   }
 
   describe('should build if', () => {
@@ -157,13 +159,16 @@ describe('Script', () => {
     });
 
     it('script was executed with -f or --force', async () => {
+      const uiFile = path.join(folderPath, 'html_ui.h');
       await execPromise('node tools/cdata.js');
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      let previousMtimeMs = fs.statSync(uiFile).mtimeMs;
+      await new Promise(resolve => setTimeout(resolve, 50));
       await execPromise('node tools/cdata.js --force');
-      await checkIfFileWasNewlyCreated(path.join(folderPath, 'html_ui.h'));
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      checkIfFileWasNewlyCreated(uiFile, previousMtimeMs);
+      previousMtimeMs = fs.statSync(uiFile).mtimeMs;
+      await new Promise(resolve => setTimeout(resolve, 50));
       await execPromise('node tools/cdata.js -f');
-      await checkIfFileWasNewlyCreated(path.join(folderPath, 'html_ui.h'));
+      checkIfFileWasNewlyCreated(uiFile, previousMtimeMs);
     });
 
     it('a file changes', async () => {

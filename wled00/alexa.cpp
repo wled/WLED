@@ -16,10 +16,13 @@ void alexaInit()
 {
   if (!alexaEnabled || !WLED_CONNECTED) return;
 
-  espalexa.removeAllDevices();
+  if (!espalexa) espalexa = new (std::nothrow) Espalexa();
+  if (!espalexa) return;
+
+  espalexa->removeAllDevices();
   // the original configured device for on/off or macros (added first, i.e. index 0)
   espalexaDevice = new EspalexaDevice(alexaInvocationName, onAlexaChange, EspalexaDeviceType::extendedcolor);
-  espalexa.addDevice(espalexaDevice);
+  espalexa->addDevice(espalexaDevice);
 
   // up to 9 devices (added second, third, ... i.e. index 1 to 9) serve for switching on up to nine presets (preset IDs 1 to 9 in WLED),
   // names are identical as the preset names, switching off can be done by switching off any of them
@@ -29,16 +32,16 @@ void alexaInit()
     {
       if (!getPresetName(presetIndex, name)) break; // no more presets
       EspalexaDevice* dev = new EspalexaDevice(name.c_str(), onAlexaChange, EspalexaDeviceType::extendedcolor);
-      espalexa.addDevice(dev);
+      espalexa->addDevice(dev);
     }
   }
-  espalexa.begin(&server);
+  espalexa->begin(&server);
 }
 
 void handleAlexa()
 {
-  if (!alexaEnabled || !WLED_CONNECTED) return;
-  espalexa.loop();
+  if (!alexaEnabled || !WLED_CONNECTED || !espalexa) return;
+  espalexa->loop();
 }
 
 void onAlexaChange(EspalexaDevice* dev)
@@ -64,10 +67,10 @@ void onAlexaChange(EspalexaDevice* dev)
     } else // switch-on behavior for preset devices
     {
       // turn off other preset devices
-      for (unsigned i = 1; i < espalexa.getDeviceCount(); i++)
+      for (unsigned i = 1; i < espalexa->getDeviceCount(); i++)
       {
         if (i == dev->getId()) continue;
-        espalexa.getDevice(i)->setValue(0); // turn off other presets
+        espalexa->getDevice(i)->setValue(0); // turn off other presets
       }
 
       applyPreset(dev->getId(), CALL_MODE_ALEXA); // in alexaInit() preset 1 device was added second (index 1), preset 2 third (index 2) etc.
@@ -87,9 +90,9 @@ void onAlexaChange(EspalexaDevice* dev)
       applyPreset(macroAlexaOff, CALL_MODE_ALEXA);
       // below for loop stops Alexa from complaining if macroAlexaOff does not actually turn off
     }
-    for (unsigned i = 0; i < espalexa.getDeviceCount(); i++)
+    for (unsigned i = 0; i < espalexa->getDeviceCount(); i++)
     {
-      espalexa.getDevice(i)->setValue(0);
+      espalexa->getDevice(i)->setValue(0);
     }
   } else if (m == EspalexaDeviceProperty::bri)
   {

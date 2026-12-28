@@ -44,11 +44,12 @@ constexpr uint32_t djb2_hash_constexpr(const char* str, uint32_t hash = 5381) {
 
 /**
  * Runtime DJB2 hash function for validation
+ * Bounded to guarantee never reading past the end of the string or buffer
  */
-inline uint32_t djb2_hash_runtime(const char* str) {
+inline uint32_t djb2_hash_runtime(const char* str, size_t maxLen) {
     uint32_t hash = 5381;
-    while (*str) {
-        hash = ((hash << 5) + hash) + *str++;
+    for (const char* end = str + maxLen; (str < end) && *str; ++str) {
+        hash = ((hash << 5) + hash) + *str;
     }
     return hash;
 }
@@ -105,23 +106,23 @@ bool findWledMetadata(const uint8_t* binaryData, size_t dataSize, wled_metadata_
         memcpy(&candidate, binaryData + offset, sizeof(candidate));
 
         // Validate hash using runtime function
-        uint32_t expected_hash = djb2_hash_runtime(candidate.release_name);
+        uint32_t expected_hash = djb2_hash_runtime(candidate.release_name, sizeof(candidate.release_name));
         if (candidate.hash != expected_hash) {
-          DEBUG_PRINTF_P(PSTR("Found WLED structure at offset %u but hash mismatch\n"), offset);
+          DEBUG_PRINTF_P("Found WLED structure at offset %u but hash mismatch\n", offset);
           continue;
         }
         
         // Valid structure found - copy entire structure
         *extractedDesc = candidate;
         
-        DEBUG_PRINTF_P(PSTR("Extracted WLED structure at offset %u: '%s'\n"), 
-                      offset, extractedDesc->release_name);
+        DEBUG_PRINTF_P("Extracted WLED structure at offset %u: '%.*s'\n", 
+                      offset, (int)sizeof(extractedDesc->release_name), extractedDesc->release_name);
         return true;
       }
     }
   }
   
-  DEBUG_PRINTLN(F("No WLED custom description found in binary"));
+  DEBUG_PRINTLN("No WLED custom description found in binary");
   return false;
 }
 
@@ -137,7 +138,7 @@ static inline String bufToString(const char (&buf)[len]) {
   char sbuf[len+1];
   size_t real_len = strnlen(buf, len);
   memcpy(sbuf, buf, real_len);
-  sbuf[len] = '\0';
+  sbuf[real_len] = '\0';
   return sbuf;
 }
 
@@ -158,7 +159,7 @@ bool shouldAllowOTA(const wled_metadata_t& firmwareDescription, char* errorMessa
   
   if (normalizeReleaseName(uploadedRelease) != normalizeReleaseName(releaseString)) {
     if (errorMessage && errorMessageLen > 0) {
-      snprintf_P(errorMessage, errorMessageLen, PSTR("Firmware release name mismatch: current='%s', uploaded='%s'."),
+      snprintf_P(errorMessage, errorMessageLen, "Firmware release name mismatch: current='%s', uploaded='%s'.",
                 releaseString, uploadedRelease.c_str());
       errorMessage[errorMessageLen - 1] = '\0'; // Ensure null termination
     }
@@ -180,7 +181,7 @@ bool shouldAllowOTA(const wled_metadata_t& firmwareDescription, char* errorMessa
 
       if (firmwareDescription.safe_update_version[v_index] > our_v_parsed) {
         if (errorMessage && errorMessageLen > 0) {
-          snprintf_P(errorMessage, errorMessageLen, PSTR("Cannot update from this version: requires at least %d.%d.%d, current='%s'."), 
+          snprintf_P(errorMessage, errorMessageLen, "Cannot update from this version: requires at least %d.%d.%d, current='%s'.", 
                   firmwareDescription.safe_update_version[0], firmwareDescription.safe_update_version[1], firmwareDescription.safe_update_version[2],
                   versionString);
           errorMessage[errorMessageLen - 1] = '\0'; // Ensure null termination

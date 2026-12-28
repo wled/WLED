@@ -564,7 +564,7 @@ void ParticleSystem2D::pointAttractor(const uint32_t particleindex, PSparticle &
 // firemode is only used for PS Fire FX
 void ParticleSystem2D::render() {
   if (framebuffer == nullptr) {
-    PSPRINTLN(F("PS render: no framebuffer!"));
+    PSPRINTLN("PS render: no framebuffer!");
     return;
   }
   CRGBW baseRGB;
@@ -606,7 +606,7 @@ void ParticleSystem2D::render() {
         hsv2rgb_spectrum(baseHSV, baseRGB); // convert back to RGB
       }
     }
-    if (gammaCorrectCol) brightness = gamma8(brightness); // apply gamma correction, used for gamma-inverted brightness distribution
+    brightness = gamma8(brightness); // apply gamma correction, used for gamma-inverted brightness distribution
     renderParticle(i, brightness, baseRGB, particlesettings.wrapX, particlesettings.wrapY);
   }
 
@@ -676,10 +676,8 @@ void WLED_O2_ATTR ParticleSystem2D::renderParticle(const uint32_t particleindex,
   // - scale brigthness with gamma correction (done in render())
   // - apply inverse gamma correction to brightness values
   // - gamma is applied again in show() -> the resulting brightness distribution is linear but gamma corrected in total
-  if (gammaCorrectCol) {
-    for (uint32_t i = 0; i < 4; i++) {
-      pxlbrightness[i] = gamma8inv(pxlbrightness[i]); // use look-up-table for invers gamma
-    }
+  for (uint32_t i = 0; i < 4; i++) {
+    pxlbrightness[i] = gamma8inv(pxlbrightness[i]); // use look-up-table for invers gamma
   }
 
   // standard rendering (2x2 pixels)
@@ -801,9 +799,7 @@ void WLED_O2_ATTR ParticleSystem2D::renderLargeParticle(const uint32_t size, con
       if (pixel_brightness == 0) continue; // skip black pixels
 
       // apply inverse gamma correction if needed, if this is skipped, particles flicker due to changing total brightness
-      if (gammaCorrectCol) {
-        pixel_brightness = gamma8inv(pixel_brightness); // invert brigthess so brightness distribution is linear after gamma correction
-      }
+      pixel_brightness = gamma8inv(pixel_brightness); // invert brigthess so brightness distribution is linear after gamma correction
       // Render pixel
       uint32_t idx = render_x + (maxYpixel - render_y) * matrixX; // flip y coordinate (0,0 is bottom left in PS but top left in framebuffer)
       framebuffer[idx] = fast_color_scaleAdd(framebuffer[idx], color, pixel_brightness);
@@ -1042,11 +1038,11 @@ void ParticleSystem2D::updatePSpointers(bool isadvanced, bool sizecontrol) {
     }
   }
 #ifdef DEBUG_PS
-  Serial.printf_P(PSTR(" particles %p "), particles);
-  Serial.printf_P(PSTR(" sources %p "), sources);
-  Serial.printf_P(PSTR(" adv. props %p "), advPartProps);
-  Serial.printf_P(PSTR(" adv. ctrl %p "), advPartSize);
-  Serial.printf_P(PSTR("end %p\n"), PSdataEnd);
+  Serial.printf_P(" particles %p ", particles);
+  Serial.printf_P(" sources %p ", sources);
+  Serial.printf_P(" adv. props %p ", advPartProps);
+  Serial.printf_P(" adv. ctrl %p ", advPartSize);
+  Serial.printf_P("end %p\n", PSdataEnd);
   #endif
 
 }
@@ -1112,21 +1108,21 @@ bool initParticleSystem2D(ParticleSystem2D *&PartSys, uint32_t requestedsources,
   bool allocsuccess = false;
   while(numparticles >= 5) { // make sure we have at least 5 particles or quit
     if (allocateParticleSystemMemory2D(numparticles, numsources, advanced, sizecontrol, additionalbytes)) {
-      PSPRINTLN(F("PS 2D alloc succeeded"));
+      PSPRINTLN("PS 2D alloc succeeded");
       allocsuccess = true;
       break; // allocation succeeded
     }
     numparticles = ((numparticles / 2) + 3) & ~0x03; // cut number of particles in half and try again, must be 4 byte aligned
-    PSPRINTLN(F("PS 2D alloc failed, trying with less particles..."));
+    PSPRINTLN("PS 2D alloc failed, trying with less particles...");
   }
   if (!allocsuccess) {
-    PSPRINTLN(F("PS 2D alloc failed, not enough memory!"));
+    PSPRINTLN("PS 2D alloc failed, not enough memory!");
     return false; // allocation failed
   }
 
   PartSys = new (SEGENV.data) ParticleSystem2D(cols, rows, numparticles, numsources, advanced, sizecontrol); // particle system constructor
 
-  PSPRINTLN(F("2D PS init done"));
+  PSPRINTLN("2D PS init done");
   return true;
 }
 
@@ -1429,7 +1425,7 @@ void ParticleSystem1D::applyFriction(int32_t coefficient) {
 // warning: do not render out of bounds particles or system will crash! rendering does not check if particle is out of bounds
 void ParticleSystem1D::render() {
   if (framebuffer == nullptr) {
-    PSPRINTLN(F("PS render: no framebuffer!"));
+    PSPRINTLN("PS render: no framebuffer!");
     return;
   }
   CRGBW baseRGB;
@@ -1463,7 +1459,7 @@ void ParticleSystem1D::render() {
         hsv2rgb_spectrum(baseHSV, baseRGB); // convert back to RGB
       }
     }
-    if (gammaCorrectCol) brightness = gamma8(brightness); // apply gamma correction, used for gamma-inverted brightness distribution
+    brightness = gamma8(brightness); // apply gamma correction, used for gamma-inverted brightness distribution
     renderParticle(i, brightness, baseRGB, particlesettings.wrap);
   }
   // apply smear-blur to rendered frame
@@ -1530,10 +1526,8 @@ void WLED_O2_ATTR ParticleSystem1D::renderParticle(const uint32_t particleindex,
   // - scale brigthness with gamma correction (done in render())
   // - apply inverse gamma correction to brightness values
   // - gamma is applied again in show() -> the resulting brightness distribution is linear but gamma corrected in total -> fixes brightness fluctuations
-  if (gammaCorrectCol) {
-    pxlbrightness[0] = gamma8inv(pxlbrightness[0]); // use look-up-table for invers gamma
-    pxlbrightness[1] = gamma8inv(pxlbrightness[1]);
-  }
+  pxlbrightness[0] = gamma8inv(pxlbrightness[0]); // use look-up-table for invers gamma
+  pxlbrightness[1] = gamma8inv(pxlbrightness[1]);
 
   // check if any pixels are out of frame
   if (pixco[0] < 0) { // left pixels out of frame
@@ -1854,15 +1848,15 @@ bool initParticleSystem1D(ParticleSystem1D *&PartSys, const uint32_t requestedso
   bool allocsuccess = false;
   while(numparticles >= 10) { // make sure we have at least 10 particles or quit
     if (allocateParticleSystemMemory1D(numparticles, numsources, advanced, additionalbytes)) {
-      PSPRINT(F("PS 1D alloc succeeded"));
+      PSPRINT("PS 1D alloc succeeded");
       allocsuccess = true;
       break; // allocation succeeded
     }
     numparticles = ((numparticles / 2) + 3) & ~0x03; // cut number of particles in half and try again, must be 4 byte aligned
-    PSPRINTLN(F("PS 1D alloc failed, trying with less particles..."));
+    PSPRINTLN("PS 1D alloc failed, trying with less particles...");
   }
   if (!allocsuccess) {
-    PSPRINTLN(F("PS init failed: memory depleted"));
+    PSPRINTLN("PS init failed: memory depleted");
     return false; // allocation failed
   }
   PartSys = new (SEGENV.data) ParticleSystem1D(SEGMENT.virtualLength(), numparticles, numsources, advanced); // particle system constructor

@@ -52,13 +52,13 @@ private:
   bool disabled = false;
 
   // strings to reduce flash memory usage (used more than twice)
-  static const char _name[];
-  static const char _enabled[];
-  static const char _readInterval[];
-  static const char _referenceVoltage[];
-  static const char _resistorValue[];
-  static const char _adcPrecision[];
-  static const char _offset[];
+  static constexpr const char* _name = "Photoresistor";
+  static constexpr const char* _enabled = "enabled";
+  static constexpr const char* _readInterval = "read-interval-s";
+  static constexpr const char* _referenceVoltage = "supplied-voltage";
+  static constexpr const char* _resistorValue = "resistor-value";
+  static constexpr const char* _adcPrecision = "adc-precision";
+  static constexpr const char* _offset = "offset";
 
   uint16_t getLuminance();
 
