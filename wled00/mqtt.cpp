@@ -174,7 +174,7 @@ void publishMqtt()
   snprintf_P(subuf, sizeof(subuf)-1, "%.*s/g", MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
   mqtt->publish(subuf, 0, retainMqttMsg, s);         // optionally retain message (#2263)
 
-  sprintf_P(s, "#%06X", (colPri[3] << 24) | (colPri[0] << 16) | (colPri[1] << 8) | (colPri[2]));
+  sprintf_P(s, "#%06X", colPri.color32); // 0xWWRRGGBB
   snprintf_P(subuf, sizeof(subuf)-1, "%.*s/c", MQTT_MAX_TOPIC_LEN, mqttDeviceTopic);
   mqtt->publish(subuf, 0, retainMqttMsg, s);         // optionally retain message (#2263)
 
