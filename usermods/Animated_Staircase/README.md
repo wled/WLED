@@ -121,6 +121,7 @@ every step. Then change these settings on the _Usermod_ Settings page:
 | stairs-length-cm       | Distance from the sensor to a person on the furthest step (50 - 400)          | 300     |
 | steps-ahead            | Number of steps to light up ahead of the person                               | 3       |
 | invite-time-s          | Time after which the light goes off again if nobody steps onto the stairs     | 7       |
+| position-sensor-mqtt   | Publish the distance and completed walks, see [MQTT](#mqtt)                   | false   |
 
 To find the right `stairs-length-cm`, set it to 400, stand on the furthest step and read the measured distance on the
 _Info_ page. The distance is only measured while the staircase is lit. Use a value slightly above it, but
@@ -150,9 +151,21 @@ curl -X POST -H "Content-Type: application/json" \
      xxx.xxx.xxx.xxx/json/state
 ```
 
-**MQTT**
+### MQTT
+
 You can publish a message with either `up` or `down` on topic `/swipe` to trigger animation.
 You can also use `on` or `off` for enabling or disabling the usermod.
+
+With a [position sensor](#following-the-person-with-a-position-sensor) and `position-sensor-mqtt` enabled, these messages are
+published below the device topic:
+
+| Topic              | Payload                                                                                                   |
+|--------------------|-----------------------------------------------------------------------------------------------------------|
+| `/distance/0`      | Distance between the sensor and the person in cm, `0` if nobody is on the stairs. At most twice a second. |
+| `/motion/WentUp`   | `on` after somebody walked all the way up, `off` 3 seconds later                                          |
+| `/motion/WentDown` | `on` after somebody walked all the way down, `off` 3 seconds later                                        |
+
+If several people are on the stairs at the same time, only one walk is published after the last one has left.
 
 Have fun with this usermod
 

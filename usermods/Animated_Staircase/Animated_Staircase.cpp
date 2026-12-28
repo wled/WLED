@@ -33,6 +33,7 @@ class Animated_Staircase : public Usermod {
     unsigned int stairsLength      = 300;   // distance in cm from position sensor to the far end of the stairs
     unsigned int stepsAhead        = 3;     // number of steps lit ahead of the person
     unsigned long invite_time_ms   = 7000;  // time for the light to stay on if nobody steps onto the stairs
+    bool positionSensorMqtt        = false; // publish distance and completed walks via MQTT
 
     /* runtime variables */
     bool initDone = false;
@@ -97,6 +98,14 @@ class Animated_Staircase : public Usermod {
     // The stairs count as empty when nobody was seen for this long
     static constexpr unsigned long STAIRS_EMPTY_MS = 2000;
 
+    // MQTT messages of the position sensor
+    unsigned int publishedCm          = 0;       // last published distance
+    unsigned long lastDistanceTime    = 0;       // time of the last distance message
+    const char* walkTopic             = nullptr; // topic of the last completed walk, until it is switched off again
+    unsigned long lastWalkTime        = 0;       // time of the last completed walk
+    static constexpr unsigned long DISTANCE_MESSAGE_MS = 500;  // minimum time between two distance messages
+    static constexpr unsigned long WALK_MESSAGE_MS     = 3000; // time until a completed walk is switched off again
+
     // strings to reduce flash memory usage (used more than twice)
     static constexpr const char* _name = "staircase";
     static constexpr const char* _enabled = "enabled";
@@ -119,6 +128,7 @@ class Animated_Staircase : public Usermod {
     static constexpr const char* _stairsLength = "stairs-length-cm";
     static constexpr const char* _stepsAhead = "steps-ahead";
     static constexpr const char* _inviteTime = "invite-time-s";
+    static constexpr const char* _positionSensorMqtt = "position-sensor-mqtt";
 
     // True if the light should follow the person on the stairs
     bool hasPositionSensor() const { return positionTriggerPin >= 0 && positionEchoPin >= 0; }
@@ -135,6 +145,50 @@ class Animated_Staircase : public Usermod {
         mqtt->publish(subuf, 0, false, state);
       }
 #endif
+    }
+
+    // Publishes a message of the position sensor, topic is appended to the device topic
+    void publishPositionMqtt(const char* topic, const char* payload) {
+#ifndef WLED_DISABLE_MQTT
+      if (!positionSensorMqtt || !WLED_MQTT_CONNECTED) return;
+      char subuf[MQTT_MAX_TOPIC_LEN + 20];
+      snprintf_P(subuf, sizeof(subuf), "%s%s", mqttDeviceTopic, topic);
+      mqtt->publish(subuf, 0, false, payload);
+#endif
+    }
+
+    // Publishes the distance if it has changed, 0 if nobody is on the stairs
+    void publishDistance() {
+      if ((millis() - lastDistanceTime) < DISTANCE_MESSAGE_MS) return;
+      unsigned int distance = 0;
+      if (on && (millis() - lastSeenTime) <= STAIRS_EMPTY_MS) {
+        if (!isPersonVisible()) return; // just a lost echo
+        distance = positionCm;
+      }
+      if (distance == publishedCm) return;
+      publishedCm = distance;
+      lastDistanceTime = millis();
+      char payload[12];
+      snprintf_P(payload, sizeof(payload), "%u", distance);
+      publishPositionMqtt("/distance/0", payload);
+    }
+
+    // Publishes that somebody walked all the way up or down
+    void publishWalk() {
+      if (walkTopic) publishPositionMqtt(walkTopic, "off");
+      walkTopic = swipe == SWIPE_UP ? "/motion/WentUp" : "/motion/WentDown";
+      lastWalkTime = millis();
+      publishPositionMqtt(walkTopic, "on");
+    }
+
+    // Publishes the messages of the position sensor that are due
+    void updatePositionMqtt() {
+      if (!hasPositionSensor()) return;
+      publishDistance();
+      if (walkTopic && (millis() - lastWalkTime) > WALK_MESSAGE_MS) {
+        publishPositionMqtt(walkTopic, "off");
+        walkTopic = nullptr;
+      }
     }
 
     void updateSegments() {
@@ -302,10 +356,15 @@ class Animated_Staircase : public Usermod {
       return MIN(steps, MAX(progress, 0) + 1 + (int)stepsAhead);
     }
 
+    // True if the opposite end was reached and everybody has left the stairs
+    bool isWalkCompleted() const {
+      return hasPositionSensor() && exitReached && (millis() - lastSeenTime) > STAIRS_EMPTY_MS;
+    }
+
     // Time in ms to keep the light on after the last movement
     unsigned long currentOnTime() const {
       if (!hasPositionSensor()) return on_time_ms;
-      if (exitReached && (millis() - lastSeenTime) > STAIRS_EMPTY_MS) return 0; // everybody has left
+      if (isWalkCompleted()) return 0;
       if (progress < 0) return MIN(invite_time_ms, on_time_ms); // nobody stepped onto the stairs
       return on_time_ms;
     }
@@ -314,6 +373,8 @@ class Animated_Staircase : public Usermod {
       if ((millis() - lastSwitchTime) > currentOnTime()) {
         // if sensors are still on, do nothing
         if (bottomSensorState || topSensorState) return;
+
+        if (isWalkCompleted() && progress >= 0) publishWalk();
 
         // Swipe OFF in the direction of the last sensor detection
         swipe = lastSensor;
@@ -456,6 +517,7 @@ class Animated_Staircase : public Usermod {
       updateProgress();
       if (on) autoPowerOff();
       updateSwipe();
+      updatePositionMqtt();
     }
 
     uint16_t getId() { return USERMOD_ID_ANIMATED_STAIRCASE; }
@@ -566,6 +628,7 @@ class Animated_Staircase : public Usermod {
       staircase[_stairsLength]                  = stairsLength;
       staircase[_stepsAhead]                    = stepsAhead;
       staircase[_inviteTime]                    = invite_time_ms / 1000;
+      staircase[_positionSensorMqtt]            = positionSensorMqtt;
       DEBUG_PRINTLN("Staircase config saved.");
     }
 
@@ -627,6 +690,7 @@ class Animated_Staircase : public Usermod {
       stepsAhead   = min(50,max(0,(int)stepsAhead));
       invite_time_ms = top[_inviteTime] | invite_time_ms/1000;
       invite_time_ms = min(900,max(1,(int)invite_time_ms)) * 1000; // min 1s, max 15min
+      positionSensorMqtt = top[_positionSensorMqtt] | positionSensorMqtt;
 
       DEBUG_PRINT(FPSTR(_name));
       if (!initDone) {
@@ -655,7 +719,7 @@ class Animated_Staircase : public Usermod {
         if (changed) setup();
       }
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[_inviteTime].isNull();
+      return !top[_positionSensorMqtt].isNull();
     }
 
     /*
