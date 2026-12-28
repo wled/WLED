@@ -27,6 +27,12 @@ class Animated_Staircase : public Usermod {
     bool togglePower               = false; // toggle power on/off with staircase on/off
     bool topAPinInvert             = false; // invert output of top sensor
     bool bottomAPinInvert          = false; // invert output of bottom sensor
+    int8_t positionTriggerPin      = -1;    // disabled, optional ultrasonic sensor looking along the stairs
+    int8_t positionEchoPin         = -1;    // disabled
+    bool positionSensorAtTop       = true;  // position sensor is mounted at the top or at the bottom of the stairs
+    unsigned int stairsLength      = 300;   // distance in cm from position sensor to the far end of the stairs
+    unsigned int stepsAhead        = 3;     // number of steps lit ahead of the person
+    unsigned long invite_time_ms   = 7000;  // time for the light to stay on if nobody steps onto the stairs
 
     /* runtime variables */
     bool initDone = false;
@@ -79,6 +85,18 @@ class Animated_Staircase : public Usermod {
     bool topSensorState    = false;
     bool bottomSensorState = false;
 
+    // Tracking of the person on the stairs, only used with a position sensor.
+    // Steps are counted from the end where the person entered (0 = first step).
+    int progress           = -1;    // furthest step reached, -1 if nobody stepped onto the stairs yet
+    int lastStep           = -1;    // step seen by the previous measurement
+    bool exitReached       = false; // sensor at the opposite end was triggered
+    unsigned int positionCm        = 0; // last measured distance, 0 if nothing is in range
+    unsigned long lastPositionTime = 0; // time of the last position measurement
+    unsigned long lastSeenTime     = 0; // last time somebody was seen on the stairs
+
+    // The stairs count as empty when nobody was seen for this long
+    static constexpr unsigned long STAIRS_EMPTY_MS = 2000;
+
     // strings to reduce flash memory usage (used more than twice)
     static constexpr const char* _name = "staircase";
     static constexpr const char* _enabled = "enabled";
@@ -95,6 +113,18 @@ class Animated_Staircase : public Usermod {
     static constexpr const char* _togglePower = "toggle-on-off";
     static constexpr const char* _topPIRorTrigger_pin_invert = "topPIRorTrigger_pin_invert";
     static constexpr const char* _bottomPIRorTrigger_pin_invert = "bottomPIRorTrigger_pin_invert";
+    static constexpr const char* _positionTrigger_pin = "positionTrigger_pin";
+    static constexpr const char* _positionEcho_pin = "positionEcho_pin";
+    static constexpr const char* _positionSensorAtTop = "position-sensor-at-top";
+    static constexpr const char* _stairsLength = "stairs-length-cm";
+    static constexpr const char* _stepsAhead = "steps-ahead";
+    static constexpr const char* _inviteTime = "invite-time-s";
+
+    // True if the light should follow the person on the stairs
+    bool hasPositionSensor() const { return positionTriggerPin >= 0 && positionEchoPin >= 0; }
+
+    // True if the last measurement has seen somebody on the stairs
+    bool isPersonVisible() const { return positionCm > 0 && positionCm < stairsLength; }
 
     void publishMqtt(bool bottom, const char* state) {
 #ifndef WLED_DISABLE_MQTT
@@ -133,8 +163,8 @@ class Animated_Staircase : public Usermod {
     * signalPin: The pin where the pulse is sent
     * echoPin:   The pin where the echo is received
     * maxTimeUs: Detection timeout in microseconds. If an echo is
-    *            received within this time, an object is detected
-    *            and the function will return true.
+    *            received within this time, an object is detected.
+    * Returns the echo time in microseconds, or 0 if nothing was detected.
     *
     * The speed of sound is 343 meters per second at 20 degrees Celsius.
     * Since the sound has to travel back and forth, the detection
@@ -150,14 +180,14 @@ class Animated_Staircase : public Usermod {
     *    50 cm = 2915 uS
     *   100 cm = 5831 uS
     */
-    bool ultrasoundRead(int8_t signalPin, int8_t echoPin, unsigned int maxTimeUs) {
-      if (signalPin<0 || echoPin<0) return false;
+    unsigned long ultrasoundRead(int8_t signalPin, int8_t echoPin, unsigned int maxTimeUs) {
+      if (signalPin<0 || echoPin<0) return 0;
       digitalWrite(signalPin, LOW);
       delayMicroseconds(2);
       digitalWrite(signalPin, HIGH);
       delayMicroseconds(10);
       digitalWrite(signalPin, LOW);
-      return pulseIn(echoPin, HIGH, maxTimeUs) > 0;
+      return pulseIn(echoPin, HIGH, maxTimeUs);
     }
 
     bool readPIRPin(int8_t pin, bool invert) {
@@ -201,6 +231,8 @@ class Animated_Staircase : public Usermod {
         topSensorWrite = false;
         bottomSensorWrite = false;
 
+        if (on && (swipe == SWIPE_UP ? topSensorRead : bottomSensorRead)) exitReached = true;
+
         if (topSensorRead != bottomSensorRead) {
           lastSwitchTime = millis();
 
@@ -223,6 +255,9 @@ class Animated_Staircase : public Usermod {
               }
               offIndex = onIndex;
             }
+            // Start tracking from the first step
+            progress = lastStep = -1;
+            exitReached = false;
             on = true;
           }
         }
@@ -230,8 +265,53 @@ class Animated_Staircase : public Usermod {
       return sensorChanged;
     }
 
+    /*
+    * Measures the position of the person and updates the progress on the stairs.
+    * Progress never goes back during a walk, so nobody who is out of sight ends up in the dark.
+    * A single wrong echo is ignored, two consecutive measurements have to agree.
+    */
+    void updateProgress() {
+      if (!on || !hasPositionSensor() || (millis() - lastPositionTime) < scanDelay) return;
+      lastPositionTime = millis();
+
+      bool wasVisible = isPersonVisible();
+      // 58us per cm, the sensor needs about 500us before it starts the echo pulse
+      positionCm = ultrasoundRead(positionTriggerPin, positionEchoPin, stairsLength*58 + 500) / 58;
+      if (!isPersonVisible()) return;
+      if (wasVisible) lastSeenTime = millis();
+
+      int steps = maxSegmentId - minSegmentId;
+      int step = positionCm * steps / stairsLength; // counted from the sensor
+      if (positionSensorAtTop == (swipe == SWIPE_UP)) step = steps - 1 - step; // person walks towards the sensor
+
+      if (MIN(step, lastStep) > progress) {
+        progress = MIN(step, lastStep);
+        lastSwitchTime = millis(); // person is moving, keep the light on
+      } else if (lastStep >= 0 && MAX(step, lastStep) < progress - 1) {
+        // Somebody is following and hides the first person from the sensor, or the person turned around: light up everything
+        progress = steps - 1;
+      }
+      lastStep = step;
+    }
+
+    // Number of steps to light up, counted from the end where the person entered
+    int stepsToLight() const {
+      int steps = maxSegmentId - minSegmentId;
+      // Somebody at the opposite end needs light as well
+      if (!hasPositionSensor() || exitReached) return steps;
+      return MIN(steps, MAX(progress, 0) + 1 + (int)stepsAhead);
+    }
+
+    // Time in ms to keep the light on after the last movement
+    unsigned long currentOnTime() const {
+      if (!hasPositionSensor()) return on_time_ms;
+      if (exitReached && (millis() - lastSeenTime) > STAIRS_EMPTY_MS) return 0; // everybody has left
+      if (progress < 0) return MIN(invite_time_ms, on_time_ms); // nobody stepped onto the stairs
+      return on_time_ms;
+    }
+
     void autoPowerOff() {
-      if ((millis() - lastSwitchTime) > on_time_ms) {
+      if ((millis() - lastSwitchTime) > currentOnTime()) {
         // if sensors are still on, do nothing
         if (bottomSensorState || topSensorState) return;
 
@@ -251,9 +331,14 @@ class Animated_Staircase : public Usermod {
         byte oldOn  = onIndex;
         byte oldOff = offIndex;
         if (on) {
-          // Turn on all segments
-          onIndex  = MAX(minSegmentId, onIndex - 1);
-          offIndex = MIN(maxSegmentId, offIndex + 1);
+          // Turn on all segments, or only those around the person if there is a position sensor.
+          // Segments that are already on stay on.
+          int firstIndex = minSegmentId;
+          int lastIndex  = maxSegmentId;
+          if (swipe == SWIPE_UP) lastIndex = MIN(lastIndex, MAX(offIndex, minSegmentId + stepsToLight()));
+          else                   firstIndex = MAX(firstIndex, MIN(onIndex, maxSegmentId - stepsToLight()));
+          onIndex  = MAX(firstIndex, onIndex - 1);
+          offIndex = MIN(lastIndex, offIndex + 1);
         } else {
           if (swipe == SWIPE_UP) {
             onIndex = MIN(offIndex, onIndex + 1);
@@ -302,6 +387,11 @@ class Animated_Staircase : public Usermod {
           pinMode(topPIRorTriggerPin, OUTPUT);
           pinMode(topEchoPin, INPUT);
         }
+
+        if (hasPositionSensor()) {
+          pinMode(positionTriggerPin, OUTPUT);
+          pinMode(positionEchoPin, INPUT);
+        }
         onIndex  = minSegmentId = strip.getMainSegmentId(); // it may not be the best idea to start with main segment as it may not be the first one
         offIndex = maxSegmentId = strip.getLastActiveSegmentId() + 1;
 
@@ -332,20 +422,26 @@ class Animated_Staircase : public Usermod {
       if (topEchoPin            < 0) topEchoPin            = -1;
       if (bottomPIRorTriggerPin < 0) bottomPIRorTriggerPin = -1;
       if (bottomEchoPin         < 0) bottomEchoPin         = -1;
+      if (positionTriggerPin    < 0) positionTriggerPin    = -1;
+      if (positionEchoPin       < 0) positionEchoPin       = -1;
       // allocate pins
-      PinManagerPinType pins[4] = {
+      PinManagerPinType pins[6] = {
         { topPIRorTriggerPin, useUSSensorTop },
         { topEchoPin, false },
         { bottomPIRorTriggerPin, useUSSensorBottom },
         { bottomEchoPin, false },
+        { positionTriggerPin, true },
+        { positionEchoPin, false },
       };
       // NOTE: this *WILL* return TRUE if all the pins are set to -1.
       //       this is *BY DESIGN*.
-      if (!PinManager::allocateMultiplePins(pins, 4, PinOwner::UM_AnimatedStaircase)) {
+      if (!PinManager::allocateMultiplePins(pins, 6, PinOwner::UM_AnimatedStaircase)) {
         topPIRorTriggerPin = -1;
         topEchoPin = -1;
         bottomPIRorTriggerPin = -1;
         bottomEchoPin = -1;
+        positionTriggerPin = -1;
+        positionEchoPin = -1;
         enabled = false;
       }
       enable(enabled);
@@ -357,6 +453,7 @@ class Animated_Staircase : public Usermod {
       minSegmentId = strip.getMainSegmentId();  // it may not be the best idea to start with main segment as it may not be the first one
       maxSegmentId = strip.getLastActiveSegmentId() + 1;
       checkSensors();
+      updateProgress();
       if (on) autoPowerOff();
       updateSwipe();
     }
@@ -463,6 +560,12 @@ class Animated_Staircase : public Usermod {
       staircase[_togglePower]                   = togglePower;
       staircase[_topPIRorTrigger_pin_invert]    = topAPinInvert;
       staircase[_bottomPIRorTrigger_pin_invert] = bottomAPinInvert;
+      staircase[_positionTrigger_pin]           = positionTriggerPin;
+      staircase[_positionEcho_pin]              = positionEchoPin;
+      staircase[_positionSensorAtTop]           = positionSensorAtTop;
+      staircase[_stairsLength]                  = stairsLength;
+      staircase[_stepsAhead]                    = stepsAhead;
+      staircase[_inviteTime]                    = invite_time_ms / 1000;
       DEBUG_PRINTLN("Staircase config saved.");
     }
 
@@ -480,6 +583,8 @@ class Animated_Staircase : public Usermod {
       int8_t oldTopBPin = topEchoPin;
       int8_t oldBottomAPin = bottomPIRorTriggerPin;
       int8_t oldBottomBPin = bottomEchoPin;
+      int8_t oldPositionAPin = positionTriggerPin;
+      int8_t oldPositionBPin = positionEchoPin;
      
       JsonObject top = root[_name];
       if (top.isNull()) {
@@ -513,6 +618,16 @@ class Animated_Staircase : public Usermod {
 
       togglePower = top[_togglePower] | togglePower;  // staircase toggles power on/off
 
+      positionTriggerPin  = top[_positionTrigger_pin] | positionTriggerPin;
+      positionEchoPin     = top[_positionEcho_pin] | positionEchoPin;
+      positionSensorAtTop = top[_positionSensorAtTop] | positionSensorAtTop;
+      stairsLength = top[_stairsLength] | stairsLength;
+      stairsLength = min(400,max(50,(int)stairsLength));    // sensor range is 4m (a lag of 24ms may be expected)
+      stepsAhead   = top[_stepsAhead] | stepsAhead;
+      stepsAhead   = min(50,max(0,(int)stepsAhead));
+      invite_time_ms = top[_inviteTime] | invite_time_ms/1000;
+      invite_time_ms = min(900,max(1,(int)invite_time_ms)) * 1000; // min 1s, max 15min
+
       DEBUG_PRINT(FPSTR(_name));
       if (!initDone) {
         // first run: reading from cfg.json
@@ -526,17 +641,21 @@ class Animated_Staircase : public Usermod {
             (oldTopAPin != topPIRorTriggerPin) ||
             (oldTopBPin != topEchoPin) ||
             (oldBottomAPin != bottomPIRorTriggerPin) ||
-            (oldBottomBPin != bottomEchoPin)) {
+            (oldBottomBPin != bottomEchoPin) ||
+            (oldPositionAPin != positionTriggerPin) ||
+            (oldPositionBPin != positionEchoPin)) {
           changed = true;
           PinManager::deallocatePin(oldTopAPin, PinOwner::UM_AnimatedStaircase);
           PinManager::deallocatePin(oldTopBPin, PinOwner::UM_AnimatedStaircase);
           PinManager::deallocatePin(oldBottomAPin, PinOwner::UM_AnimatedStaircase);
           PinManager::deallocatePin(oldBottomBPin, PinOwner::UM_AnimatedStaircase);
+          PinManager::deallocatePin(oldPositionAPin, PinOwner::UM_AnimatedStaircase);
+          PinManager::deallocatePin(oldPositionBPin, PinOwner::UM_AnimatedStaircase);
         }
         if (changed) setup();
       }
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[_togglePower].isNull();
+      return !top[_inviteTime].isNull();
     }
 
     /*
@@ -559,6 +678,12 @@ class Animated_Staircase : public Usermod {
       uiDomString += "<i class=\"icons ";
       uiDomString += enabled ? "on" : "off";
       uiDomString += "\">&#xe08f;</i></button>";
+      if (hasPositionSensor()) {
+        // helps to find the right stairs length
+        uiDomString += " ";
+        uiDomString += positionCm;
+        uiDomString += " cm";
+      }
       infoArr.add(uiDomString);
     }
 };

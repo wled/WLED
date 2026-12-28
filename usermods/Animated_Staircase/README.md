@@ -7,6 +7,8 @@ PIR or ultrasonic sensors at the top and bottom of your stairs to:
 - Switch off the steps after you, in the direction of the last detected movement.
 - Always switch on when one of the sensors detects movement, even if an effect
   is still running. It can gracefully handle multiple people on the stairs.
+- Optionally follow the person and only light the steps already walked plus a few steps ahead,
+  see [Following the person](#following-the-person-with-a-position-sensor).
 
 The Animated Staircase can be controlled by the WLED API. Change settings such as
 speed, on/off time and distance by sending an HTTP request, see below.
@@ -102,6 +104,33 @@ When an ultrasonic sensor is enabled you can enter maximum detection distance in
 distances creates delays in the WLED software, _might_ introduce timing hiccups in your animation or
 a less responsive web interface. It is therefore advised to keep the detection distance as short as possible.
 
+### Following the person with a position sensor
+
+By default the whole staircase lights up when somebody enters it. With an additional ultrasonic sensor
+(e.g. HC-SR04) looking along the stairs, the light follows the person instead. The sensors at the top and
+bottom are still needed to start the animation.
+
+Mount the position sensor at the top or bottom of the stairs, in line with the stairs, so that it can see a person on
+every step. Then change these settings on the _Usermod_ Settings page:
+
+| Setting                | Description                                                                   | Default |
+|------------------------|-------------------------------------------------------------------------------|---------|
+| positionTrigger_pin    | Trigger pin of the position sensor, -1 to light up the whole staircase        | -1      |
+| positionEcho_pin       | Echo pin of the position sensor                                               | -1      |
+| position-sensor-at-top | Enable if the sensor is mounted at the top, disable if it is at the bottom    | true    |
+| stairs-length-cm       | Distance from the sensor to a person on the furthest step (50 - 400)          | 300     |
+| steps-ahead            | Number of steps to light up ahead of the person                               | 3       |
+| invite-time-s          | Time after which the light goes off again if nobody steps onto the stairs     | 7       |
+
+To find the right `stairs-length-cm`, set it to 400, stand on the furthest step and read the measured distance on the
+_Info_ page. The distance is only measured while the staircase is lit. Use a value slightly above it, but
+below the distance to the wall or floor behind the stairs, otherwise the staircase never counts as empty.
+
+- The light goes off shortly after the person has left the stairs at the other end, without waiting for the on time.
+- The whole staircase lights up if several people walk at the same time and the sensor cannot see the one in front,
+  or if somebody turns around.
+- The measurement can delay WLED by up to 24 ms at 400 cm, less with a shorter length. It is only active while the staircase is lit.
+
 ### Animation triggering through the API
 
 In addition to activation by one of the stair sensors, you can also trigger the animation manually
@@ -132,6 +161,10 @@ Have fun with this usermod
 Modifications @blazoncek
 
 ## Change log
+
+2026-12
+
+- Added optional position sensor to follow the person on the stairs.
 
 2021-04
 
