@@ -94,9 +94,11 @@ class RelayBlindsUsermod : public Usermod {
       pinsAllocated = false;
     }
 
-    // switch to changed settings, any running pulse is ended
+    // switch to changed settings, ends a running pulse if pins, polarity or enabled state changed
     void applySettings() {
       settingsChanged = false; // reset first, so that another change in the meantime is not missed
+      // nothing to do if the relays are in use with the same settings, e.g. if only another usermod was changed
+      if (pinsAllocated && enabled && pins[0] == relayPins[0] && pins[1] == relayPins[1] && activeHigh == relayActiveHigh) return;
       deinitPins();
       initPins();
       if (pinsAllocated) userVar0 = 0; // do not run a command that was sent before the relays were available
