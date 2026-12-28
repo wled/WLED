@@ -1,0 +1,7 @@
+{
+  "name": "ST7789_display",
+  "build": { "libArchive": false },
+  "dependencies": {
+    "TFT_eSPI_compat": "*"
+  }
+}

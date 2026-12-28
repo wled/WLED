@@ -1,64 +1,64 @@
-# Using the ST7789 TFT IPS 240x240 pixel color display with ESP32 boards
+# ST7789 TFT IPS color display for ESP32 boards
 
-This usermod enables display of the following:
+This usermod shows the status of WLED on an ST7789 SPI display. It was made for 240x240 pixel displays and also supports smaller ones, such as the 240x135 pixel display of the LILYGO TTGO T-Display board.
 
-* Current date and time;
-* Network SSID;
-* IP address;
-* WiFi signal strength;
-* Brightness;
-* Selected effect;
-* Selected palette;
-* Effect speed and intensity;
-* Estimated current in mA;
+| | 240x240 and larger | Smaller displays |
+|---|---|---|
+| Network SSID and IP address (password in AP mode) | ✅ | ✅ |
+| Brightness | ✅ | ✅ |
+| Selected effect and palette | ✅ | ✅ |
+| Estimated current in mA (requires the correct LED type in LED preferences) | ✅ | ✅ |
+| Current date and time (if NTP is enabled) | ✅ | |
+| WiFi signal strength | ✅ | |
+| Effect speed and intensity | ✅ | |
+
+The backlight turns off after 5 minutes without a change and turns on again with the next change.
 
 ## Hardware
 
-***
+240x240 display module:
+
 ![Hardware](images/ST7789_Guide.jpg)
 
-## Library used
+[TTGO T-Display](https://github.com/Xinyuan-LilyGO/TTGO-T-Display):
 
-[Bodmer/TFT_eSPI](https://github.com/Bodmer/TFT_eSPI)
+![TTGO T-Display](images/ttgo_hardware1.png)
 
 ## Setup
 
-***
+Copy `platformio_override.ini.sample` to the root folder of the project and rename it to `platformio_override.ini`. It contains one environment for the TTGO T-Display and one for a generic ESP32 board with a 240x240 display module. Build the one you need, for example with `pio run -e esp32dev_tdisplay`.
 
-### Platformio.ini changes
+The display type and its pins are set at compile time. There are two ways to do this:
 
+* `custom_display_setup` with the path to a setup file. This can be one of the [setup files included in the TFT_eSPI library](https://github.com/Bodmer/TFT_eSPI/tree/master/User_Setups) or your own.
+* `build_flags`, together with `-D USER_SETUP_LOADED=1`. Adjust the pins in the `esp32dev_st7789_240x240` example to your wiring. Leave out `TFT_CS` or `TFT_BL` if your display does not have this pin.
 
-In the `platformio.ini` file, you must change the environment setup to build for just the esp32dev platform as follows:
+If a pin of the display is already in use, the display stays off and a note is shown on the Info page.
 
-Add the following lines to section:
+### TTGO T-Display
 
-```ini
-default_envs = esp32dev
-build_flags = ${common.build_flags_esp32}
-  -D USERMOD_ST7789_DISPLAY
-    -DUSER_SETUP_LOADED=1
-    -DST7789_DRIVER=1
-    -DTFT_WIDTH=240
-    -DTFT_HEIGHT=240
-    -DCGRAM_OFFSET=1
-    -DTFT_MOSI=21
-    -DTFT_SCLK=22
-    -DTFT_DC=27
-    -DTFT_RST=26
-    -DTFT_BL=14
-    -DLOAD_GLCD=1
-    ;optional for WROVER
-    ;-DCONFIG_SPIRAM_SUPPORT=1
-```
+* The display uses GPIO 4, 5, 16, 18, 19 and 23. GPIO 16 is the default LED pin of WLED on ESP32, so the sample environment uses GPIO 2 for the LEDs instead. If WLED was installed on the board before, check the LED pin in the LED preferences.
+* GPIO 35 is set up as the button. This is the button on the right side of the USB connector when the connector points downwards. It can be configured in the Time & Macros settings, for example to cycle through presets.
 
-Save the `platformio.ini` file.  Once saved, the required library files should be automatically downloaded for modifications in a later step.
+## Settings
 
-### TFT_eSPI Library Adjustments
+These options are available in Config > Usermods:
 
-If you are not using PlatformIO, you need to modify a file in the `TFT_eSPI` library. If you followed the directions to modify and save the `platformio.ini` file above, the `Setup24_ST7789.h` file can be found in the `/.pio/libdeps/esp32dev/TFT_eSPI/User_Setups/` folder.
+* `enabled` - enable or disable the display
+* `rotation` - orientation of the display in steps of 90°, 0 to 3. If the text is upside down, add or subtract 2
+* `timeout-min` - minutes without a change until the backlight turns off, 0 to keep it on
 
-Edit `Setup_ST7789.h` file and uncomment and change GPIO pin numbers in lines containing `TFT_MOSI`, `TFT_SCLK`, `TFT_RST`, `TFT_DC`.
+The pins are only shown for information, they can not be changed here.
 
-Modify the `User_Setup_Select.h` by uncommenting the line containing `#include <User_Setups/Setup24_ST7789.h>` and commenting out the line containing `#include <User_Setup.h>`.
+## Enclosure for the TTGO T-Display
 
-If your display uses the backlight enable pin, add this definition: #define TFT_BL with backlight enable GPIO number.
+A 3D printed case by `spiff72` for the board with a level shifter, a buck regulator and a DC power jack:
+
+![Enclosure](images/ttgo-tdisplay-enclosure1a.png)
+![Enclosure](images/ttgo-tdisplay-enclosure2a.png)
+![Enclosure](images/ttgo-tdisplay-enclosure3a.png)
+![Enclosure](images/ttgo-tdisplay-enclosure4a.png)
+
+## Library used
+
+[Bodmer/TFT_eSPI](https://github.com/Bodmer/TFT_eSPI), included through `lib/TFT_eSPI_compat`

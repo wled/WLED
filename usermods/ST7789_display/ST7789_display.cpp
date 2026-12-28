@@ -5,44 +5,46 @@
 #include <TFT_eSPI.h>
 #include <SPI.h>
 
-#ifndef USER_SETUP_LOADED
-    #ifndef ST7789_DRIVER
-        #error Please define ST7789_DRIVER
-    #endif
-    #ifndef TFT_WIDTH
-        #error Please define TFT_WIDTH
-    #endif
-    #ifndef TFT_HEIGHT
-        #error Please define TFT_HEIGHT
-    #endif
-    #ifndef TFT_DC
-        #error Please define TFT_DC
-    #endif
-    #ifndef TFT_RST
-        #error Please define TFT_RST
-    #endif
-    #ifndef TFT_CS
-        #error Please define TFT_CS
-    #endif
-    #ifndef LOAD_GLCD
-        #error Please define LOAD_GLCD
-    #endif
+// The display is configured at compile time, either with custom_display_setup or with build flags (see README.md)
+#if !defined(ST7789_DRIVER) && !defined(ST7789_2_DRIVER)
+    #error Please set custom_display_setup or define ST7789_DRIVER
+#endif
+#ifndef TFT_WIDTH
+    #error Please define TFT_WIDTH
+#endif
+#ifndef TFT_HEIGHT
+    #error Please define TFT_HEIGHT
+#endif
+#ifndef LOAD_GLCD
+    #error Please define LOAD_GLCD
+#endif
+// Pins that are not used by the display
+#ifndef TFT_MISO
+    #define TFT_MISO -1
+#endif
+#ifndef TFT_CS
+    #define TFT_CS -1
+#endif
+#ifndef TFT_DC
+    #define TFT_DC -1
+#endif
+#ifndef TFT_RST
+    #define TFT_RST -1
 #endif
 #ifndef TFT_BL
     #define TFT_BL -1
 #endif
+#ifndef TFT_BACKLIGHT_ON
+    #define TFT_BACKLIGHT_ON HIGH
+#endif
 
-#define USERMOD_ID_ST7789_DISPLAY 97
-
-TFT_eSPI tft = TFT_eSPI(TFT_WIDTH, TFT_HEIGHT); // Invoke custom library
+static TFT_eSPI tft = TFT_eSPI(TFT_WIDTH, TFT_HEIGHT); // Invoke custom library
 
 // Extra char (+1) for null
 #define LINE_BUFFER_SIZE          20
 
 // How often we are redrawing screen
 #define USER_LOOP_REFRESH_RATE_MS 1000
-
-extern int getSignalQuality(int rssi);
 
 
 //class name. Use something descriptive and leave the ": public Usermod" part :)
@@ -51,9 +53,13 @@ class St7789DisplayUsermod : public Usermod {
     //Private class members. You can declare variables and functions only accessible to your usermod here
     unsigned long lastTime = 0;
     bool enabled = true;
+    bool settingsChanged = false; // apply changed settings in loop(), as they are not saved from the main task
+    bool ready = false;     // pins are allocated and the display is initialized
+    uint8_t rotation = (TFT_WIDTH < TFT_HEIGHT) ? 3 : 0; // use landscape orientation on non-square displays
+    uint8_t timeoutMin = 5; // turn off the display after this many minutes without a change, 0 = never
 
     bool displayTurnedOff = false;
-    long lastRedraw = 0;
+    unsigned long lastRedraw = 0;
     // needRedraw marks if redraw is required to prevent often redrawing.
     bool needRedraw = true;
     // Next variables hold the previous known values to determine if redraw is required.
@@ -67,10 +73,60 @@ class St7789DisplayUsermod : public Usermod {
     uint8_t knownMinute = 99;
     uint8_t knownHour = 99;
 
-    const uint8_t tftcharwidth = 19;  // Number of chars that fit on screen with text size set to 2
-    long lastUpdate = 0;
+    static constexpr uint8_t CHAR_WIDTH = 12;  // Width of a char in pixels with text size set to 2
+    static constexpr uint8_t MAX_COLUMNS = 19; // Maximum number of chars per line, must be less than LINE_BUFFER_SIZE
+    static constexpr int16_t FULL_LAYOUT_SIZE = 240; // Minimum display width and height for the layout with clock
+    unsigned long lastUpdate = 0;
 
-    void center(String &line, uint8_t width) {
+    static constexpr const char* _name     = "ST7789";
+    static constexpr const char* _enabled  = "enabled";
+    static constexpr const char* _rotation = "rotation";
+    static constexpr const char* _timeout  = "timeout-min";
+
+    // Number of chars that fit on a line with text size set to 2
+    static uint8_t getColumns() {
+      return min((int)MAX_COLUMNS, tft.width() / CHAR_WIDTH);
+    }
+
+    // True if the display is large enough for the layout with clock
+    static bool useFullLayout() {
+      return tft.width() >= FULL_LAYOUT_SIZE && tft.height() >= FULL_LAYOUT_SIZE;
+    }
+
+    static String getSsid() {
+      return apActive ? String(apSSID) : WiFi.SSID();
+    }
+
+    static IPAddress getIp() {
+      return apActive ? IPAddress(4, 3, 2, 1) : WLEDNetwork.localIP();
+    }
+
+    // Switch the backlight, if there is one
+    void setBacklight(bool on) {
+      if (TFT_BL >= 0) digitalWrite(TFT_BL, on ? TFT_BACKLIGHT_ON : !TFT_BACKLIGHT_ON);
+      displayTurnedOff = !on;
+    }
+
+    // Apply settings that were changed while running
+    void applySettings() {
+      settingsChanged = false;
+      if (!ready) {
+        setup(); // usermod was disabled or the pins were not available before
+        return;
+      }
+      tft.setRotation(rotation);
+      tft.fillScreen(TFT_BLACK);
+      setBacklight(enabled);
+      needRedraw = true;
+    }
+
+    // Shorten the SSID to the display width, a `~` char at the end indicates that it is longer than our display
+    static String fitSsid(const String &ssid, uint8_t columns) {
+      if (ssid.length() <= columns) return ssid;
+      return ssid.substring(0, columns-1) + '~';
+    }
+
+    static void center(String &line, uint8_t width) {
       int len = line.length();
       if (len<width) for (byte i=(width-len)/2; i>0; i--) line = ' ' + line;
       for (byte i=line.length(); i<width; i++) line += ' ';
@@ -109,7 +165,7 @@ class St7789DisplayUsermod : public Usermod {
                 showHour -= 12;
                 isAM = false;
             } else {
-                isAM = true;
+                isAM = (showHour < 12);
             }
         }
 
@@ -126,113 +182,10 @@ class St7789DisplayUsermod : public Usermod {
         //else         tft.print(lineBuffer);
     }
 
-  public:
-    //Functions called by WLED
-
-    /*
-     * setup() is called once at boot. WiFi is not yet connected at this point.
-     * You can use it to initialize variables, sensors or similar.
-     */
-    void setup() override
-    {
-        PinManagerPinType spiPins[] = { { spi_mosi, true }, { spi_miso, false}, { spi_sclk, true } };
-        if (!PinManager::allocateMultiplePins(spiPins, 3, PinOwner::HW_SPI)) { enabled = false; return; }
-        PinManagerPinType displayPins[] = { { TFT_CS, true}, { TFT_DC, true}, { TFT_RST, true }, { TFT_BL, true } };
-        if (!PinManager::allocateMultiplePins(displayPins, sizeof(displayPins)/sizeof(PinManagerPinType), PinOwner::UM_FourLineDisplay)) {
-            PinManager::deallocateMultiplePins(spiPins, 3, PinOwner::HW_SPI);
-            enabled = false;
-            return;
-        }
-
-        tft.init();
-        tft.setRotation(0);  //Rotation here is set up for the text to be readable with the port on the left. Use 1 to flip.
-        tft.fillScreen(TFT_BLACK);
-        tft.setTextColor(TFT_RED);
-        tft.setCursor(60, 100);
-        tft.setTextDatum(MC_DATUM);
-        tft.setTextSize(2);
-        tft.print("Loading...");
-        if (TFT_BL >= 0) 
-        {
-            pinMode(TFT_BL, OUTPUT); // Set backlight pin to output mode
-            digitalWrite(TFT_BL, HIGH); // Turn backlight on.
-        }
-    }
-
-    /*
-     * connected() is called every time the WiFi is (re)connected
-     * Use it to initialize network interfaces
-     */
-    void connected() override {
-      //Serial.println("Connected to WiFi!");
-    }
-
-    /*
-     * loop() is called continuously. Here you can check for events, read sensors, etc.
-     *
-     * Tips:
-     * 1. You can use "if (WLED_CONNECTED)" to check for a successful network connection.
-     *    Additionally, "if (WLED_MQTT_CONNECTED)" is available to check for a connection to an MQTT broker.
-     *
-     * 2. Try to avoid using the delay() function. NEVER use delays longer than 10 milliseconds.
-     *    Instead, use a timer check as shown here.
-     */
-    void loop() override {
+    // Layout with clock for displays with at least 240x240 pixels
+    void drawFullLayout() {
         char buff[LINE_BUFFER_SIZE];
-
-        // Check if we time interval for redrawing passes.
-        if (millis() - lastUpdate < USER_LOOP_REFRESH_RATE_MS)
-        {
-            return;
-        }
-        lastUpdate = millis();
-  
-        // Turn off display after 5 minutes with no change.
-        if (!displayTurnedOff && millis() - lastRedraw > 5*60*1000)
-        {
-            if (TFT_BL >= 0) digitalWrite(TFT_BL, LOW); // Turn backlight off. 
-            displayTurnedOff = true;
-        } 
-
-        // Check if values which are shown on display changed from the last time.
-        if ((((apActive) ? String(apSSID) : WiFi.SSID()) != knownSsid) ||
-            (knownIp != (apActive ? IPAddress(4, 3, 2, 1) : WLEDNetwork.localIP())) ||
-            (knownBrightness != bri) ||
-            (knownEffectSpeed != strip.getMainSegment().speed) ||
-            (knownEffectIntensity != strip.getMainSegment().intensity) ||
-            (knownMode != strip.getMainSegment().mode) ||
-            (knownPalette != strip.getMainSegment().palette))
-        {
-            needRedraw = true;
-        }
-
-        if (!needRedraw)
-        {
-            return;
-        }
-        needRedraw = false;
-    
-        if (displayTurnedOff)
-        {
-            digitalWrite(TFT_BL, HIGH); // Turn backlight on.
-            displayTurnedOff = false;
-        }
-        lastRedraw = millis();
-
-        // Update last known values.
-        #if defined(ESP8266)
-            knownSsid = apActive ? WiFi.softAPSSID() : WiFi.SSID();
-        #else
-            knownSsid = WiFi.SSID();
-        #endif
-        knownIp = apActive ? IPAddress(4, 3, 2, 1) : WLEDNetwork.localIP();
-        knownBrightness = bri;
-        knownMode = strip.getMainSegment().mode;
-        knownPalette = strip.getMainSegment().palette;
-        knownEffectSpeed = strip.getMainSegment().speed;
-        knownEffectIntensity = strip.getMainSegment().intensity;
-
-        tft.fillScreen(TFT_BLACK);
+        const uint8_t columns = getColumns();
 
         showTime();
 
@@ -241,10 +194,8 @@ class St7789DisplayUsermod : public Usermod {
         // Wifi name
         tft.setTextColor(TFT_GREEN);
         tft.setCursor(0, 60);
-        String line = knownSsid.substring(0, tftcharwidth-1);
-        // Print `~` char to indicate that SSID is longer, than our display
-        if (knownSsid.length() > tftcharwidth) line = line.substring(0, tftcharwidth-1) + '~';
-        center(line, tftcharwidth);
+        String line = fitSsid(knownSsid, columns);
+        center(line, columns);
         tft.print(line.c_str());
 
         // Print AP IP and password in AP mode or knownIP if AP not active.
@@ -261,7 +212,7 @@ class St7789DisplayUsermod : public Usermod {
         {
             tft.setCursor(0, 84);
             line = knownIp.toString();
-            center(line, tftcharwidth);
+            center(line, columns);
             tft.print(line.c_str());
             // percent brightness
             tft.setCursor(0, 120);
@@ -287,19 +238,19 @@ class St7789DisplayUsermod : public Usermod {
         // mode name
         tft.setTextColor(TFT_CYAN);
         tft.setCursor(0, 144);
-        char lineBuffer[tftcharwidth+1];
-        extractModeName(knownMode, JSON_mode_names, lineBuffer, tftcharwidth);
+        char lineBuffer[LINE_BUFFER_SIZE];
+        extractModeName(knownMode, JSON_mode_names, lineBuffer, columns);
         tft.print(lineBuffer);
 
         // palette name
         tft.setTextColor(TFT_YELLOW);
         tft.setCursor(0, 168);
-        extractModeName(knownPalette, JSON_palette_names, lineBuffer, tftcharwidth);
+        extractModeName(knownPalette, JSON_palette_names, lineBuffer, columns);
         tft.print(lineBuffer);
 
         tft.setCursor(0, 192);
         tft.setTextColor(TFT_SILVER);
-        sprintf_P(buff, "FX  Spd:%3d Int:%3d", effectSpeed, effectIntensity);
+        snprintf_P(buff, sizeof(buff), "FX  Spd:%3d Int:%3d", knownEffectSpeed, knownEffectIntensity);
         tft.print(buff);
 
         // Fifth row with estimated mA usage
@@ -312,6 +263,171 @@ class St7789DisplayUsermod : public Usermod {
         tft.print("mA");
     }
 
+    // Layout for smaller displays, e.g. 240x135 pixels on the TTGO T-Display
+    void drawCompactLayout() {
+        char lineBuffer[LINE_BUFFER_SIZE];
+        const uint8_t columns = getColumns();
+
+        tft.setTextSize(2);
+        tft.setTextColor(TFT_WHITE);
+
+        // First row with Wifi name
+        tft.setCursor(1, 1);
+        tft.print(fitSsid(knownSsid, columns));
+
+        // Second row with IP
+        tft.setCursor(1, 24);
+        tft.print(knownIp);
+
+        // Third row with AP password in AP mode or brightness if AP not active.
+        tft.setCursor(1, 46);
+        if (apActive) {
+            tft.print("Pass:");
+            tft.print(apPass);
+        } else {
+            tft.print("Bri: ");
+            tft.print((((int)bri*100)/255));
+            tft.print("%");
+        }
+
+        // Fourth row with mode name
+        tft.setCursor(1, 68);
+        extractModeName(knownMode, JSON_mode_names, lineBuffer, columns);
+        tft.print(lineBuffer);
+
+        // Fifth row with palette name
+        tft.setCursor(1, 90);
+        extractModeName(knownPalette, JSON_palette_names, lineBuffer, columns);
+        tft.print(lineBuffer);
+
+        // Sixth row with estimated mA usage
+        tft.setCursor(1, 112);
+        // Print estimated milliamp usage (must specify the LED type in LED prefs for this to be a reasonable estimate).
+        tft.print(BusManager::currentMilliamps());
+        tft.print("mA");
+    }
+
+  public:
+    //Functions called by WLED
+
+    /*
+     * setup() is called once at boot. WiFi is not yet connected at this point.
+     * You can use it to initialize variables, sensors or similar.
+     */
+    void setup() override
+    {
+        settingsChanged = false;
+        if (!enabled || ready) return;
+
+        // The display uses the pins set at compile time, not the global SPI pins from the usermod settings
+        PinManagerPinType spiPins[] = { { TFT_MOSI, true }, { TFT_MISO, false}, { TFT_SCLK, true } };
+        if (!PinManager::allocateMultiplePins(spiPins, 3, PinOwner::HW_SPI)) return;
+        PinManagerPinType displayPins[] = { { TFT_CS, true}, { TFT_DC, true}, { TFT_RST, true }, { TFT_BL, true } };
+        if (!PinManager::allocateMultiplePins(displayPins, sizeof(displayPins)/sizeof(PinManagerPinType), PinOwner::UM_ST7789Display)) {
+            PinManager::deallocateMultiplePins(spiPins, 3, PinOwner::HW_SPI);
+            return;
+        }
+
+        tft.init();
+        tft.setRotation(rotation);
+        tft.setTextWrap(false);
+        tft.fillScreen(TFT_BLACK);
+        tft.setTextColor(TFT_RED);
+        tft.setTextDatum(MC_DATUM);
+        tft.setTextSize(2);
+        tft.drawString("Loading...", tft.width()/2, tft.height()/2);
+        if (TFT_BL >= 0) 
+        {
+            pinMode(TFT_BL, OUTPUT); // Set backlight pin to output mode
+        }
+        setBacklight(true); // Turn backlight on.
+        needRedraw = true;
+        ready = true;
+    }
+
+    /*
+     * connected() is called every time the WiFi is (re)connected
+     * Use it to initialize network interfaces
+     */
+    void connected() override {
+      //Serial.println("Connected to WiFi!");
+    }
+
+    /*
+     * loop() is called continuously. Here you can check for events, read sensors, etc.
+     *
+     * Tips:
+     * 1. You can use "if (WLED_CONNECTED)" to check for a successful network connection.
+     *    Additionally, "if (WLED_MQTT_CONNECTED)" is available to check for a connection to an MQTT broker.
+     *
+     * 2. Try to avoid using the delay() function. NEVER use delays longer than 10 milliseconds.
+     *    Instead, use a timer check as shown here.
+     */
+    void loop() override {
+        if (settingsChanged) applySettings();
+        if (!ready || !enabled) return;
+
+        // Check if we time interval for redrawing passes.
+        if (millis() - lastUpdate < USER_LOOP_REFRESH_RATE_MS)
+        {
+            return;
+        }
+        lastUpdate = millis();
+
+        // Turn off display after the configured time with no change.
+        if (!displayTurnedOff && timeoutMin > 0 && millis() - lastRedraw > timeoutMin*60*1000UL)
+        {
+            setBacklight(false); // Turn backlight off.
+        }
+
+        const Segment &mainseg = strip.getMainSegment();
+        // Check if values which are shown on display changed from the last time.
+        if ((getSsid() != knownSsid) ||
+            (knownIp != getIp()) ||
+            (knownBrightness != bri) ||
+            (knownEffectSpeed != mainseg.speed) ||
+            (knownEffectIntensity != mainseg.intensity) ||
+            (knownMode != mainseg.mode) ||
+            (knownPalette != mainseg.palette))
+        {
+            needRedraw = true;
+        }
+
+        // The clock has to be updated every minute, but this does not keep the display turned on.
+        bool clockChanged = false;
+        if (!displayTurnedOff && ntpEnabled && useFullLayout())
+        {
+            updateLocalTime();
+            clockChanged = minute(localTime) != knownMinute;
+        }
+
+        if (!needRedraw && !clockChanged)
+        {
+            return;
+        }
+
+        if (needRedraw)
+        {
+            if (displayTurnedOff) setBacklight(true); // Turn backlight on.
+            lastRedraw = millis();
+        }
+        needRedraw = false;
+
+        // Update last known values.
+        knownSsid = getSsid();
+        knownIp = getIp();
+        knownBrightness = bri;
+        knownMode = mainseg.mode;
+        knownPalette = mainseg.palette;
+        knownEffectSpeed = mainseg.speed;
+        knownEffectIntensity = mainseg.intensity;
+
+        tft.fillScreen(TFT_BLACK);
+
+        if (useFullLayout()) drawFullLayout();
+        else                 drawCompactLayout();
+    }
+
     /*
      * addToJsonInfo() can be used to add custom entries to the /json/info part of the JSON API.
      * Creating an "u" object allows you to add custom key/value pairs to the Info section of the WLED web UI.
@@ -322,8 +438,10 @@ class St7789DisplayUsermod : public Usermod {
       JsonObject user = root["u"];
       if (user.isNull()) user = root.createNestedObject("u");
 
-      JsonArray lightArr = user.createNestedArray("ST7789"); //name
-      lightArr.add(enabled?"installed":F("disabled")); //unit
+      JsonArray lightArr = user.createNestedArray(_name); //name
+      if (!enabled)    lightArr.add("disabled");
+      else if (!ready) lightArr.add("pins already in use");
+      else             lightArr.add(displayTurnedOff ? "off" : "on");
     }
 
 
@@ -364,7 +482,11 @@ class St7789DisplayUsermod : public Usermod {
      */
     void addToConfig(JsonObject& root) override
     {
-      JsonObject top = root.createNestedObject("ST7789");
+      JsonObject top = root.createNestedObject(_name);
+      top[_enabled] = enabled;
+      top[_rotation] = rotation;
+      top[_timeout] = timeoutMin;
+      // the pins are set at compile time, they are only included to mark them as used on the settings pages
       JsonArray pins = top.createNestedArray("pin");
       pins.add(TFT_CS);
       pins.add(TFT_DC);
@@ -374,11 +496,13 @@ class St7789DisplayUsermod : public Usermod {
     }
 
 
-    void appendConfigData() override {
-      oappend("addInfo('ST7789:pin[]',0,'','SPI CS');");
-      oappend("addInfo('ST7789:pin[]',1,'','SPI DC');");
-      oappend("addInfo('ST7789:pin[]',2,'','SPI RST');");
-      oappend("addInfo('ST7789:pin[]',3,'','SPI BL');");
+    void appendConfigData(Print& settingsScript) override {
+      settingsScript.print("addInfo('ST7789:rotation',1,'(0-3)');");
+      settingsScript.print("addInfo('ST7789:timeout-min',1,'min. (0 = always on)');");
+      settingsScript.print("addInfo('ST7789:pin[]',0,'(set at compile time)','SPI CS');");
+      settingsScript.print("addInfo('ST7789:pin[]',1,'(set at compile time)','SPI DC');");
+      settingsScript.print("addInfo('ST7789:pin[]',2,'(set at compile time)','SPI RST');");
+      settingsScript.print("addInfo('ST7789:pin[]',3,'(set at compile time)','SPI BL');");
     }
 
     /*
@@ -391,9 +515,16 @@ class St7789DisplayUsermod : public Usermod {
      */
     bool readFromConfig(JsonObject& root) override
     {
-      //JsonObject top = root["top"];
-      //userVar0 = top["great"] | 42; //The value right of the pipe "|" is the default value in case your setting was not present in cfg.json (e.g. first boot)
-      return true;
+      JsonObject top = root[_name];
+      if (top.isNull()) return false; // use defaults
+
+      bool configComplete = getJsonValue(top[_enabled], enabled);
+      configComplete &= getJsonValue(top[_rotation], rotation);
+      configComplete &= getJsonValue(top[_timeout], timeoutMin);
+      rotation &= 0x03;
+
+      settingsChanged = true;
+      return configComplete;
     }
 
 
@@ -410,5 +541,5 @@ class St7789DisplayUsermod : public Usermod {
    //Your usermod will remain compatible as it does not need to implement all methods from the Usermod base class!
 };
 
-static name. st7789_display;
+static St7789DisplayUsermod st7789_display;
 REGISTER_USERMOD(st7789_display);

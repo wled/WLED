@@ -1,0 +1,30 @@
+[platformio]
+default_envs = esp32dev_tdisplay, esp32dev_st7789_240x240
+
+# LILYGO TTGO T-Display (ESP32 with 135x240 display)
+[env:esp32dev_tdisplay]
+extends = env:esp32dev
+custom_usermods = ${env:esp32dev.custom_usermods} ST7789_display
+# display type and pins, this file is part of the TFT_eSPI library
+custom_display_setup = User_Setups/Setup25_TTGO_T_Display.h
+build_flags = ${common.build_flags} ${esp32_idf_V5.build_flags} -D WLED_RELEASE_NAME=\"ESP32_T-Display\"
+  -DARDUINO_USB_CDC_ON_BOOT=0
+  -D DATA_PINS=2  ;; the default LED pin 16 is used by the display
+  -D BTNPIN=35    ;; button on the right side of the USB connector
+
+# generic ESP32 board with a 240x240 display module
+[env:esp32dev_st7789_240x240]
+extends = env:esp32dev
+custom_usermods = ${env:esp32dev.custom_usermods} ST7789_display
+build_flags = ${env:esp32dev.build_flags}
+  -D USER_SETUP_LOADED=1
+  -D ST7789_DRIVER=1
+  -D TFT_WIDTH=240
+  -D TFT_HEIGHT=240
+  -D CGRAM_OFFSET=1
+  -D TFT_MOSI=21
+  -D TFT_SCLK=22
+  -D TFT_DC=27
+  -D TFT_RST=26
+  -D TFT_BL=14
+  -D LOAD_GLCD=1
