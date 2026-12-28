@@ -28,7 +28,7 @@ A simple `presets.json` file is available. This makes the relay actions controll
 These options are available in Config > Usermods:
 
 * `enabled` - enable or disable the usermod
-* `pin` - GPIOs of the up and down relays, `-1` if unused. The defaults are 4 (up) and 5 (down). Check that these are suitable for your board, or set your own defaults with `-D RELAY_BLINDS_PIN_UP=x` and `-D RELAY_BLINDS_PIN_DOWN=y`
+* `pin` - GPIOs of the up and down relays, `-1` if unused (default). Set these to match your wiring before use, or set your own defaults at compile time with `-D RELAY_BLINDS_PIN_UP=x` and `-D RELAY_BLINDS_PIN_DOWN=y`. The previous v1 version of this usermod used 4 (up) and 5 (down)
 * `pulse-ms` - how long the relay is active, 50 to 10000 ms
 * `active-high` - off (default): the pin is pulled low to activate the relay and left floating otherwise. On: the pin is driven high to activate the relay and low otherwise
 

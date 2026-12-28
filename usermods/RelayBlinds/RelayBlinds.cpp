@@ -5,12 +5,12 @@
  * Triggered via userVar0 (HTTP API &U0=): 1 = down, 2 (or any other non-zero value) = up
  */
 
-// default pins, can be changed in usermod settings
+// default pins (-1 = not set), can be changed in usermod settings
 #ifndef RELAY_BLINDS_PIN_UP
-  #define RELAY_BLINDS_PIN_UP 4
+  #define RELAY_BLINDS_PIN_UP -1
 #endif
 #ifndef RELAY_BLINDS_PIN_DOWN
-  #define RELAY_BLINDS_PIN_DOWN 5
+  #define RELAY_BLINDS_PIN_DOWN -1
 #endif
 
 class RelayBlindsUsermod : public Usermod {
