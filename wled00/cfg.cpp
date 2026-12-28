@@ -713,7 +713,7 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
 
 #ifdef WLED_ENABLE_SYSLOG
   JsonObject if_syslog = interfaces["syslog"];
-  CJSON(syslogEnabled, if_syslog["en"]);
+  syslogEnabled = if_syslog["en"] | syslogEnabled.load();
   char newSyslogHost[sizeof(syslogHost)];
   strlcpy(newSyslogHost, syslogHost, sizeof(newSyslogHost));
   getStringFromJson(newSyslogHost, if_syslog[F("host")], sizeof(newSyslogHost));
@@ -1307,7 +1307,7 @@ void serializeConfig(JsonObject root) {
 
 #ifdef WLED_ENABLE_SYSLOG
   JsonObject if_syslog = interfaces.createNestedObject("syslog");
-  if_syslog["en"]    = syslogEnabled;
+  if_syslog["en"]    = syslogEnabled.load();
   if_syslog["host"]  = syslogHost;
   if_syslog["port"]  = syslogPort;
 #endif

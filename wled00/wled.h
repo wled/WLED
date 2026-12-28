@@ -195,6 +195,12 @@ using PSRAMDynamicJsonDocument = BasicJsonDocument<PSRAM_Allocator>;
 #define FASTLED_INTERNAL //remove annoying pragma messages
 #define USE_GET_MILLISECOND_TIMER
 
+// syslog replaces the network debug output, so only one of the two is built
+#if defined(WLED_ENABLE_SYSLOG) && defined(WLED_DEBUG_HOST)
+  #warning "WLED_ENABLE_SYSLOG and WLED_DEBUG_HOST are both set, WLED_DEBUG_HOST is ignored"
+  #undef WLED_DEBUG_HOST
+#endif
+
 #include "const.h"
 #ifndef WLED_DISABLE_ESPNOW
   #include <wled_espnow.h>
@@ -862,7 +868,8 @@ WLED_GLOBAL JsonDocument *pDoc _INIT(&gDoc);
   #ifndef WLED_SYSLOG_ENABLED_FEATURE
     #define WLED_SYSLOG_ENABLED_FEATURE true
   #endif
-  WLED_GLOBAL bool syslogEnabled _INIT(WLED_SYSLOG_ENABLED_FEATURE);
+  // atomic, because the web server task changes it while the sender reads it
+  WLED_GLOBAL std::atomic<bool> syslogEnabled _INIT_N(({WLED_SYSLOG_ENABLED_FEATURE})); // braces: "= x" needs C++17
   #ifndef WLED_SYSLOG_HOST
     #define WLED_SYSLOG_HOST ""
   #endif

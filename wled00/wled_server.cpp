@@ -895,6 +895,9 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #ifdef WLED_ENABLE_DMX
     else if (url.indexOf(  "dmx")   > 0) subPage = SUBPAGE_DMX;
 #endif
+#ifdef WLED_ENABLE_SYSLOG
+    else if (url.indexOf(F("syslog")) > 0) subPage = SUBPAGE_SYSLOG;
+#endif
     else if (url.indexOf(  "um")    > 0) subPage = SUBPAGE_UM;
 #ifndef WLED_DISABLE_2D
     else if (url.indexOf(  "2D")    > 0) subPage = SUBPAGE_2D;
@@ -942,6 +945,9 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
 #ifdef WLED_ENABLE_DMX
       case SUBPAGE_DMX    : strcpy_P(s, PSTR("DMX")); break;
 #endif
+#ifdef WLED_ENABLE_SYSLOG
+      case SUBPAGE_SYSLOG : strcpy_P(s, PSTR("Syslog")); break;
+#endif
       case SUBPAGE_UM     : strcpy_P(s, PSTR("Usermods")); break;
 #ifndef WLED_DISABLE_2D
       case SUBPAGE_2D     : strcpy_P(s, PSTR("2D")); break;
@@ -976,6 +982,9 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
     case SUBPAGE_SEC     :  content = PAGE_settings_sec;  len = PAGE_settings_sec_length;  break;
 #ifdef WLED_ENABLE_DMX
     case SUBPAGE_DMX     :  content = PAGE_settings_dmx;  len = PAGE_settings_dmx_length;  break;
+#endif
+#ifdef WLED_ENABLE_SYSLOG
+    case SUBPAGE_SYSLOG  :  content = PAGE_settings_syslog; len = PAGE_settings_syslog_length; break;
 #endif
     case SUBPAGE_UM      :  content = PAGE_settings_um;   len = PAGE_settings_um_length;   break;
 #ifndef WLED_DISABLE_OTA

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+	<title>Syslog Settings</title>
+	<style> html { visibility: hidden; } </style> <!-- prevent white & ugly display while loading, unhidden in loadResources() -->
+	<script>
+	// load common.js with retry on error
+	(function loadFiles() {
+		const l = document.createElement('script');
+		l.src = 'common.js';
+		l.onload = () => loadResources(['style.css'], S); // load style.css then call S()
+		l.onerror = () => setTimeout(loadFiles, 100);
+		document.head.appendChild(l);
+	})();
+	function S(){
+		getLoc();
+		loadJS(getURL('/settings/s.js?p=12'), false); // If we set async false, file is loaded and executed, then next statement is processed
+		if (loc) d.Sf.action = getURL('/settings/syslog');
+	}
+	</script>
+</head>
+<body>
+<form id="form_s" name="Sf" method="post">
+<div class="toprow">
+<button type="button" onclick="B()">Back</button><button type="submit">Save</button><hr>
+</div>
+<h2>Syslog</h2>
+<i>Sends the debug output to a syslog server over UDP.</i><br><br>
+Enable Syslog: <input type="checkbox" name="SL_en"><br>
+Host: <input type="text" name="SL_host" maxlength="32"><br>
+Port: <input type="number" name="SL_port" class="d5" min="1" max="65535" required><br>
+<hr><button type="button" onclick="B()">Back</button><button type="submit">Save</button>
+</form>
+</body>
+</html>

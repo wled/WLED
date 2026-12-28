@@ -377,7 +377,7 @@ bool deserializeState(JsonObject root, byte callMode, byte presetId)
     // Only a real change of "debug" is saved: this runs for every state request,
     // and writing cfg.json each time wears the flash.
     if (!root[F("debug")].isNull()) {
-      bool newSyslogEnabled = root[F("debug")] | syslogEnabled;
+      bool newSyslogEnabled = root[F("debug")] | syslogEnabled.load();
       if (newSyslogEnabled != syslogEnabled) {
         syslogEnabled = newSyslogEnabled;
         configNeedsWrite = true;

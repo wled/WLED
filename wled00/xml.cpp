@@ -216,6 +216,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
   #ifdef WLED_ENABLE_DMX // include only if DMX is enabled
     settingsScript.print(F("gId('dmxbtn').style.display='';"));
   #endif
+  #ifdef WLED_ENABLE_SYSLOG // include only if syslog is enabled
+    settingsScript.print(F("gId('syslogbtn').style.display='';"));
+  #endif
   }
 
   if (subPage == SUBPAGE_WIFI)
@@ -646,12 +649,6 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     #endif
     printSetFormValue(settingsScript,PSTR("BD"),serialBaud);
 
-    #ifdef WLED_ENABLE_SYSLOG
-    printSetFormCheckbox(settingsScript,PSTR("SL_en"), syslogEnabled);     // enable/disable
-    printSetFormValue   (settingsScript,PSTR("SL_host"), syslogHost);      // host
-    printSetFormValue   (settingsScript,PSTR("SL_port"), syslogPort);      // port
-    #endif
-
     #ifndef WLED_ENABLE_ADALIGHT
     settingsScript.print(F("toggle('Serial');"));
     #endif
@@ -764,6 +761,15 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     printSetFormIndex(settingsScript,PSTR("CH13"),DMXFixtureMap[12]);
     printSetFormIndex(settingsScript,PSTR("CH14"),DMXFixtureMap[13]);
     printSetFormIndex(settingsScript,PSTR("CH15"),DMXFixtureMap[14]);
+  }
+  #endif
+
+  #ifdef WLED_ENABLE_SYSLOG
+  if (subPage == SUBPAGE_SYSLOG)
+  {
+    printSetFormCheckbox(settingsScript,PSTR("SL_en"),syslogEnabled);
+    printSetFormValue(settingsScript,PSTR("SL_host"),syslogHost);
+    printSetFormValue(settingsScript,PSTR("SL_port"),syslogPort);
   }
   #endif
 

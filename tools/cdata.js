@@ -386,6 +386,12 @@ writeChunks(
       filter: "html-minify",
     },
     {
+      file: "settings_syslog.htm",
+      name: "PAGE_settings_syslog",
+      method: "gzip",
+      filter: "html-minify",
+    },
+    {
       file: "settings_ui.htm",
       name: "PAGE_settings_ui",
       method: "gzip",
