@@ -1,4 +1,5 @@
 #include "wled.h"
+#include <atomic>
 
 /*
  * Pulses one of two relays to "push" the up / down buttons of a window blinds motor controller.
@@ -24,20 +25,24 @@ class RelayBlindsUsermod : public Usermod {
     static constexpr const char* _pulseMs    = "pulse-ms";
     static constexpr const char* _activeHigh = "active-high";
 
+    // settings, may be changed by the web server task at any time
     bool enabled = true;
-    bool initDone = false;
-    bool pinsAllocated = false;
     bool activeHigh = false;
     uint16_t pulseMs = 500;
     int8_t pins[2] = {RELAY_BLINDS_PIN_UP, RELAY_BLINDS_PIN_DOWN}; // up, down
+    std::atomic<bool> settingsChanged{false}; // set after changing settings, they are applied in loop()
 
+    // relay state, only changed from the main task
+    bool pinsAllocated = false;
+    bool relayActiveHigh = false;   // polarity in use
+    int8_t relayPins[2] = {-1, -1}; // allocated pins: up, down
     int8_t activePin = -1;        // pin of the relay that is currently pulsed, -1 if none
     unsigned long pulseStart = 0;
 
     // put a relay pin into its idle state (active-low relays are released by floating the pin)
     void releasePin(int8_t pin) const {
       if (pin < 0) return;
-      if (activeHigh) {
+      if (relayActiveHigh) {
         pinMode(pin, OUTPUT);
         digitalWrite(pin, LOW);
       } else {
@@ -53,10 +58,11 @@ class RelayBlindsUsermod : public Usermod {
 
     // start pulsing a relay, ends a pulse on the other relay first so that both are never active at once
     void startPulse(int8_t pin) {
-      if (pin < 0 || pin == activePin) return;
+      if (pin == activePin) return;
       endPulse();
+      if (pin < 0) return; // no relay for this direction
       pinMode(pin, OUTPUT);
-      digitalWrite(pin, activeHigh ? HIGH : LOW);
+      digitalWrite(pin, relayActiveHigh ? HIGH : LOW);
       activePin = pin;
       pulseStart = millis();
     }
@@ -64,20 +70,23 @@ class RelayBlindsUsermod : public Usermod {
     // allocate pins and set relays to idle
     void initPins() {
       if (!enabled || pinsAllocated) return;
-      if (pins[0] < 0 && pins[1] < 0) return;
-      if (pins[0] == pins[1] || !PinManager::allocateMultiplePins(pins, 2, PinOwner::UM_Unspecified, true)) {
+      relayPins[0] = pins[0];
+      relayPins[1] = pins[1];
+      relayActiveHigh = activeHigh;
+      if (relayPins[0] < 0 && relayPins[1] < 0) return;
+      if (relayPins[0] == relayPins[1] || !PinManager::allocateMultiplePins(relayPins, 2, PinOwner::UM_Unspecified, true)) {
         DEBUG_PRINTLN("RelayBlinds: pin allocation failed.");
         return;
       }
       pinsAllocated = true;
-      for (int8_t pin : pins) releasePin(pin);
+      for (int8_t pin : relayPins) releasePin(pin);
     }
 
     // stop any pulse and give the pins back
     void deinitPins() {
       if (!pinsAllocated) return;
       endPulse();
-      for (int8_t pin : pins) {
+      for (int8_t pin : relayPins) {
         if (pin < 0) continue;
         pinMode(pin, INPUT);
         PinManager::deallocatePin(pin, PinOwner::UM_Unspecified);
@@ -85,17 +94,26 @@ class RelayBlindsUsermod : public Usermod {
       pinsAllocated = false;
     }
 
+    // switch to changed settings, any running pulse is ended
+    void applySettings() {
+      settingsChanged = false; // reset first, so that another change in the meantime is not missed
+      deinitPins();
+      initPins();
+      if (pinsAllocated) userVar0 = 0; // do not run a command that was sent before the relays were available
+    }
+
   public:
     void setup() override {
+      settingsChanged = false;
       initPins();
-      initDone = true;
     }
 
     void loop() override {
-      if (!enabled || !pinsAllocated) return;
+      if (settingsChanged) applySettings();
+      if (!pinsAllocated) return;
 
       if (userVar0) {
-        startPulse(userVar0 == 1 ? pins[1] : pins[0]);
+        startPulse(userVar0 == 1 ? relayPins[1] : relayPins[0]);
         userVar0 = 0;
       }
 
@@ -129,9 +147,6 @@ class RelayBlindsUsermod : public Usermod {
       JsonObject top = root[_name];
       if (top.isNull()) return false; // use defaults
 
-      // pins and polarity may change, so release everything with the old settings first
-      if (initDone) deinitPins();
-
       bool configComplete = getJsonValue(top[_enabled], enabled);
       configComplete &= getJsonValue(top[_pin][0], pins[0]);
       configComplete &= getJsonValue(top[_pin][1], pins[1]);
@@ -139,7 +154,7 @@ class RelayBlindsUsermod : public Usermod {
       configComplete &= getJsonValue(top[_activeHigh], activeHigh);
       pulseMs = constrain(pulseMs, MIN_PULSE_MS, MAX_PULSE_MS);
 
-      if (initDone) initPins();
+      settingsChanged = true; // apply in loop(), as this may be called from the web server task
       return configComplete;
     }
 };
