@@ -63,12 +63,12 @@ De-prioritize unless explicitly introduced by a PR:
 
 ### FW1: Unsafe buffer operations
 - **Severity**: CRITICAL
-- Flag `strcpy`, `sprintf`, unchecked memory access (`memcpy`, `memmove`, `memcmp`, `strcmp`, `strlen`), unchecked pointer arithmetic.
+- Flag `strcpy`, `sprintf`, unchecked memory access (`memcpy`, `memmove`, `memcmp`, `memccpy`, `strcmp`, `strlen`, and `..._P` variants), unchecked pointer arithmetic.
 - Require explicit bounds checks and length validation.
-- Prefer bounded alternatives for string operations (`strnlen`, `strncmp`, `strncpy`, `strlcpy`, `snprintf`).
+- Prefer bounded alternatives for string operations (`strnlen`, `strncmp`, `strncpy`, `strlcpy`, `snprintf`, or `..._P` variants).
+- Always use `memmove` when the source and target ranges may overlap. Using `memcpy` on overlapping ranges results in undefined behaviour.
 - Treat a finding against FW1 as **suggestion** only when the operation is provably bounded
   and both the destination capacity and copied/compared length are known safe.
-   and both the destination capacity and copied/compared length are known safe.
 
 ### FW2: Format-string injection
 - **Severity**: CRITICAL
@@ -87,6 +87,7 @@ De-prioritize unless explicitly introduced by a PR:
 ### FW5: Missing auth checks on state-changing endpoints (where auth is feasible)
 - **Severity**: CRITICAL
 - HTTP/JSON and other control paths that support auth must enforce configured auth policy.
+- Do not flag the HTTP endpoint `/reset` as state-changing. This endpoint triggers a reboot, causing a short interruption without loss of user data.
 - Do not flag standards-based UDP multicast/broadcast paths solely for lacking authentication when authentication is not defined in the protocol specification.
 
 ### FW6: Fail-open behavior after parse or allocation errors

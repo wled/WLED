@@ -1,6 +1,33 @@
 var d=document;
 var loc = false, locip, locproto = "http:";
 
+// Development build warning banner, shown on every page that loads common.js.
+// Pages can opt out (e.g. because their layout assumes the viewport starts at y=0)
+// by setting `window.__noDevBanner = true` before common.js loads.
+// Skipped inside iframes since the embedding page already shows its own banner.
+(function devBanner() {
+	if (window.__noDevBanner) return;
+	try { if (window.self !== window.top) return; } catch (e) { return; } // cross-origin iframe, be safe and skip
+	function add() {
+		if (d.getElementById('devBanner')) return;
+		var css = d.createElement('style');
+		css.textContent =
+			'#devBanner{position:fixed;top:0;left:0;right:0;height:24px;line-height:24px;'+
+			'background:repeating-linear-gradient(45deg,#a90,#a90 10px,#222 10px,#222 20px);'+
+			'color:#fff;font:bold 11px/24px Helvetica,Verdana,sans-serif;letter-spacing:.5px;'+
+			'text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'+
+			'padding:0 6px;box-sizing:border-box;z-index:20000;text-shadow:0 1px 2px #000;}'+
+			'body{padding-top:24px !important;}';
+		d.head.appendChild(css);
+		var b = cE('div');
+		b.id = 'devBanner';
+		b.textContent = '⚠ DEVELOPMENT BUILD — WORK IN PROGRESS — NOT FOR PRODUCTION USE';
+		d.body.insertBefore(b, d.body.firstChild);
+	}
+	if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', add);
+	else add();
+})();
+
 function H(pg="")   { window.open("https://kno.wled.ge/"+pg); }
 function GH()       { window.open("https://github.com/wled-dev/WLED"); }
 function gId(c)     { return d.getElementById(c); } // getElementById
@@ -52,12 +79,12 @@ function tooltip(cont=null) {
 	});
 };
 // sequential loading of external resources (JS or CSS) with retry, calls init() when done
-function loadResources(files, init) {
-	let i = 0;
+function loadResources(files, init, retries = 10) {
+	let i = 0, tries = 0;
 	const loadNext = () => {
 		if (i >= files.length) {
+			d.documentElement.style.visibility = 'visible'; // make page visible after all files are loaded if it was hidden (prevent ugly display)
 			if (init) {
-				d.documentElement.style.visibility = 'visible'; // make page visible after all files are loaded if it was hidden (prevent ugly display)
 				d.readyState === 'complete' ? init() : window.addEventListener('load', init);
 			}
 			return;
@@ -75,13 +102,27 @@ function loadResources(files, init) {
 			el.src = file;
 			d.head.appendChild(el);
 		}
-		el.onload = () => {	loadNext(); };
+		el.onload = () => { tries = 0; loadNext(); };
 		el.onerror = () => {
+			el.remove();
+			if (isCSS && ++tries > retries) { tries = 0; loadNext(); return; } // don't block page visibility/init forever if CSS stays unavailable
 			i--; // load this file again
 			setTimeout(loadNext, 100);
 		};
 	};
 	loadNext();
+}
+// Sequentially fetch JSON with retry on transient errors (e.g. 503 under low ESP8266 heap); returns null on 404 when optional
+async function fetchJSON(path, optional = false, retries = 5) {
+	for (let attempt = 0; !optional || attempt <= retries; attempt++) {
+		try {
+			const r = await fetch(getURL(path));
+			if (r.ok) return await r.json();
+			if (optional && r.status === 404) return null;
+		} catch {}
+		await new Promise(r => setTimeout(r, 300));
+	}
+	return null;
 }
 // https://www.educative.io/edpresso/how-to-dynamically-load-a-js-file-in-javascript
 function loadJS(FILE_URL, async = true, preGetV = undefined, postGetV = undefined) {
@@ -113,12 +154,14 @@ function getLoc() {
 			localStorage.setItem('locIp', locip);
 		}
 	} else {
-		// detect reverse proxy
-		let path = l.pathname;
-		let paths = path.slice(1,path.endsWith('/')?-1:undefined).split("/");
-		if (paths.length > 1) paths.pop(); // remove subpage (or "settings")
-		if (paths.length > 0 && paths[paths.length-1]=="settings") paths.pop(); // remove "settings"
-		if (paths.length > 1) {
+		// guess the base url if WLED is behind a reverse proxy
+		let paths = l.pathname.split("/").slice(1); // first is always empty
+		// This assumes /settings/* pages are the only nested getLoc() caller
+		// Needs to be revised if other nested pages are ever added (e.g. /tools/*)
+		let settingsIndex = paths.lastIndexOf("settings");
+		paths = paths.slice(0, settingsIndex); // if we don't have "settings", remove last entry (empty / or file)
+
+		if (paths.length > 0) {
 			locproto = l.protocol;
 			loc = true;
 			locip = l.hostname + (l.port ? ":" + l.port : "") + "/" + paths.join('/');
@@ -186,10 +229,10 @@ function connectWs(onOpen) {
 // start: start pixel index
 // len: number of pixels to send
 // colors: Uint8Array with RGB values (3*len bytes)
-function sendDDP(ws, start, len, colors) {
+function sendDDP(ws, start, len, colors, isESP8266=false) {
 	if (!colors || colors.length < len * 3) return false; // not enough color data
-	let maxDDPpx = 472; // must fit into one WebSocket frame of 1428 bytes, DDP header is 10+1 bytes -> 472 RGB pixels
-	//let maxDDPpx = 172; // ESP8266: must fit into one WebSocket frame of 528 bytes -> 172 RGB pixels TODO: add support for ESP8266?
+	 // data must fit into one WebSocket frame of 1428 bytes, DDP header is 10+1 bytes -> 472 RGB pixels (ESP8266: 528 bytes -> 172 RGB pixels)
+	let maxDDPpx = isESP8266 ? 172 : 472;
 	if (!ws || ws.readyState !== WebSocket.OPEN) return false;
 	// send in chunks of maxDDPpx
 	for (let i = 0; i < len; i += maxDDPpx) {
@@ -305,7 +348,7 @@ function makePinSelect(name, flags) {
 
 		let pInfo = d.pinsData && d.pinsData.find(p => p.p === j);
 		let used = j > -1 && pInfo && pInfo.a && j !== v;
-		let txt = j === -1 ? "unused" : `${j}`;
+		let txt = j === -1 ? ((flags & 4) && (!d.adc || d.adc.length === 0) ? "A0" : "unused") : `${j}`; // show A0 for analog pin on ESP8266
 		if (used) txt += ` (${getOwnerName(pInfo.o, pInfo.t, pInfo.n)})`;
 		// if (j > -1 && d.ro_gpio && d.ro_gpio.includes(j)) txt += " (R/O)"; // read only pins  note: removed as pin is not shown for outputs
 

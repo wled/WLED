@@ -93,7 +93,7 @@ class St7789DisplayUsermod : public Usermod {
         knownHour = hourCurrent;
 
         byte currentMonth = month(localTime);
-        sprintf_P(lineBuffer, PSTR("%s %2d "), monthShortStr(currentMonth), day(localTime));
+        sprintf_P(lineBuffer, "%s %2d ", monthShortStr(currentMonth), day(localTime));
         tft.setTextColor(TFT_SILVER);
         tft.setCursor(84, 0);
         tft.setTextSize(2);
@@ -113,7 +113,7 @@ class St7789DisplayUsermod : public Usermod {
             }
         }
 
-        sprintf_P(lineBuffer, PSTR("%2d:%02d"), (useAMPM ? showHour : hourCurrent), minuteCurrent);
+        sprintf_P(lineBuffer, "%2d:%02d", (useAMPM ? showHour : hourCurrent), minuteCurrent);
         tft.setTextColor(TFT_WHITE);
         tft.setTextSize(4);
         tft.setCursor(60, 24);
@@ -196,7 +196,7 @@ class St7789DisplayUsermod : public Usermod {
 
         // Check if values which are shown on display changed from the last time.
         if ((((apActive) ? String(apSSID) : WiFi.SSID()) != knownSsid) ||
-            (knownIp != (apActive ? IPAddress(4, 3, 2, 1) : Network.localIP())) ||
+            (knownIp != (apActive ? IPAddress(4, 3, 2, 1) : WLEDNetwork.localIP())) ||
             (knownBrightness != bri) ||
             (knownEffectSpeed != strip.getMainSegment().speed) ||
             (knownEffectIntensity != strip.getMainSegment().intensity) ||
@@ -225,7 +225,7 @@ class St7789DisplayUsermod : public Usermod {
         #else
             knownSsid = WiFi.SSID();
         #endif
-        knownIp = apActive ? IPAddress(4, 3, 2, 1) : WiFi.localIP();
+        knownIp = apActive ? IPAddress(4, 3, 2, 1) : WLEDNetwork.localIP();
         knownBrightness = bri;
         knownMode = strip.getMainSegment().mode;
         knownPalette = strip.getMainSegment().palette;
@@ -299,7 +299,7 @@ class St7789DisplayUsermod : public Usermod {
 
         tft.setCursor(0, 192);
         tft.setTextColor(TFT_SILVER);
-        sprintf_P(buff, PSTR("FX  Spd:%3d Int:%3d"), effectSpeed, effectIntensity);
+        sprintf_P(buff, "FX  Spd:%3d Int:%3d", effectSpeed, effectIntensity);
         tft.print(buff);
 
         // Fifth row with estimated mA usage
@@ -323,7 +323,7 @@ class St7789DisplayUsermod : public Usermod {
       if (user.isNull()) user = root.createNestedObject("u");
 
       JsonArray lightArr = user.createNestedArray("ST7789"); //name
-      lightArr.add(enabled?F("installed"):F("disabled")); //unit
+      lightArr.add(enabled?"installed":F("disabled")); //unit
     }
 
 
@@ -375,10 +375,10 @@ class St7789DisplayUsermod : public Usermod {
 
 
     void appendConfigData() override {
-      oappend(F("addInfo('ST7789:pin[]',0,'','SPI CS');"));
-      oappend(F("addInfo('ST7789:pin[]',1,'','SPI DC');"));
-      oappend(F("addInfo('ST7789:pin[]',2,'','SPI RST');"));
-      oappend(F("addInfo('ST7789:pin[]',3,'','SPI BL');"));
+      oappend("addInfo('ST7789:pin[]',0,'','SPI CS');");
+      oappend("addInfo('ST7789:pin[]',1,'','SPI DC');");
+      oappend("addInfo('ST7789:pin[]',2,'','SPI RST');");
+      oappend("addInfo('ST7789:pin[]',3,'','SPI BL');");
     }
 
     /*
