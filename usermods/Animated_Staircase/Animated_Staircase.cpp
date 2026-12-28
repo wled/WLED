@@ -193,6 +193,15 @@ class Animated_Staircase : public Usermod {
       }
     }
 
+    // Id of the first step. This is not the main segment, which can be any step and changes with the preset.
+    static byte getFirstActiveSegmentId() {
+      const int lastSegmentId = strip.getLastActiveSegmentId();
+      for (int i = 0; i < lastSegmentId; i++) {
+        if (strip.getSegment(i).isActive()) return i;
+      }
+      return lastSegmentId;
+    }
+
     void updateSegments() {
       for (int i = minSegmentId; i < maxSegmentId; i++) {
         Segment &seg = strip.getSegment(i);
@@ -455,7 +464,7 @@ class Animated_Staircase : public Usermod {
           pinMode(positionTriggerPin, OUTPUT);
           pinMode(positionEchoPin, INPUT);
         }
-        onIndex  = minSegmentId = strip.getMainSegmentId(); // it may not be the best idea to start with main segment as it may not be the first one
+        onIndex  = minSegmentId = getFirstActiveSegmentId();
         offIndex = maxSegmentId = strip.getLastActiveSegmentId() + 1;
 
         // shorten the strip transition time to be equal or shorter than segment delay
@@ -513,7 +522,7 @@ class Animated_Staircase : public Usermod {
 
     void loop() {
       if (!enabled || strip.isUpdating()) return;
-      minSegmentId = strip.getMainSegmentId();  // it may not be the best idea to start with main segment as it may not be the first one
+      minSegmentId = getFirstActiveSegmentId();
       maxSegmentId = strip.getLastActiveSegmentId() + 1;
       checkSensors();
       updateProgress();
