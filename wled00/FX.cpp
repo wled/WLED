@@ -4193,8 +4193,6 @@ static CRGB pacifica_one_layer(uint16_t i, const WLEDpalette& p, uint16_t cistar
 
 void mode_pacifica()
 {
-  uint32_t nowOld = strip.now;
-
   static const uint32_t pacifica_colors_1[16] PROGMEM =
     { 0x002229, 0x001E2F, 0x001934, 0x001938, 0x00143F, 0x001443, 0x00B047, 0x00B04C,  // note: palettes are gamma inverted using gamma 2.0 to get closer to pre 16.0 looks
       0x00004F, 0x000054, 0x000062, 0x00006F, 0x00007A, 0x000085, 0x47938A, 0x64D08E };
@@ -4219,7 +4217,9 @@ void mode_pacifica()
   // Each is incremented at a different speed, and the speeds vary over time.
   unsigned sCIStart1 = SEGENV.aux0, sCIStart2 = SEGENV.aux1, sCIStart3 = SEGENV.step & 0xFFFF, sCIStart4 = (SEGENV.step >> 16);
   uint32_t deltams = (FRAMETIME >> 2) + ((FRAMETIME * SEGMENT.speed) >> 7);
-  uint64_t deltat = (strip.now >> 2) + ((strip.now * SEGMENT.speed) >> 7);
+  uint64_t deltat = (strip.now >> 2) + (((uint64_t)strip.now * SEGMENT.speed) >> 7);
+  // temporarily override strip.now for beat function speed scaling
+  uint32_t properStripNow = strip.now;
   strip.now = deltat;
 
   unsigned speedfactor1 = beatsin16_t(3, 179, 269);
@@ -4266,7 +4266,7 @@ void mode_pacifica()
     SEGMENT.setPixelColor(i, c);
   }
 
-  strip.now = nowOld;
+  strip.now = properStripNow;
 }
 static const char _data_FX_MODE_PACIFICA[] PROGMEM = "Pacifica@!,Angle;;!;;pal=51";
 
@@ -8251,7 +8251,7 @@ void mode_2Doctopus() {
       for (int y = 0; y < rows; y++) {
         int dx = (x - C_X);
         int dy = (y - C_Y);
-        rMap[XY(x, y)].angle  = int(40.7436f * atan2_t(dy, dx));  // avoid 128*atan2()/PI
+        rMap[XY(x, y)].angle  = (atan2_16(dy, dx) + 128u) >> 8;
         rMap[XY(x, y)].radius = sqrtf(dx * dx + dy * dy) * mapp; //thanks Sutaburosu
       }
     }

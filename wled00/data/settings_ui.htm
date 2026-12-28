@@ -33,7 +33,7 @@
 			"segpwr": "Hide segment power &amp; brightness",
 			"segexp" : "Always expand first segment",
 			"css": "Enable custom CSS",
-			"hdays": "Enable custom Holidays list",
+			"hdays": "Disable seasonal backgrounds (use own list)",
 			"fxdef": "Use effect default parameters",
 			"on": "Power button preset override for On",
 			"off": "Power button preset override for Off",
@@ -272,7 +272,7 @@
 		</div>
 		<input id="theme_base" class="agi" style="display:none">
 		<span class="l"></span>: <input type="checkbox" id="comp_hdays" class="agi cb"><br>
-		<div id="holidays">Holidays: <input type="file" name="data2" accept=".json"> <input type="button" value="Upload" onclick="uploadFile(d.Sf.data2,'/holidays.json');"><br></div>
+		<div id="holidays">List (optional): <input type="file" name="data2" accept=".json"> <input type="button" value="Upload" onclick="uploadFile(d.Sf.data2,'/holidays.json');"><br></div>
 	</div>
 		<div id="toast"></div>
 		<hr><button type="button" onclick="cLS()">Clear local storage</button>

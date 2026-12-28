@@ -32,7 +32,7 @@ constexpr bool busTypeIsVirtual(uint8_t type)   { return (type >= TYPE_VIRTUAL_M
 constexpr bool busTypeIsHub75(uint8_t type)     { return (type >= TYPE_HUB75MATRIX_MIN && type <= TYPE_HUB75MATRIX_MAX); }
 constexpr bool busTypeIs16bit(uint8_t type)     { return type == TYPE_UCS8903 || type == TYPE_UCS8904 || type == TYPE_SM16825; }
 constexpr bool busTypeMustRefresh(uint8_t type) { return type == TYPE_TM1814 || type == TYPE_TM1815; }
-constexpr int  busTypeNumPWMPins(uint8_t type)  { return (type - 40); }
+constexpr int  busTypeNumPWMPins(uint8_t type)  { return max(1, min(OUTPUT_MAX_PINS, (type - 40))); } // never report more pins than BusConfig can handle
 
 constexpr size_t busTypeGetNumberOfPins(uint8_t type) {
   // credit @PaoloTK; for HUB75 the 5 slots store config params (panelW, panelH, chain, rows, cols), not GPIO pins

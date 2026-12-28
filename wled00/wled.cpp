@@ -117,8 +117,11 @@ void WLED::loop()
   handleAlexa();
   #endif
 
-  if (doCloseFile) {
+  // hold the JSON lock while closing: a request saving a preset could otherwise replace the file handle in the middle
+  // of close() (ESP8266: FS yields during flash writes, ESP32: requests are handled in another task).
+  if (doCloseFile && requestJSONBufferLock(JSON_LOCK_FILE_CLOSE, false)) { // do not wait for lock, retry next loop if taken
     closeFile();
+    releaseJSONBufferLock();
     yield();
   }
 
