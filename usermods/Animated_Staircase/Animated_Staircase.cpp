@@ -27,6 +27,7 @@ class Animated_Staircase : public Usermod {
     bool togglePower               = false; // toggle power on/off with staircase on/off
     bool topAPinInvert             = false; // invert output of top sensor
     bool bottomAPinInvert          = false; // invert output of bottom sensor
+    bool usePositionSensor         = false; // follow the person instead of lighting up the whole staircase
     int8_t positionTriggerPin      = -1;    // disabled, optional ultrasonic sensor looking along the stairs
     int8_t positionEchoPin         = -1;    // disabled
     bool positionSensorAtTop       = true;  // position sensor is mounted at the top or at the bottom of the stairs
@@ -122,6 +123,7 @@ class Animated_Staircase : public Usermod {
     static constexpr const char* _togglePower = "toggle-on-off";
     static constexpr const char* _topPIRorTrigger_pin_invert = "topPIRorTrigger_pin_invert";
     static constexpr const char* _bottomPIRorTrigger_pin_invert = "bottomPIRorTrigger_pin_invert";
+    static constexpr const char* _usePositionSensor = "usePositionSensor";
     static constexpr const char* _positionTrigger_pin = "positionTrigger_pin";
     static constexpr const char* _positionEcho_pin = "positionEcho_pin";
     static constexpr const char* _positionSensorAtTop = "position-sensor-at-top";
@@ -131,7 +133,7 @@ class Animated_Staircase : public Usermod {
     static constexpr const char* _positionSensorMqtt = "position-sensor-mqtt";
 
     // True if the light should follow the person on the stairs
-    bool hasPositionSensor() const { return positionTriggerPin >= 0 && positionEchoPin >= 0; }
+    bool hasPositionSensor() const { return usePositionSensor && positionTriggerPin >= 0 && positionEchoPin >= 0; }
 
     // True if the last measurement has seen somebody on the stairs
     bool isPersonVisible() const { return positionCm > 0 && positionCm < stairsLength; }
@@ -491,8 +493,8 @@ class Animated_Staircase : public Usermod {
         { topEchoPin, false },
         { bottomPIRorTriggerPin, useUSSensorBottom },
         { bottomEchoPin, false },
-        { positionTriggerPin, true },
-        { positionEchoPin, false },
+        { usePositionSensor ? positionTriggerPin : (int8_t)-1, true }, // keep the pins free while the sensor is not used
+        { usePositionSensor ? positionEchoPin : (int8_t)-1, false },
       };
       // NOTE: this *WILL* return TRUE if all the pins are set to -1.
       //       this is *BY DESIGN*.
@@ -592,11 +594,28 @@ class Animated_Staircase : public Usermod {
       }
     }
 
+    // Adds a script to the settings page that hides settings which are not used
     void appendConfigData() {
       //oappend(F("dd=addDropdown('staircase','selectfield');"));
       //oappend(F("addOption(dd,'1st value',0);"));
       //oappend(F("addOption(dd,'2nd value',1);"));
       //oappend(F("addInfo('staircase:selectfield',1,'additional info');"));  // 0 is field type, 1 is actual field
+      oappend("{let get=(n,i)=>d.getElementsByName('staircase:'+n)[i];" // 0 is field type, 1 is actual field
+        // box: moves settings (everything from the label to the line break) into a div
+        "let box=(...names)=>{let b=cE('div');for(let n of names){let next=get(n,0).previousSibling,e;"
+          "if(!b.parentNode)next.before(b);"
+          "do{e=next;next=e.nextSibling;b.append(e)}while(e.nodeName!='BR')}return b};"
+        // show: shows a box depending on a checkbox, now and whenever the checkbox changes
+        "let show=(c,b,test)=>{let update=()=>b.hidden=!test(c.checked);c.addEventListener('change',update);update()};"
+        "let pos=get('usePositionSensor',1);"
+        "if(pos){" // missing until the settings are saved for the first time
+          "show(pos,box('positionTrigger_pin','positionEcho_pin','position-sensor-at-top','stairs-length-cm','steps-ahead','invite-time-s','position-sensor-mqtt'),on=>on);"
+          "for(let [use,...names] of [['useTopUltrasoundSensor','topEcho_pin','top-dist-cm'],['useBottomUltrasoundSensor','bottomEcho_pin','bottom-dist-cm']]){"
+            "let us=get(use,1);"
+            "show(us,box(...names),on=>on);"
+            "show(pos,box(use),on=>!on||us.checked)" // usually PIR sensors with a position sensor, but never hide an active option
+          "}"
+        "}}");
     }
 
 
@@ -622,6 +641,7 @@ class Animated_Staircase : public Usermod {
       staircase[_togglePower]                   = togglePower;
       staircase[_topPIRorTrigger_pin_invert]    = topAPinInvert;
       staircase[_bottomPIRorTrigger_pin_invert] = bottomAPinInvert;
+      staircase[_usePositionSensor]             = usePositionSensor;
       staircase[_positionTrigger_pin]           = positionTriggerPin;
       staircase[_positionEcho_pin]              = positionEchoPin;
       staircase[_positionSensorAtTop]           = positionSensorAtTop;
@@ -646,6 +666,7 @@ class Animated_Staircase : public Usermod {
       int8_t oldTopBPin = topEchoPin;
       int8_t oldBottomAPin = bottomPIRorTriggerPin;
       int8_t oldBottomBPin = bottomEchoPin;
+      bool oldUsePositionSensor = usePositionSensor;
       int8_t oldPositionAPin = positionTriggerPin;
       int8_t oldPositionBPin = positionEchoPin;
      
@@ -681,6 +702,7 @@ class Animated_Staircase : public Usermod {
 
       togglePower = top[_togglePower] | togglePower;  // staircase toggles power on/off
 
+      usePositionSensor   = top[_usePositionSensor] | usePositionSensor;
       positionTriggerPin  = top[_positionTrigger_pin] | positionTriggerPin;
       positionEchoPin     = top[_positionEcho_pin] | positionEchoPin;
       positionSensorAtTop = top[_positionSensorAtTop] | positionSensorAtTop;
@@ -706,6 +728,7 @@ class Animated_Staircase : public Usermod {
             (oldTopBPin != topEchoPin) ||
             (oldBottomAPin != bottomPIRorTriggerPin) ||
             (oldBottomBPin != bottomEchoPin) ||
+            (oldUsePositionSensor != usePositionSensor) ||
             (oldPositionAPin != positionTriggerPin) ||
             (oldPositionBPin != positionEchoPin)) {
           changed = true;
@@ -719,7 +742,7 @@ class Animated_Staircase : public Usermod {
         if (changed) setup();
       }
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[_positionSensorMqtt].isNull();
+      return !top[_usePositionSensor].isNull();
     }
 
     /*

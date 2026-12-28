@@ -115,13 +115,17 @@ every step. Then change these settings on the _Usermod_ Settings page:
 
 | Setting                | Description                                                                   | Default |
 |------------------------|-------------------------------------------------------------------------------|---------|
-| positionTrigger_pin    | Trigger pin of the position sensor, -1 to light up the whole staircase        | -1      |
+| usePositionSensor      | Follow the person, disable to light up the whole staircase                    | false   |
+| positionTrigger_pin    | Trigger pin of the position sensor                                            | -1      |
 | positionEcho_pin       | Echo pin of the position sensor                                               | -1      |
-| position-sensor-at-top | Enable if the sensor is mounted at the top, disable if it is at the bottom    | true    |
+| position-sensor-at-top | Enable if the sensor is at the end with the last segment, disable otherwise   | true    |
 | stairs-length-cm       | Distance from the sensor to a person on the furthest step (50 - 400)          | 300     |
 | steps-ahead            | Number of steps to light up ahead of the person                               | 3       |
 | invite-time-s          | Time after which the light goes off again if nobody steps onto the stairs     | 7       |
 | position-sensor-mqtt   | Publish the distance and completed walks, see [MQTT](#mqtt)                   | false   |
+
+The page only shows settings that are in use. The other settings of the position sensor appear once `usePositionSensor` is
+enabled, and the options for ultrasonic sensors at the top and bottom are then hidden unless they are enabled.
 
 To find the right `stairs-length-cm`, set it to 400, stand on the furthest step and read the measured distance on the
 _Info_ page. The distance is only measured while the staircase is lit. Use a value slightly above it, but
