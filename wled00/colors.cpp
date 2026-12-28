@@ -190,33 +190,33 @@ CRGBPalette16 generateHarmonicRandomPalette(const CRGBPalette16 &basepalette)
 
   switch (type) {
     case 0: // analogous
-      harmonics[0] = basehue + hw_random8(21, 36);
-      harmonics[1] = basehue + hw_random8(7, 21);
-      harmonics[2] = basehue - hw_random8(7, 21);
+      harmonics[0] = basehue + hw_random8(30, 50);
+      harmonics[1] = basehue + hw_random8(10, 30);
+      harmonics[2] = basehue - hw_random8(10, 30);
       break;
 
     case 1: // triadic
-      harmonics[0] = basehue +  80 + hw_random8(11); // 120 degrees
-      harmonics[1] = basehue + 166 + hw_random8(11); // 240 degrees
-      harmonics[2] = basehue -   5 + hw_random8(11);
+      harmonics[0] = basehue +  78 + hw_random8(15); // 120 degrees
+      harmonics[1] = basehue + 164 + hw_random8(15); // 240 degrees
+      harmonics[2] = basehue -   7 + hw_random8(15);
       break;
 
     case 2: // split-complementary
-      harmonics[0] = basehue + 104 + hw_random8(7); // 150 degrees
-      harmonics[1] = basehue + 146 + hw_random8(7); // 210 degrees
-      harmonics[2] = basehue -   3 + hw_random8(7);
+      harmonics[0] = basehue + 102 + hw_random8(10); // 150 degrees
+      harmonics[1] = basehue + 145 + hw_random8(10); // 210 degrees
+      harmonics[2] = basehue -   5 + hw_random8(10);
       break;
 
     case 3: // square
-      harmonics[0] = basehue +  61 + hw_random8(7); //  90 degrees
-      harmonics[1] = basehue + 125 + hw_random8(7); // 180 degrees
-      harmonics[2] = basehue + 189 + hw_random8(7); // 270 degrees
+      harmonics[0] = basehue +  59 + hw_random8(10); //  90 degrees
+      harmonics[1] = basehue + 123 + hw_random8(10); // 180 degrees
+      harmonics[2] = basehue + 187 + hw_random8(10); // 270 degrees
      break;
 
     case 4: // tetradic
-      harmonics[0] = basehue +  57 + hw_random8(14); //  90 degrees
-      harmonics[1] = basehue + 121 + hw_random8(14); // 180 degrees
-      harmonics[2] = basehue -  11 + hw_random8(21);
+      harmonics[0] = basehue +  54 + hw_random8(20); //  90 degrees
+      harmonics[1] = basehue + 118 + hw_random8(20); // 180 degrees
+      harmonics[2] = basehue -  15 + hw_random8(30);
      break;
   }
 
