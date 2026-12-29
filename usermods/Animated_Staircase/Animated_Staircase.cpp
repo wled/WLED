@@ -591,19 +591,6 @@ class Animated_Staircase : public Usermod {
       if (bottomEchoPin         < 0) bottomEchoPin         = -1;
       if (positionTriggerPin    < 0) positionTriggerPin    = -1;
       if (positionEchoPin       < 0) positionEchoPin       = -1;
-      // The position sensor can't share a pin with another sensor, the pin manager does not check for pins used twice in one request.
-      // Only drop the position sensor in this case, the staircase still works without it.
-      if (usePositionSensor) {
-        const int8_t otherPins[] = {
-          topPIRorTriggerPin, useUSSensorTop ? topEchoPin : (int8_t)-1,
-          bottomPIRorTriggerPin, useUSSensorBottom ? bottomEchoPin : (int8_t)-1,
-        };
-        bool isPinShared = positionTriggerPin >= 0 && positionTriggerPin == positionEchoPin;
-        for (int8_t pin : otherPins) {
-          if (pin >= 0 && (pin == positionTriggerPin || pin == positionEchoPin)) isPinShared = true;
-        }
-        if (isPinShared) positionTriggerPin = positionEchoPin = -1;
-      }
       // allocate pins
       PinManagerPinType pins[6] = {
         { topPIRorTriggerPin, useUSSensorTop },
@@ -613,9 +600,24 @@ class Animated_Staircase : public Usermod {
         { usePositionSensor ? positionTriggerPin : (int8_t)-1, true }, // keep the pins free while the sensor is not used
         { usePositionSensor ? positionEchoPin : (int8_t)-1, false },
       };
+      // The position sensor can't share a pin with another sensor, the pin manager does not check for pins used twice in one request
+      const int8_t otherPins[] = {
+        topPIRorTriggerPin, useUSSensorTop ? topEchoPin : (int8_t)-1,
+        bottomPIRorTriggerPin, useUSSensorBottom ? bottomEchoPin : (int8_t)-1,
+      };
+      bool isPinShared = pins[4].pin >= 0 && pins[4].pin == pins[5].pin;
+      for (int8_t pin : otherPins) {
+        if (pin >= 0 && (pin == pins[4].pin || pin == pins[5].pin)) isPinShared = true;
+      }
       // NOTE: this *WILL* return TRUE if all the pins are set to -1.
       //       this is *BY DESIGN*.
-      if (!PinManager::allocateMultiplePins(pins, 6, PinOwner::UM_AnimatedStaircase)) {
+      bool isAllocated = !isPinShared && PinManager::allocateMultiplePins(pins, 6, PinOwner::UM_AnimatedStaircase);
+      if (!isAllocated && usePositionSensor) {
+        // The staircase also works without the position sensor, so try again with the other pins only
+        positionTriggerPin = positionEchoPin = -1;
+        isAllocated = PinManager::allocateMultiplePins(pins, 4, PinOwner::UM_AnimatedStaircase);
+      }
+      if (!isAllocated) {
         topPIRorTriggerPin = -1;
         topEchoPin = -1;
         bottomPIRorTriggerPin = -1;
