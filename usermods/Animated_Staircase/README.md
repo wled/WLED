@@ -133,7 +133,7 @@ below the distance to the wall or floor behind the stairs, otherwise the stairca
 
 - The light goes off shortly after the person has left the stairs at the other end, without waiting for the on time.
 - The whole staircase lights up if several people walk at the same time and the sensor cannot see the one in front,
-  or if somebody turns around.
+  if somebody turns around, or if the sensor loses sight of the person for more than two seconds.
 - The measurement can delay WLED by up to 24 ms at 400 cm, less with a shorter length. It is only active while the staircase is lit.
 
 ### Animation triggering through the API

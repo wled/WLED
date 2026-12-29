@@ -99,9 +99,13 @@ class Animated_Staircase : public Usermod {
     // The stairs count as empty when nobody was seen for this long
     static constexpr unsigned long STAIRS_EMPTY_MS = 2000;
 
+    // The sensor has lost sight of the person when nobody was seen for this long.
+    // Not shorter, because ultrasonic sensors often miss a person for a moment.
+    static constexpr unsigned long LOST_SIGHT_MS = 2000;
+
     // MQTT messages of the position sensor
-    unsigned int publishedCm          = 0;       // last published distance
-    unsigned long lastDistanceTime    = 0;       // time of the last distance message
+    unsigned int publishedCm          = 0;       // last distance that was sent successfully
+    unsigned long lastDistanceTime    = 0;       // time of the last attempt to send a distance
     const char* walkTopic             = nullptr; // topic of the last completed walk, until it is switched off again
     unsigned long lastWalkTime        = 0;       // time of the last completed walk
     static constexpr unsigned long DISTANCE_MESSAGE_MS = 500;  // minimum time between two distance messages
@@ -149,48 +153,51 @@ class Animated_Staircase : public Usermod {
 #endif
     }
 
-    // Publishes a message of the position sensor, topic is appended to the device topic
-    void publishPositionMqtt(const char* topic, const char* payload) {
+    // True if messages of the position sensor should be published
+    bool hasPositionMqtt() const { return enabled && positionSensorMqtt && hasPositionSensor(); }
+
+    // Publishes a message of the position sensor, topic is appended to the device topic.
+    // Returns false if the message could not be sent.
+    bool publishPositionMqtt(const char* topic, const char* payload) {
 #ifndef WLED_DISABLE_MQTT
-      if (!positionSensorMqtt || !WLED_MQTT_CONNECTED) return;
+      if (!WLED_MQTT_CONNECTED) return false;
       char subuf[MQTT_MAX_TOPIC_LEN + 20];
       snprintf_P(subuf, sizeof(subuf), "%s%s", mqttDeviceTopic, topic);
-      mqtt->publish(subuf, 0, false, payload);
+      return mqtt->publish(subuf, 0, false, payload) != 0;
+#else
+      return false;
 #endif
     }
 
-    // Publishes the distance if it has changed, 0 if nobody is on the stairs
+    // Publishes the distance if it has changed, 0 if nobody is on the stairs or the messages were switched off
     void publishDistance() {
       if ((millis() - lastDistanceTime) < DISTANCE_MESSAGE_MS) return;
       unsigned int distance = 0;
-      if (on && (millis() - lastSeenTime) <= STAIRS_EMPTY_MS) {
+      if (on && hasPositionMqtt() && (millis() - lastSeenTime) <= STAIRS_EMPTY_MS) {
         if (!isPersonVisible()) return; // just a lost echo
         distance = positionCm;
       }
       if (distance == publishedCm) return;
-      publishedCm = distance;
       lastDistanceTime = millis();
       char payload[12];
       snprintf_P(payload, sizeof(payload), "%u", distance);
-      publishPositionMqtt("/distance/0", payload);
+      if (publishPositionMqtt("/distance/0", payload)) publishedCm = distance; // otherwise try again later
     }
 
     // Publishes that somebody walked all the way up or down
     void publishWalk() {
-      if (walkTopic) publishPositionMqtt(walkTopic, "off");
+      if (!hasPositionMqtt()) return;
+      if (walkTopic && !publishPositionMqtt(walkTopic, "off")) return; // not connected, previous walk is still waiting
       walkTopic = swipe == SWIPE_UP ? "/motion/WentUp" : "/motion/WentDown";
       lastWalkTime = millis();
-      publishPositionMqtt(walkTopic, "on");
+      if (!publishPositionMqtt(walkTopic, "on")) walkTopic = nullptr; // too late after a reconnect, so don't try again
     }
 
-    // Publishes the messages of the position sensor that are due
+    // Publishes the messages of the position sensor that are due.
+    // Also resets the last messages after the position sensor was switched off.
     void updatePositionMqtt() {
-      if (!hasPositionSensor()) return;
       publishDistance();
-      if (walkTopic && (millis() - lastWalkTime) > WALK_MESSAGE_MS) {
-        publishPositionMqtt(walkTopic, "off");
-        walkTopic = nullptr;
-      }
+      if (walkTopic && (millis() - lastWalkTime) > WALK_MESSAGE_MS && publishPositionMqtt(walkTopic, "off")) walkTopic = nullptr;
     }
 
     // Id of the first step. This is not the main segment, which can be any step and changes with the preset.
@@ -200,6 +207,26 @@ class Animated_Staircase : public Usermod {
         if (strip.getSegment(i).isActive()) return i;
       }
       return lastSegmentId;
+    }
+
+    // Number of steps, gaps in the segment ids don't count
+    int countSteps() const {
+      int steps = 0;
+      for (int i = minSegmentId; i < maxSegmentId; i++) {
+        if (strip.getSegment(i).isActive()) steps++;
+      }
+      return steps;
+    }
+
+    // Returns the index where an on-swipe has to stop to light up this number of steps, starting where the person entered
+    int getSwipeLimit(int steps) const {
+      int index = swipe == SWIPE_UP ? minSegmentId : maxSegmentId;
+      const int lastIndex = swipe == SWIPE_UP ? maxSegmentId : minSegmentId;
+      while (steps > 0 && index != lastIndex) {
+        const int segmentId = swipe == SWIPE_UP ? index++ : --index;
+        if (strip.getSegment(segmentId).isActive()) steps--; // skip gaps
+      }
+      return index;
     }
 
     void updateSegments() {
@@ -345,13 +372,13 @@ class Animated_Staircase : public Usermod {
       if (!isPersonVisible()) return;
       if (wasVisible) lastSeenTime = millis();
 
-      int steps = maxSegmentId - minSegmentId;
+      int steps = countSteps();
       int step = positionCm * steps / stairsLength; // counted from the sensor
       if (positionSensorAtTop == (swipe == SWIPE_UP)) step = steps - 1 - step; // person walks towards the sensor
 
       if (MIN(step, lastStep) > progress) {
         progress = MIN(step, lastStep);
-        lastSwitchTime = millis(); // person is moving, keep the light on
+        lastSeenTime = lastSwitchTime = millis(); // person is moving, keep the light on
       } else if (lastStep >= 0 && MAX(step, lastStep) < progress - 1) {
         // Somebody is following and hides the first person from the sensor, or the person turned around: light up everything
         progress = steps - 1;
@@ -359,12 +386,14 @@ class Animated_Staircase : public Usermod {
       lastStep = step;
     }
 
+    // True if somebody is on the stairs, but the sensor can't see the person anymore
+    bool isPersonLost() const { return progress >= 0 && (millis() - lastSeenTime) > LOST_SIGHT_MS; }
+
     // Number of steps to light up, counted from the end where the person entered
     int stepsToLight() const {
-      int steps = maxSegmentId - minSegmentId;
-      // Somebody at the opposite end needs light as well
-      if (!hasPositionSensor() || exitReached) return steps;
-      return MIN(steps, MAX(progress, 0) + 1 + (int)stepsAhead);
+      // Somebody at the opposite end or out of sight needs light as well
+      if (!hasPositionSensor() || exitReached || isPersonLost()) return maxSegmentId - minSegmentId; // everything
+      return MAX(progress, 0) + 1 + (int)stepsAhead;
     }
 
     // True if the opposite end was reached and everybody has left the stairs
@@ -407,8 +436,8 @@ class Animated_Staircase : public Usermod {
           // Segments that are already on stay on.
           int firstIndex = minSegmentId;
           int lastIndex  = maxSegmentId;
-          if (swipe == SWIPE_UP) lastIndex = MIN(lastIndex, MAX(offIndex, minSegmentId + stepsToLight()));
-          else                   firstIndex = MAX(firstIndex, MIN(onIndex, maxSegmentId - stepsToLight()));
+          if (swipe == SWIPE_UP) lastIndex = MIN(lastIndex, MAX(offIndex, getSwipeLimit(stepsToLight())));
+          else                   firstIndex = MAX(firstIndex, MIN(onIndex, getSwipeLimit(stepsToLight())));
           onIndex  = MAX(firstIndex, onIndex - 1);
           offIndex = MIN(lastIndex, offIndex + 1);
         } else {
@@ -521,14 +550,15 @@ class Animated_Staircase : public Usermod {
     }
 
     void loop() {
-      if (!enabled || strip.isUpdating()) return;
+      if (strip.isUpdating()) return;
+      updatePositionMqtt(); // also needed when disabled, to reset the last messages
+      if (!enabled) return;
       minSegmentId = getFirstActiveSegmentId();
       maxSegmentId = strip.getLastActiveSegmentId() + 1;
       checkSensors();
       updateProgress();
       if (on) autoPowerOff();
       updateSwipe();
-      updatePositionMqtt();
     }
 
     uint16_t getId() { return USERMOD_ID_ANIMATED_STAIRCASE; }
