@@ -870,8 +870,10 @@ class Animated_Staircase : public Usermod {
           PinManager::deallocatePin(oldTopBPin, PinOwner::UM_AnimatedStaircase);
           PinManager::deallocatePin(oldBottomAPin, PinOwner::UM_AnimatedStaircase);
           PinManager::deallocatePin(oldBottomBPin, PinOwner::UM_AnimatedStaircase);
-          PinManager::deallocatePin(oldPositionAPin, PinOwner::UM_AnimatedStaircase);
-          PinManager::deallocatePin(oldPositionBPin, PinOwner::UM_AnimatedStaircase);
+          if (oldUsePositionSensor) { // not allocated otherwise
+            PinManager::deallocatePin(oldPositionAPin, PinOwner::UM_AnimatedStaircase);
+            PinManager::deallocatePin(oldPositionBPin, PinOwner::UM_AnimatedStaircase);
+          }
         }
         if (changed) setup();
         if (haAutodiscovery || oldHaAutodiscovery) nextDiscoveryEntity = 0; // add or remove entities
