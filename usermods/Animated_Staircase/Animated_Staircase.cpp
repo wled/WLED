@@ -32,7 +32,8 @@ class Animated_Staircase : public Usermod {
     int8_t positionEchoPin         = -1;    // disabled
     bool positionSensorAtTop       = true;  // position sensor is mounted at the top or at the bottom of the stairs
     unsigned int stairsLength      = 300;   // distance in cm from position sensor to the far end of the stairs
-    unsigned int stepsAhead        = 3;     // number of steps lit ahead of the person
+    unsigned int stepsAheadUp      = 3;     // number of steps lit ahead of a person walking up
+    unsigned int stepsAheadDown    = 3;     // number of steps lit ahead of a person walking down
     unsigned long invite_time_ms   = 7000;  // time for the light to stay on if nobody steps onto the stairs
     bool positionSensorMqtt        = false; // publish distance and completed walks via MQTT
 
@@ -132,7 +133,8 @@ class Animated_Staircase : public Usermod {
     static constexpr const char* _positionEcho_pin = "positionEcho_pin";
     static constexpr const char* _positionSensorAtTop = "position-sensor-at-top";
     static constexpr const char* _stairsLength = "stairs-length-cm";
-    static constexpr const char* _stepsAhead = "steps-ahead";
+    static constexpr const char* _stepsAheadUp = "steps-ahead-up";
+    static constexpr const char* _stepsAheadDown = "steps-ahead-down";
     static constexpr const char* _inviteTime = "invite-time-s";
     static constexpr const char* _positionSensorMqtt = "position-sensor-mqtt";
 
@@ -393,7 +395,7 @@ class Animated_Staircase : public Usermod {
     int stepsToLight() const {
       // Somebody at the opposite end or out of sight needs light as well
       if (!hasPositionSensor() || exitReached || isPersonLost()) return maxSegmentId - minSegmentId; // everything
-      return MAX(progress, 0) + 1 + (int)stepsAhead;
+      return MAX(progress, 0) + 1 + (int)(swipe == SWIPE_UP ? stepsAheadUp : stepsAheadDown);
     }
 
     // True if the opposite end was reached and everybody has left the stairs
@@ -648,7 +650,7 @@ class Animated_Staircase : public Usermod {
         "let show=(c,b,test)=>{let update=()=>b.hidden=!test(c.checked);c.addEventListener('change',update);update()};"
         "let pos=get('usePositionSensor',1);"
         "if(pos){" // missing until the settings are saved for the first time
-          "show(pos,box('positionTrigger_pin','positionEcho_pin','position-sensor-at-top','stairs-length-cm','steps-ahead','invite-time-s','position-sensor-mqtt'),on=>on);"
+          "show(pos,box('positionTrigger_pin','positionEcho_pin','position-sensor-at-top','stairs-length-cm','steps-ahead-up','steps-ahead-down','invite-time-s','position-sensor-mqtt'),on=>on);"
           "for(let [use,...names] of [['useTopUltrasoundSensor','topEcho_pin','top-dist-cm'],['useBottomUltrasoundSensor','bottomEcho_pin','bottom-dist-cm']]){"
             "let us=get(use,1);"
             "show(us,box(...names),on=>on);"
@@ -685,7 +687,8 @@ class Animated_Staircase : public Usermod {
       staircase[_positionEcho_pin]              = positionEchoPin;
       staircase[_positionSensorAtTop]           = positionSensorAtTop;
       staircase[_stairsLength]                  = stairsLength;
-      staircase[_stepsAhead]                    = stepsAhead;
+      staircase[_stepsAheadUp]                  = stepsAheadUp;
+      staircase[_stepsAheadDown]                = stepsAheadDown;
       staircase[_inviteTime]                    = invite_time_ms / 1000;
       staircase[_positionSensorMqtt]            = positionSensorMqtt;
       DEBUG_PRINTLN("Staircase config saved.");
@@ -747,8 +750,10 @@ class Animated_Staircase : public Usermod {
       positionSensorAtTop = top[_positionSensorAtTop] | positionSensorAtTop;
       stairsLength = top[_stairsLength] | stairsLength;
       stairsLength = min(400,max(50,(int)stairsLength));    // sensor range is 4m (a lag of 24ms may be expected)
-      stepsAhead   = top[_stepsAhead] | stepsAhead;
-      stepsAhead   = min(50,max(0,(int)stepsAhead));
+      stepsAheadUp   = top[_stepsAheadUp] | stepsAheadUp;
+      stepsAheadUp   = min(50,max(0,(int)stepsAheadUp));
+      stepsAheadDown = top[_stepsAheadDown] | stepsAheadDown;
+      stepsAheadDown = min(50,max(0,(int)stepsAheadDown));
       invite_time_ms = top[_inviteTime] | invite_time_ms/1000;
       invite_time_ms = min(900,max(1,(int)invite_time_ms)) * 1000; // min 1s, max 15min
       positionSensorMqtt = top[_positionSensorMqtt] | positionSensorMqtt;
@@ -781,7 +786,7 @@ class Animated_Staircase : public Usermod {
         if (changed) setup();
       }
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[_usePositionSensor].isNull();
+      return !top[_stepsAheadDown].isNull();
     }
 
     /*

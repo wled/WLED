@@ -120,7 +120,8 @@ every step. Then change these settings on the _Usermod_ Settings page:
 | positionEcho_pin       | Echo pin of the position sensor                                               | -1      |
 | position-sensor-at-top | Enable if the sensor is at the end with the last segment, disable otherwise   | true    |
 | stairs-length-cm       | Distance from the sensor to a person on the furthest step (50 - 400)          | 300     |
-| steps-ahead            | Number of steps to light up ahead of the person                               | 3       |
+| steps-ahead-up         | Number of steps to light up ahead of a person walking up                      | 3       |
+| steps-ahead-down       | Number of steps to light up ahead of a person walking down                    | 3       |
 | invite-time-s          | Time after which the light goes off again if nobody steps onto the stairs     | 7       |
 | position-sensor-mqtt   | Publish the distance and completed walks, see [MQTT](#mqtt)                   | false   |
 
