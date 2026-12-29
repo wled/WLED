@@ -605,13 +605,13 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
   #ifdef WLED_ENABLE_SYSLOG
   //SYSLOG
   case SUBPAGE_SYSLOG: {
-    syslogEnabled = request->hasArg(F("SL_en"));
-
     int port = request->arg(F("SL_port")).toInt();
     // only Syslog.begin() may change host and port, because the loop task may be
     // resolving or sending to them right now
     Syslog.begin(request->arg(F("SL_host")).c_str(), (port >= 1 && port <= 65535) ? port : syslogPort,
       syslogFacility, syslogSeverity, syslogProtocol);
+    // after begin(), so enabling syslog can't send to the previous host
+    syslogEnabled = request->hasArg(F("SL_en"));
 
     Syslog.setAppName("WLED");
   } break;
