@@ -176,6 +176,9 @@ These messages are published below the device topic. The last three need a
 
 If several people are on the stairs at the same time, only one walk is published after the last one has left.
 
+Messages are only sent when something changes and are not retained. After subscribing, or after a restart of Home Assistant,
+the state is therefore unknown until the next change.
+
 Enable `HA-autodiscovery` on the _Usermod_ Settings page to add these sensors to Home Assistant automatically, using its
 [MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery). Disabling it removes them again.
 
