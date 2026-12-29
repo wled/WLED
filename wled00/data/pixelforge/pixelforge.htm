@@ -649,21 +649,21 @@ function renderTools() {
 		h += `<div class="ed active" style="margin-bottom:10px; border-radius:20px; text-align:left;">
 			<div style="display:flex; justify-content:space-between;">
 				<h3>${esc(t.name)} <small style="font-size:10px">v${esc(t.ver)}</small></h3>
-				${installed ? `<button class="sml" style="height:40px;" onclick="deleteFile('${esc(t.file)}')">✕</button>` : ''}
+				${installed ? `<button class="sml" style="height:40px;" onclick="deleteFile(${esc(JSON.stringify(t.file))})">✕</button>` : ''}
 			</div>
-			${t.desc}
+			${esc(t.desc)}
 			<div style="font-size:10px; color:#888;">
-				by ${esc(t.author)} | <a href="${safeUrl(t.source)}" target="_blank">${safeUrl(t.source)}</a>
+				by ${esc(t.author)} | <a href="${esc(safeUrl(t.source))}" target="_blank">${esc(safeUrl(t.source))}</a>
 			</div>
 			${
 				compatible ?
 					`<div class="crw">
 						${installed ?
-							  `<button class="btn" onclick="window.location.href=getURL('/${esc(t.file)}')">Open</button>`
-							: `<button class="btn" onclick="insT('${esc(t.id)}')">Install</button>`
+							  `<button class="btn" onclick="window.location.href=getURL(${esc(JSON.stringify('/'+t.file))})">Open</button>`
+							: `<button class="btn" onclick="insT(${esc(JSON.stringify(t.id))})">Install</button>`
 						}
 						${t.pending && installed ?
-							  `<button class="btn" style="color:#fb2" onclick="insT('${esc(t.id)}')">Update v${esc(t.pending.ver)}</button>`
+							  `<button class="btn" style="color:#fb2" onclick="insT(${esc(JSON.stringify(t.id))})">Update v${esc(t.pending.ver)}</button>`
 							: ''
 						}
 				   </div>`
@@ -792,7 +792,7 @@ function imgShow(src, name) {
 	cI = new Image();
 	cI.onload = () => {
 		getId('ed').classList.add('active');
-		getId('drop').innerHTML = `<p>Image loaded: ${name}<br><small>Drop another to replace</small></p>`;
+		getId('drop').innerHTML = `<p>Image loaded: ${esc(name)}<br><small>Drop another to replace</small></p>`;
 		getId('fn').value = name.split('.')[0].substring(0, 16);
 		viewReset();
 		cr.w = cv.width * 0.8; cr.h = cv.height * 0.8;
@@ -1348,7 +1348,7 @@ getId('aTxt').onclick=async()=>{
 function scanFonts(){
     const wbf=(fL||[]).filter(f=>f.name.endsWith('.wbf'));
     getId('fList').innerHTML=wbf.map(f=>
-        `<span>${f.name} <b onclick="delFont('${f.name}')" style="cursor:pointer;color:#8cf;padding:0 3px">✖</b></span>`
+        `<span>${esc(f.name)} <b onclick="delFont(${esc(JSON.stringify(f.name))})" style="cursor:pointer;color:#8cf;padding:0 3px">✖</b></span>`
     ).join('')||'<span style="color:#888">None</span>';
 		getId('dcf').style.display=classics.every(fn=>wbf.some(f=>f.name===fn))?'none':'block'; // hide "Download classic fonts" button if all are present
 }

@@ -152,7 +152,8 @@ public:
     if (_onRequest) {
       _contentLength = total;
       if (total > 0 && request->_tempObject == NULL && (int)total < _maxContentLength) {
-        request->_tempObject = malloc(total);
+        request->_tempObject = malloc(total + 1); // +1 for terminator: the parser gets no length and must stop at the end of the body
+        if (request->_tempObject != NULL) ((uint8_t*)(request->_tempObject))[total] = '\0';
       }
       if (request->_tempObject != NULL) {
         memcpy((uint8_t*)(request->_tempObject) + index, data, len);

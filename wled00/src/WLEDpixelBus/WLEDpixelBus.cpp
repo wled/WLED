@@ -17,7 +17,7 @@ Features:
 - Supports output inversion (ESP32 only) and individual color channel inversion
 - Supports hardware LED brightness for improved color resolution if available
 
-Tested working on IDF V4 and V5 API functions and low-level HAL
+Tested working on IDF V5 API functions and low-level HAL
 
 -------------------------------------------------------------------------*/
 

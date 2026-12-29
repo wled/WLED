@@ -61,9 +61,8 @@ static void _espnowSentCB(const uint8_t *mac, esp_now_send_status_t status) {
 #endif
 
 // ----- ESP32 recv callback -----------------------------------------------
-// In IDF 5.0: the first parameter became esp_now_recv_info_t* which carries the source address,
-// destination address (useful to detectbroadcast) and the rx_ctrl struct with RSSI.
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+// In IDF 5.0: the first parameter is esp_now_recv_info_t* which carries the source address,
+// destination address (useful to detect broadcast) and the rx_ctrl struct with RSSI.
 static void _espnowRecvCB(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   if (!info || !data || len <= 0) return;
   const uint8_t *mac  = info->src_addr;
@@ -76,22 +75,6 @@ static void _espnowRecvCB(const esp_now_recv_info_t *info, const uint8_t *data, 
   if (espNow._rcvdCB)
     espNow._rcvdCB(const_cast<uint8_t*>(mac), const_cast<uint8_t*>(data), (uint8_t)len, (signed int)rssi, isBroadcast);
 }
-#else  // IDF < 5.0
-
-static void _espnowRecvCB(const uint8_t *mac, const uint8_t *data, int len) {
-  if (!mac || !data || len <= 0) return;
-  // Walk back through the WiFi frame buffer to reach wifi_pkt_rx_ctrl_t to get RSSI. Reference: https://github.com/gmag11/QuickESPNow
-  const espnow_frame_format_t *espnow_data = (const espnow_frame_format_t *)(data - sizeof(espnow_frame_format_t));
-  const wifi_promiscuous_pkt_t *promiscuous_pkt = (const wifi_promiscuous_pkt_t *)(data - sizeof(wifi_pkt_rx_ctrl_t) - sizeof(espnow_frame_format_t));
-  const wifi_pkt_rx_ctrl_t *rx_ctrl = &promiscuous_pkt->rx_ctrl;
-  int8_t rssi = (int8_t)rx_ctrl->rssi;
-  bool isBroadcast = (memcmp(espnow_data->destination_address, BCAST, 6) == 0);
-  //espnowBroadcast.dispatch(mac, data, (uint8_t)len, rssi);
-  if (espNow._rcvdCB)
-    espNow._rcvdCB(const_cast<uint8_t*>(mac), const_cast<uint8_t*>(data), (uint8_t)len, (signed int)rssi, isBroadcast);
-}
-
-#endif // ESP_IDF_VERSION
 
 #else  // ESP8266
 

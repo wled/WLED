@@ -154,12 +154,10 @@ On ESP32-S3 modules with OPI flash (e.g. N8R8 modules where the SPI flash itself
 ```cpp
 #include <esp_idf_version.h>
 
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-  // IDF v5+ code path
-#elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(4, 4, 0)
-  // IDF v4.4+ code path
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+  // IDF v5.5+ code path
 #else
-  // Legacy IDF v3/v4.x path
+  // Earlier IDF v5.x path
 #endif
 ```
 
@@ -202,9 +200,9 @@ IDF v5.x ships a much newer GCC toolchain. Key versions:
 
 | ESP-IDF | GCC | C++ default | Notes |
 |---|---|---|---|
-| 4.4.x (current) | **8.4.0** | C++17 (gnu++17) | Xtensa + RISC-V |
+| 4.4.x (unsupported) | **8.4.0** | C++17 (gnu++17) | Legacy; dropped on `main` |
 | 5.1–5.3 | **13.2** | C++20 (gnu++2b) | Significant warning changes |
-| 5.4–5.5 | **14.2** | C++23 (gnu++2b) | Latest; stricter diagnostics |
+| 5.4–5.5 (current) | **14.2** | C++23 (gnu++2b) | Stricter diagnostics |
 
 Notable behavioral differences:
 
@@ -223,7 +221,7 @@ The jump from GCC 8.4 to GCC 14.2 spans six major compiler releases. This sectio
 
 #### Features safe to use after migration
 
-These work in GCC 13+/14+ but **not** in GCC 8.4. Guard with `#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)` if the code must compile on both IDF v4 and v5.
+These work in GCC 13+/14+ (IDF v5.x). In code shared with ESP8266 (GCC 10.x, C++17) or older C++ modes, guard C++20 features with `#if __cplusplus >= 202002L` (or `#if __cplusplus > 201703L`), and guard C++23 features (such as `std::expected`, `if consteval`, `std::to_underlying`) with `#if __cplusplus >= 202302L` or the corresponding feature-test macro (e.g., `#if defined(__cpp_lib_expected)`).
 
 | Feature | Standard | Example | Benefit |
 |---|---|---|---|
@@ -270,7 +268,7 @@ These work on both IDF v4.4 and v5.x — prefer them now:
 <!-- HUMAN_ONLY_END -->
 #### Recommendations
 
-- **Do not raise the minimum C++ standard yet.** WLED must still build on IDF v4.4 (GCC 8.4, C++17). Use `#if __cplusplus > 201703L` to gate C++20 features.
+- **C++ standard**: ESP32 builds use IDF v5.x (GCC 13+/14+, C++20/23), while ESP8266 builds still use GCC 10.x (C++17). In shared code, gate C++20 features with `#if __cplusplus > 201703L` and C++23 features (e.g., `std::expected`) with `#if __cplusplus >= 202302L` or a feature-test macro (e.g., `#if defined(__cpp_lib_expected)`).
 - **Mark intentional fallthrough** with `[[fallthrough]]` — GCC 14 warns on unmarked fallthrough by default.
 <!-- HUMAN_ONLY_START -->
 - **Prefer `std::optional` over sentinel values** (e.g., `-1` for "no pin") in new code — it works on both compilers.
@@ -299,7 +297,7 @@ The new API is channel-based:
 
 #### I2S (Inter-IC Sound)
 
-Legacy `i2s_driver_install()` + `i2s_read()` API is deprecated. When touching audio source code, wrap legacy I2S init and reading in `#if ESP_IDF_VERSION_MAJOR < 5` / `#else`.
+Legacy `i2s_driver_install()` + `i2s_read()` API is deprecated/removed. Use the IDF v5 channel-based `driver/i2s_std.h` / `driver/i2s_pdm.h` APIs directly.
 
 <!-- HUMAN_ONLY_START -->
  The new API uses channel handles:
@@ -311,29 +309,22 @@ Legacy `i2s_driver_install()` + `i2s_read()` API is deprecated. When touching au
 | `i2s_set_clk()` | `i2s_channel_reconfig_std_clk()` | Reconfigure running channel |
 | `i2s_config_t` | `i2s_std_config_t` | Separate config for each mode |
 
-**Migration pattern** (from Espressif examples):
+**Channel-based pattern** (from Espressif examples):
 ```cpp
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-  #include "driver/i2s_std.h"
-  i2s_chan_handle_t rx_handle;
-  i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-  i2s_new_channel(&chan_cfg, NULL, &rx_handle);
+#include "driver/i2s_std.h"
+i2s_chan_handle_t rx_handle;
+i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+i2s_new_channel(&chan_cfg, NULL, &rx_handle);
 
-  i2s_std_config_t std_cfg = {
-    .clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(22050),
-    .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO),
-    .gpio_cfg = { .din = GPIO_NUM_32, .mclk = I2S_GPIO_UNUSED, ... },
-  };
-  i2s_channel_init_std_mode(rx_handle, &std_cfg);
-  i2s_channel_enable(rx_handle);
-#else
-  // Legacy i2s_driver_install() path
-#endif
+i2s_std_config_t std_cfg = {
+  .clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(22050),
+  .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO),
+  .gpio_cfg = { .din = GPIO_NUM_32, .mclk = I2S_GPIO_UNUSED, ... },
+};
+i2s_channel_init_std_mode(rx_handle, &std_cfg);
+i2s_channel_enable(rx_handle);
 ```
-<!-- HUMAN_ONLY_END -->
-**WLED impact**: The audioreactive usermod (`audio_source.h`) heavily uses legacy I2S. Migration requires rewriting the `I2SSource` class for channel-based API.
 
-<!-- HUMAN_ONLY_START -->
 #### ADC (Analog-to-Digital Converter)
 
 Legacy `adc1_get_raw()` and `esp_adc_cal_*` are deprecated:
@@ -374,12 +365,11 @@ The upstream `V5` branch explicitly disables features with incompatible library 
 ```
 
 <!-- HUMAN_ONLY_END -->
-### Migration checklist for new code
+### Guidelines for new code
 
-1. **Never use a removed API without a version guard.** Always provide both old and new paths, or disable the feature on IDF v5.
-2. **Test on both IDF v4.4 and v5.x builds** if the code must be backward-compatible.
-3. **Prefer the newer API** when writing new code — wrap the old API in an `#else` block.
-4. **Mark migration TODOs** with `// TODO(idf5):` so they are easy to find later.
+1. **Use IDF v5+ APIs directly.** IDF v4 builds are no longer supported on `main`.
+2. **Guard IDF v5.x sub-version or v6+ differences** with `ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, x, y)` or `< ESP_IDF_VERSION_VAL(6, 0, 0)` where needed.
+3. **Never introduce deprecated/legacy IDF v4 driver calls** (`driver/i2s.h`, `driver/rmt.h`, `driver/adc.h`, `esp_adc_cal.h`).
 
 ---
 
@@ -642,51 +632,40 @@ while ((long)(target_us - micros()) > 0) { /* spin */ }
 
 ## ADC Best Practices
 
+### Use `WLEDAdcManager` (IDF v5.5+)
+
+WLED provides `WLEDAdcManager` (`lib/wled_ADCmanager/`) to coordinate continuous DMA ADC sampling (e.g., AudioReactive analog mic) alongside single-shot reads without unit/driver conflicts.
+
+- **Single-shot reads**: use `analogRead(pin)` or `analogReadMilliVolts(pin)` — on ESP32 (IDF v5.5+), these are routed through `WLEDAdcManager::instance()` automatically. Do not instantiate raw `adc_oneshot_new_unit()` handles directly on ADC1, as they will conflict with `WLEDAdcManager`.
+- **Continuous DMA sampling**: use `WLEDAdcManager::instance().begin(pin, sampleRateHz, samplesPerFrame)`, `readSamples(...)`, and `end()`.
+
 <!-- HUMAN_ONLY_START -->
-### Version-aware ADC code
-
-ADC is one of the most fragmented APIs across IDF versions:
-
 ```cpp
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-  // IDF v5: oneshot driver
-  #include "esp_adc/adc_oneshot.h"
-  #include "esp_adc/adc_cali.h"
-  adc_oneshot_unit_handle_t adc_handle;
-  adc_oneshot_unit_init_cfg_t unit_cfg = { .unit_id = ADC_UNIT_1 };
-  adc_oneshot_new_unit(&unit_cfg, &adc_handle);
-#else
-  // IDF v4: legacy driver
-  #include "driver/adc.h"
-  #include "esp_adc_cal.h"
-  adc1_config_width(ADC_WIDTH_BIT_12);
-  int raw = adc1_get_raw(ADC1_CHANNEL_0);
-#endif
+// Single-shot read (safe even while continuous ADC sampling is active)
+int raw = analogRead(pin);
+int mv  = analogReadMilliVolts(pin);
+
+// Continuous DMA sampling (e.g., analog microphone)
+if (WLEDAdcManager::instance().begin(audioPin, sampleRate, blockSize)) {
+  int16_t buf[blockSize];
+  uint16_t n = WLEDAdcManager::instance().readSamples(buf, blockSize, 5);
+  // ...
+  WLEDAdcManager::instance().end();
+}
 ```
 <!-- HUMAN_ONLY_END -->
 
 ### Bit width portability
 
-Not all chips have 12-bit ADC. `SOC_ADC_MAX_BITWIDTH` reports the maximum resolution (12 or 13 bits). Note that in IDF v5, this macro was renamed to `CONFIG_SOC_ADC_RTC_MAX_BITWIDTH`. Write version-aware guards:
+Not all chips have 12-bit ADC. In IDF v5+, `CONFIG_SOC_ADC_RTC_MAX_BITWIDTH` reports the maximum resolution (12 or 13 bits):
 
 ```cpp
-// IDF v4: SOC_ADC_MAX_BITWIDTH   IDF v5: CONFIG_SOC_ADC_RTC_MAX_BITWIDTH
-#if defined(CONFIG_SOC_ADC_RTC_MAX_BITWIDTH)   // IDF v5+
+#if defined(CONFIG_SOC_ADC_RTC_MAX_BITWIDTH)
   #define MY_ADC_MAX_BITWIDTH CONFIG_SOC_ADC_RTC_MAX_BITWIDTH
-#elif defined(SOC_ADC_MAX_BITWIDTH)             // IDF v4
-  #define MY_ADC_MAX_BITWIDTH SOC_ADC_MAX_BITWIDTH
 #else
   #define MY_ADC_MAX_BITWIDTH 12                // safe fallback
 #endif
-
-#if MY_ADC_MAX_BITWIDTH == 13
-  adc1_config_width(ADC_WIDTH_BIT_13);  // ESP32-S2
-#else
-  adc1_config_width(ADC_WIDTH_BIT_12);  // ESP32, S3, C3, etc.
-#endif
 ```
-
-WLED's `util.cpp` uses the IDF v4 form (`SOC_ADC_MAX_BITWIDTH`) — this will need updating when the codebase migrates to IDF v5.
 
 ---
 
@@ -715,10 +694,10 @@ Always check `esp_err_t` return values. Use `ESP_ERROR_CHECK()` in initializatio
 <!-- HUMAN_ONLY_START -->
 ```cpp
 // Initialization — crash early on failure
-ESP_ERROR_CHECK(i2s_driver_install(I2S_NUM_0, &config, 0, nullptr));
+ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, nullptr, &rx_handle));
 
 // Runtime — log and recover
-esp_err_t err = i2s_read(I2S_NUM_0, buf, len, &bytes_read, portMAX_DELAY);
+esp_err_t err = i2s_channel_read(rx_handle, buf, len, &bytes_read, portMAX_DELAY);
 if (err != ESP_OK) {
   DEBUGSR_PRINTF("I2S read failed: %s\n", esp_err_to_name(err));
   return;
@@ -732,7 +711,7 @@ For situations between these two extremes — where you want the `ESP_ERROR_CHEC
 ```cpp
 // Logs in the same format as ESP_ERROR_CHECK, but returns the error code instead of aborting.
 // Useful for non-fatal driver calls where you want visibility without crashing.
-esp_err_t err = ESP_ERROR_CHECK_WITHOUT_ABORT(i2s_set_clk(AR_I2S_PORT, rate, bits, ch));
+esp_err_t err = ESP_ERROR_CHECK_WITHOUT_ABORT(i2s_channel_reconfig_std_clk(rx_handle, &clk_cfg));
 if (err != ESP_OK) return;  // handle as needed
 ```
 
@@ -834,12 +813,11 @@ esp_task_wdt_reset();  // feed the watchdog in long loops
 For tasks that intentionally block for extended periods, consider subscribing/unsubscribing from the TWDT:
 
 ```cpp
-esp_task_wdt_delete(NULL);  // remove current task from TWDT (IDF v4.4)
+TaskHandle_t task = xTaskGetCurrentTaskHandle();
+esp_task_wdt_delete(task);  // remove current task from TWDT
 // ... long blocking operation ...
-esp_task_wdt_add(NULL);     // re-register
+esp_task_wdt_add(task);     // re-register
 ```
-
-> **IDF v5 note**: In IDF v5, `esp_task_wdt_add()` and `esp_task_wdt_delete()` require an explicit `TaskHandle_t`. Use `xTaskGetCurrentTaskHandle()` instead of `NULL`.
 
 <!-- HUMAN_ONLY_START -->
 ---
