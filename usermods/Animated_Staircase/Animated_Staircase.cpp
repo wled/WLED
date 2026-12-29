@@ -27,6 +27,7 @@ class Animated_Staircase : public Usermod {
     bool togglePower               = false; // toggle power on/off with staircase on/off
     bool topAPinInvert             = false; // invert output of top sensor
     bool bottomAPinInvert          = false; // invert output of bottom sensor
+    bool haAutodiscovery           = false; // announce the sensors to Home Assistant via MQTT
     bool usePositionSensor         = false; // follow the person instead of lighting up the whole staircase
     int8_t positionTriggerPin      = -1;    // disabled, optional ultrasonic sensor looking along the stairs
     int8_t positionEchoPin         = -1;    // disabled
@@ -112,6 +113,10 @@ class Animated_Staircase : public Usermod {
     static constexpr unsigned long DISTANCE_MESSAGE_MS = 500;  // minimum time between two distance messages
     static constexpr unsigned long WALK_MESSAGE_MS     = 3000; // time until a completed walk is switched off again
 
+    // Next entity to announce to Home Assistant, nothing to do if it is not a valid index
+    static constexpr uint8_t DISCOVERY_DONE = 255;
+    uint8_t nextDiscoveryEntity = DISCOVERY_DONE;
+
     // strings to reduce flash memory usage (used more than twice)
     static constexpr const char* _name = "staircase";
     static constexpr const char* _enabled = "enabled";
@@ -128,6 +133,7 @@ class Animated_Staircase : public Usermod {
     static constexpr const char* _togglePower = "toggle-on-off";
     static constexpr const char* _topPIRorTrigger_pin_invert = "topPIRorTrigger_pin_invert";
     static constexpr const char* _bottomPIRorTrigger_pin_invert = "bottomPIRorTrigger_pin_invert";
+    static constexpr const char* _haAutodiscovery = "HA-autodiscovery";
     static constexpr const char* _usePositionSensor = "usePositionSensor";
     static constexpr const char* _positionTrigger_pin = "positionTrigger_pin";
     static constexpr const char* _positionEcho_pin = "positionEcho_pin";
@@ -200,6 +206,63 @@ class Animated_Staircase : public Usermod {
     void updatePositionMqtt() {
       publishDistance();
       if (walkTopic && (millis() - lastWalkTime) > WALK_MESSAGE_MS && publishPositionMqtt(walkTopic, "off")) walkTopic = nullptr;
+    }
+
+    // Announces the next sensor to Home Assistant, or removes it there if it is not used (anymore).
+    // Only one per call to keep the load low, a message that could not be sent is tried again.
+    // See https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery
+    void updateHomeAssistantDiscovery() {
+#ifndef WLED_DISABLE_MQTT
+      static const struct { const char* id; const char* name; const char* topic; } entities[] = {
+        { "top_motion",    "Top motion",    "/motion/0" },
+        { "bottom_motion", "Bottom motion", "/motion/1" },
+        { "went_up",       "Went up",       "/motion/WentUp" }, // this and the following ones need a position sensor
+        { "went_down",     "Went down",     "/motion/WentDown" },
+        { "distance",      "Distance",      "/distance/0" },
+      };
+      static constexpr uint8_t ENTITY_COUNT   = sizeof(entities) / sizeof(entities[0]);
+      static constexpr uint8_t FIRST_POSITION = 2;
+      if (nextDiscoveryEntity >= ENTITY_COUNT || !WLED_MQTT_CONNECTED) return;
+
+      const auto& entity = entities[nextDiscoveryEntity];
+      const bool isDistance = nextDiscoveryEntity == ENTITY_COUNT - 1;
+      const bool isUsed = haAutodiscovery && (nextDiscoveryEntity < FIRST_POSITION || (positionSensorMqtt && hasPositionSensor()));
+
+      char uid[48], topic[96], payload[640];
+      snprintf_P(uid, sizeof(uid), "%s_staircase_%s", escapedMac.c_str(), entity.id);
+      snprintf_P(topic, sizeof(topic), "homeassistant/%s/%s/config", isDistance ? "sensor" : "binary_sensor", uid);
+      payload[0] = '\0'; // an empty message removes the entity
+      if (isUsed) {
+        char stateTopic[MQTT_MAX_TOPIC_LEN + 20], statusTopic[MQTT_MAX_TOPIC_LEN + 8], deviceId[56];
+        snprintf_P(stateTopic, sizeof(stateTopic), "%s%s", mqttDeviceTopic, entity.topic);
+        snprintf_P(statusTopic, sizeof(statusTopic), "%s/status", mqttDeviceTopic);
+        snprintf_P(deviceId, sizeof(deviceId), "wled-sensor-%s", mqttClientID); // same device as the sensors of other usermods
+
+        // casts avoid copies of strings that outlive the document
+        StaticJsonDocument<JSON_OBJECT_SIZE(9) + JSON_OBJECT_SIZE(5)> doc;
+        doc["name"]    = entity.name;
+        doc["uniq_id"] = (const char*)uid;
+        doc["stat_t"]  = (const char*)stateTopic;
+        doc["avty_t"]  = (const char*)statusTopic;
+        if (isDistance) {
+          doc["dev_cla"]      = "distance";
+          doc["stat_cla"]     = "measurement";
+          doc["unit_of_meas"] = "cm";
+        } else {
+          doc["dev_cla"] = "motion";
+          doc["pl_on"]   = "on";
+          doc["pl_off"]  = "off";
+        }
+        JsonObject device = doc.createNestedObject("dev");
+        device["ids"]  = (const char*)deviceId;
+        device["name"] = (const char*)serverDescription;
+        device["mf"]   = WLED_BRAND;
+        device["mdl"]  = WLED_PRODUCT_NAME;
+        device["sw"]   = versionString;
+        serializeJson(doc, payload, sizeof(payload));
+      }
+      if (mqtt->publish(topic, 0, true, payload) != 0) nextDiscoveryEntity++; // retained, Home Assistant may start later
+#endif
     }
 
     // Id of the first step. This is not the main segment, which can be any step and changes with the preset.
@@ -554,6 +617,7 @@ class Animated_Staircase : public Usermod {
     void loop() {
       if (strip.isUpdating()) return;
       updatePositionMqtt(); // also needed when disabled, to reset the last messages
+      updateHomeAssistantDiscovery();
       if (!enabled) return;
       minSegmentId = getFirstActiveSegmentId();
       maxSegmentId = strip.getLastActiveSegmentId() + 1;
@@ -602,6 +666,7 @@ class Animated_Staircase : public Usermod {
         strcat_P(subuf, "/swipe");
         mqtt->subscribe(subuf, 0);
       }
+      if (haAutodiscovery) nextDiscoveryEntity = 0; // sent by loop()
     }
 #endif
 
@@ -682,6 +747,7 @@ class Animated_Staircase : public Usermod {
       staircase[_togglePower]                   = togglePower;
       staircase[_topPIRorTrigger_pin_invert]    = topAPinInvert;
       staircase[_bottomPIRorTrigger_pin_invert] = bottomAPinInvert;
+      staircase[_haAutodiscovery]               = haAutodiscovery;
       staircase[_usePositionSensor]             = usePositionSensor;
       staircase[_positionTrigger_pin]           = positionTriggerPin;
       staircase[_positionEcho_pin]              = positionEchoPin;
@@ -708,6 +774,7 @@ class Animated_Staircase : public Usermod {
       int8_t oldTopBPin = topEchoPin;
       int8_t oldBottomAPin = bottomPIRorTriggerPin;
       int8_t oldBottomBPin = bottomEchoPin;
+      bool oldHaAutodiscovery = haAutodiscovery;
       bool oldUsePositionSensor = usePositionSensor;
       int8_t oldPositionAPin = positionTriggerPin;
       int8_t oldPositionBPin = positionEchoPin;
@@ -743,6 +810,8 @@ class Animated_Staircase : public Usermod {
       bottomMaxDist = min(150,max(30,(int)bottomMaxDist));  // max distance ~1.5m (a lag of 9ms may be expected)
 
       togglePower = top[_togglePower] | togglePower;  // staircase toggles power on/off
+
+      haAutodiscovery = top[_haAutodiscovery] | haAutodiscovery;
 
       usePositionSensor   = top[_usePositionSensor] | usePositionSensor;
       positionTriggerPin  = top[_positionTrigger_pin] | positionTriggerPin;
@@ -784,9 +853,10 @@ class Animated_Staircase : public Usermod {
           PinManager::deallocatePin(oldPositionBPin, PinOwner::UM_AnimatedStaircase);
         }
         if (changed) setup();
+        if (haAutodiscovery || oldHaAutodiscovery) nextDiscoveryEntity = 0; // add or remove entities
       }
       // use "return !top["newestParameter"].isNull();" when updating Usermod with new features
-      return !top[_stepsAheadDown].isNull();
+      return !top[_haAutodiscovery].isNull();
     }
 
     /*

@@ -161,16 +161,21 @@ curl -X POST -H "Content-Type: application/json" \
 You can publish a message with either `up` or `down` on topic `/swipe` to trigger animation.
 You can also use `on` or `off` for enabling or disabling the usermod.
 
-With a [position sensor](#following-the-person-with-a-position-sensor) and `position-sensor-mqtt` enabled, these messages are
-published below the device topic:
+These messages are published below the device topic. The last three need a
+[position sensor](#following-the-person-with-a-position-sensor) and `position-sensor-mqtt` enabled:
 
 | Topic              | Payload                                                                                                   |
 |--------------------|-----------------------------------------------------------------------------------------------------------|
+| `/motion/0`        | `on` while the top sensor is triggered, otherwise `off`                                                   |
+| `/motion/1`        | `on` while the bottom sensor is triggered, otherwise `off`                                                |
 | `/distance/0`      | Distance between the sensor and the person in cm, `0` if nobody is on the stairs. At most twice a second. |
 | `/motion/WentUp`   | `on` after somebody walked all the way up, `off` 3 seconds later                                          |
 | `/motion/WentDown` | `on` after somebody walked all the way down, `off` 3 seconds later                                        |
 
 If several people are on the stairs at the same time, only one walk is published after the last one has left.
+
+Enable `HA-autodiscovery` on the _Usermod_ Settings page to add these sensors to Home Assistant automatically, using its
+[MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery). Disabling it removes them again.
 
 Have fun with this usermod
 
@@ -183,6 +188,7 @@ Modifications @blazoncek
 2026-12
 
 - Added optional position sensor to follow the person on the stairs.
+- Added optional Home Assistant discovery.
 
 2021-04
 
