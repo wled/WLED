@@ -112,7 +112,7 @@ function loadResources(files, init, retries = 10) {
 	};
 	loadNext();
 }
-// Sequentially fetch JSON with retry on transient errors (e.g. 503 under low ESP8266 heap); returns null on 404 when optional
+// Sequentially fetch JSON with retry on transient errors (e.g. 503 under low ESP8266 heap); when optional returns null on 404, undefined if it can't be loaded
 async function fetchJSON(path, optional = false, retries = 5) {
 	for (let attempt = 0; !optional || attempt <= retries; attempt++) {
 		try {
@@ -122,7 +122,7 @@ async function fetchJSON(path, optional = false, retries = 5) {
 		} catch {}
 		await new Promise(r => setTimeout(r, 300));
 	}
-	return null;
+	return undefined;
 }
 // https://www.educative.io/edpresso/how-to-dynamically-load-a-js-file-in-javascript
 function loadJS(FILE_URL, async = true, preGetV = undefined, postGetV = undefined) {

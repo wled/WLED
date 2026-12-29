@@ -325,10 +325,17 @@ static void handleUpload(AsyncWebServerRequest *request, const String& filename,
     DEBUG_PRINTF_P("Uploading %s\n", finalname.c_str());
     if (finalname.equals(FPSTR(getPresetsFileName()))) presetsModifiedTime = toki.second();
   }
-  if (len) {
-    request->_tempFile.write(data,len);
+  if (len && request->_tempFile) {
+    if (request->_tempFile.write(data, len) != len) {
+      request->_tempFile.close(); // close on short write so isFinal detects failure
+    }
   }
   if (isFinal) {
+    if (!request->_tempFile) {
+      request->send(500, FPSTR(CONTENT_TYPE_PLAIN), "Upload failed!");
+      updateFSInfo();
+      return;
+    }
     request->_tempFile.close();
     if (filename.indexOf("cfg.json") >= 0) { // check for filename with or without slash
       doReboot = true;
