@@ -1103,13 +1103,13 @@ static inline uint32_t rgbToDrive(const ColorCalState &state, uint8_t r, uint8_t
 
 // Extract the largest white amount the drive values can supply and subtract it from them.
 static inline uint32_t extractWhiteChannel(const int32_t drive[3], const uint16_t whiteDrive[3], uint32_t maxScale, int32_t rem[3]) {
-  uint32_t amount = maxScale;
+  // the smallest drive/whiteDrive ratio limits the amount: find it by cross-multiplication so only one (slow) division is needed
+  int limit = -1;
   for (int i = 0; i < 3; i++) {
-    if (whiteDrive[i]) {
-      uint32_t w = ((uint32_t)drive[i] << 13) / whiteDrive[i];
-      if (w < amount) amount = w;
-    }
+    if (whiteDrive[i] && (limit < 0 || (uint32_t)drive[i] * whiteDrive[limit] < (uint32_t)drive[limit] * whiteDrive[i])) limit = i;
   }
+  uint32_t amount = limit < 0 ? maxScale : ((uint32_t)drive[limit] << 13) / whiteDrive[limit];
+  if (amount > maxScale) amount = maxScale;
   for (int i = 0; i < 3; i++) {
     int32_t v = drive[i] - (int32_t)(((uint32_t)amount * whiteDrive[i]) >> 13);
     rem[i] = v < 0 ? 0 : v;
@@ -1123,21 +1123,11 @@ static inline uint32_t max3u(uint32_t a, uint32_t b, uint32_t c) {
   return m > c ? m : c;
 }
 
-// 5-bit reciprocal seed for x in [1, 2) in Q8 (<<7 -> Q15), refined by 1 Newton-Raphson step (~0.03% max error)
-static const uint8_t calRecip5[32] PROGMEM = {
-  252, 245, 237, 231, 224, 218, 213, 207, 202, 197, 193, 188, 184, 180, 176, 172,
-  169, 165, 162, 159, 156, 153, 150, 148, 145, 142, 140, 138, 135, 133, 131, 129
-};
-
 // Scale (Q12) blending unmodified drive values toward peak-restored values; cap limits luminance gain when white adds light.
 static inline uint32_t computeVividScale(uint32_t maxIn, uint32_t luma, uint32_t peak, uint32_t cap, uint32_t vivQ12) {
   uint32_t num = maxIn, den = peak;
   if (cap && luma && luma * 65535u > cap * peak) { num = (cap * maxIn) >> 16; den = luma; }
-  const unsigned lz = (unsigned)__builtin_clz(den); // den in [1..65535] -> lz in [16..31]
-  const uint32_t d16 = den << (lz - 16u);           // normalized to [32768..65535] (Q15)
-  const uint32_t r0 = (uint32_t)pgm_read_byte(&calRecip5[(d16 >> 10) & 31u]) << 7;
-  const uint32_t r1 = (r0 * (65536u - ((d16 * r0) >> 15))) >> 15;
-  uint32_t k = (num * r1) >> (34u - lz);            // (num << 12) / den
+  uint32_t k = (num << 12) / den; // num is 16 bit, den is never 0
   if (k > 65535u) k = 65535u;
   return ((4096u - vivQ12) * 4096u + vivQ12 * k) >> 12;
 }
