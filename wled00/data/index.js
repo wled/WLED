@@ -906,18 +906,24 @@ function populateSegments(s)
 	tooltip("#Segments");
 }
 
+// name to show for an effect key: the key itself, if the effect has no separate name
+function fxName(key)
+{
+	return (eJson[key] && eJson[key].name) || key;
+}
+
 function populateEffects()
 {
 	var html = "";
 
 	// Create a sorted list of [name, effect] pairs, Solid first (an array: object keys that look like integers would be reordered)
 	var effects = [["Solid", eJson["Solid"]]];
-	for (let effect of Object.keys(eJson).sort((a,b) => (a).localeCompare(b))) {
+	for (let effect of Object.keys(eJson).sort((a,b) => fxName(a).localeCompare(fxName(b)))) {
 		if (effect !== "Solid") effects.push([effect, eJson[effect]]);
 	}
 
 	for (const [name, ef] of effects) {
-		let nm = esc(name)+" "; // indicators for palette use, dimensions and audio are appended below
+		let nm = esc(fxName(name))+" "; // indicators for palette use, dimensions and audio are appended below
 		let fd = ef["info"];
 		if (fd.length==0) fd = ";;!;1"
 		let eP = (fd == '')?[]:fd.split(";"); // effect parameters
@@ -1566,7 +1572,7 @@ function readState(s,command=false)
 	}
 
 	selectedPal = i.pal;
-	selectedFx = i.ef; // the effect name
+	selectedFx = i.ef; // the effect key
 	redrawPalPrev(); // if any color changed (random palette did at least)
 	updateUI();
 	return true;
@@ -2121,7 +2127,7 @@ function makePUtil()
 	p.innerHTML = `<div class="presin expanded">${makeP(0)}</div>`;
 	let pTx = gId('p0txt');
 	pTx.focus();
-	pTx.value = selectedFx;
+	pTx.value = fxName(selectedFx);
 	pTx.select();
 	p.scrollIntoView({
 		behavior: 'smooth',

@@ -40,15 +40,35 @@ const Effect* Effects::fromIndex(int index) {
   return at(index);
 }
 
-// Compares in place
-const Effect* Effects::find(const char* name) {
-  const size_t length = strlen(name);
-  if (length == 0 || strchr(name, '@')) return nullptr; // '@' would match the metadata
-  for (const Effect* effect : all()) {
-    if (strncmp_P(name, effect->data, length) != 0) continue;
-    const char end = effect->data[length];
-    if (end == '@' || end == '\0') return effect; // otherwise name is only the start of its name
+// Whether text is the key or the name of the effect with this metadata: one of the parts that end at '|', '@' or the end of the string.
+// Reads aligned 32-bit words, the only fast way to read flash on ESP8266: the search goes through all effects.
+// May read up to 3 bytes beyond the string, within its last word.
+static bool matchesKeyOrName(const char* data, const char* text) {
+  const uintptr_t address = reinterpret_cast<uintptr_t>(data);
+  const volatile uint32_t* word = reinterpret_cast<const volatile uint32_t*>(address & ~uintptr_t(3)); // volatile: keeps the compiler from reading single bytes
+  unsigned bytesLeft = 4 - (address & 3);
+  uint32_t bytes = *word >> (8 * (address & 3)); // the next character is in the lowest byte
+  const char* expected = text; // nullptr if this part is different
+  for (;;) {
+    const char c = bytes & 0xFF;
+    if (c == '|' || c == '@' || c == '\0') {
+      if (expected && *expected == '\0') return true;
+      if (c != '|') return false;
+      expected = text; // the name follows
+    } else if (expected) {
+      expected = (c == *expected) ? expected + 1 : nullptr;
+    }
+    if (--bytesLeft) bytes >>= 8;
+    else { bytes = *++word; bytesLeft = 4; }
   }
+}
+
+// The first effect whose key or name matches. Names are accepted so that an effect can get a new key: presets with the old one
+// still work if it is kept as the name. This is a single pass on purpose, a key has no priority over the name of an earlier
+// effect: keys and names are expected to be unique, so there is no rule to resolve duplicates.
+const Effect* Effects::find(const char* text) {
+  if (text[0] == '\0') return nullptr;
+  for (const Effect* effect : all()) if (matchesKeyOrName(effect->data, text)) return effect;
   return nullptr;
 }
 
@@ -104,24 +124,37 @@ const Effect* Effects::addEffect(const char* data, effect_function fcn) {
 }
 
 /*
- * Metadata: "Name@sliders;colors;palette;flags;defaults", in flash. Plain byte reads are safe there: ESP8266 builds
- * handle them with NON32XFER_HANDLER. The _P functions are used where one reads its flash argument faster.
+ * Metadata: "Key|Name@sliders;colors;palette;flags;defaults", in flash; "|Name" is optional.
+ * Plain byte reads are safe there: ESP8266 builds handle them with NON32XFER_HANDLER. The _P functions are used where one
+ * reads its flash argument faster.
  */
 
-std::string_view Effect::name() const {
+// First position of a separator between start and end, or end
+static const char* findBefore(const char* start, const char* end, char separator) {
+  const void* found = memchr(start, separator, end - start); // must not read past end: that would be slow in flash
+  return found ? static_cast<const char*>(found) : end;
+}
+
+// End of the part with the key and the name
+static const char* nameEnd(const char* data) {
   const char* end = strchr(data, '@');
-  return std::string_view(data, end ? end - data : strlen_P(data));
+  return end ? end : data + strlen_P(data);
+}
+
+std::string_view Effect::key() const {
+  return std::string_view(data, findBefore(data, nameEnd(data), '|') - data);
+}
+
+std::string_view Effect::name() const {
+  const char* end = nameEnd(data);
+  const char* separator = findBefore(data, end, '|');
+  const char* start = separator == end ? data : separator + 1;
+  return std::string_view(start, end - start);
 }
 
 const char* Effect::metadata() const {
   const char* start = strchr(data, '@');
   return start ? start + 1 : "";
-}
-
-// First position of a separator between start and end, or end
-static const char* findBefore(const char* start, const char* end, char separator) {
-  const char* found = strchr(start, separator);
-  return (found && found < end) ? found : end;
 }
 
 // The labels are a comma-separated list in the first section; "!" stands for the standard label

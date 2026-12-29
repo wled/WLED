@@ -623,7 +623,7 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
   strcat(colstr, "]");
   root["col"] = serialized(colstr);
 
-  root["ef"]  = seg.mode->name();
+  root["ef"]  = seg.mode->key();
   root["fx"]  = seg.mode.index(); // deprecated: use "ef", the index of usermod effects differs between builds
   root["sx"]  = seg.speed;
   root["ix"]  = seg.intensity;
@@ -1319,7 +1319,8 @@ void respondModeData(AsyncWebServerRequest* request) {
   });
 }
 
-// Generate a streamed JSON object of all effects by name: {"<name>":{"info":"<metadata>","id":<index>},...}
+// Generate a streamed JSON object of all effects by key: {"<key>":{"info":"<metadata>","id":<index>},...}
+// The entry also has "name" if the effect has a separate one
 // Sent in blocks like respondModeData(), but without entries for unused indices
 static void respondEffectMap(AsyncWebServerRequest* request) {
   wled::Effects::Iterator next = wled::Effects::all().begin(); // next effect to send
@@ -1331,26 +1332,33 @@ static void respondEffectMap(AsyncWebServerRequest* request) {
       const wled::Effects::Iterator last = wled::Effects::all().end();
       for (; next != last; ++next) {
         const wled::Effect* effect = *next;
-        std::string_view name = effect->name();
 
         // write one entry, or stop and write it again to the next packet if it doesn't fit
+        size_t pos = 0;
+        bool fits = true;
+        auto append = [&](const char* text) {
+          const size_t n = strlen_P(text);
+          fits = fits && pos + n <= len;
+          if (fits) { memcpy_P(data + pos, text, n); pos += n; }
+        };
+        auto appendString = [&](std::string_view text) {
+          const size_t n = fits ? writeJSONString(data + pos, len - pos, text) : 0;
+          fits = n > 0;
+          pos += n;
+        };
+        const std::string_view key = effect->key(), name = effect->name();
+        append(first ? "{" : ",");
+        appendString(key);
+        append(":{\"info\":");
+        appendString(effect->metadata());
+        if (name.data() != key.data()) { // the same if the effect has no separate name
+          append(",\"name\":");
+          appendString(name);
+        }
         char end[16];
-        const size_t endLen = snprintf_P(end, sizeof(end), ",\"id\":%d}", wled::Effects::indexOf(effect));
-        const char* infoKey = ":{\"info\":";
-        const size_t keyLen = strlen_P(infoKey);
-        if (len < 1) break;
-        size_t pos = 1; // '{' or ','
-        size_t n = writeJSONString(data + pos, len - pos, name);
-        pos += n;
-        if (n == 0 || pos + keyLen > len) break;
-        memcpy_P(data + pos, infoKey, keyLen);
-        pos += keyLen;
-        n = writeJSONString(data + pos, len - pos, effect->metadata());
-        pos += n;
-        if (n == 0 || pos + endLen > len) break;
-        memcpy(data + pos, end, endLen);
-        pos += endLen;
-        data[0] = first ? '{' : ',';
+        snprintf_P(end, sizeof(end), ",\"id\":%d}", wled::Effects::indexOf(effect));
+        append(end);
+        if (!fits) break;
         first = false;
 
         data += pos;

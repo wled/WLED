@@ -376,7 +376,8 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 
 namespace wled {
 
-// An effect is identified by its name, which stays the same across builds and is what saved state should use.
+// An effect is identified by its key, which stays the same across builds and is what saved state should use ("ef").
+// Only Effect::key(), Effect::name() and Effects::find() know how the key is defined.
 // Its index is its position in the effect list. Core effects (FX_MODE_*) keep their index across builds. Usermod effects
 // follow them from MODE_COUNT up, in order of registration, so their index may differ between builds; 255 is skipped.
 // Only interfaces that carry a number should use an index; everything else holds an EffectRef.
@@ -387,16 +388,19 @@ typedef void (*effect_function)();  // renders one frame of an effect
 
 namespace Effects { struct CoreTable; }
 
-// An effect: its metadata ("Name@sliders;colors;palette;flags;defaults") and its render function
+// An effect: its metadata ("Key|Name@sliders;colors;palette;flags;defaults") and its render function
+// The key identifies the effect, and must not change once it is published. The name is only for display, and optional: an effect
+// with "Key@..." is shown by its key.
 // Only the effect list creates and copies effects (see Effects::addEffect()), so a pointer to one is always in the list.
 struct Effect {
   const char *data = nullptr;     // in flash; nullptr: empty slot in the core table
   effect_function fcn = nullptr;
 
-  // These return parts of data without copying. name() and sliderLabel() end before its NUL, so they need a length;
+  // These return parts of data without copying. Most of them end before its NUL, so they need a length;
   // metadata() ends with it, so it is a plain C string, and a string_view would have to count its bytes first.
-  std::string_view name() const;
-  const char *metadata() const;                         // what follows "Name@", "" if there is nothing
+  std::string_view name() const;                        // for display
+  std::string_view key() const;                         // identifies the effect in saved state and the JSON API; see Effects::find()
+  const char *metadata() const;                         // what follows '@', "" if there is nothing
   std::string_view sliderLabel(unsigned slider) const;  // 0: speed, 1: intensity, 2..: custom; "" if the effect doesn't use it
   int defaultValue(const char *key) const;              // from the defaults section, e.g. "sx" or "pal"; -1 if there is none. To read several, use EffectDefaults
 
@@ -421,7 +425,7 @@ namespace Effects {
 
   const Effect *at(int index);         // the effect with exactly this index, or nullptr
   const Effect *fromIndex(int index);  // like at(), but a missing core effect selects the next core effect; use this for input
-  const Effect *find(const char *name);  // exact match, case-sensitive; the first in index order if the name is used twice
+  const Effect *find(const char *text);  // by key or name: exact match, case-sensitive; the first one in index order
   int indexOf(const Effect *effect);   // EFFECT_INDEX_NONE if it is not in the list
   int getHighestIndex();
   const Effect *next(const Effect *effect);  // the following effect in index order, nullptr after the last
