@@ -733,21 +733,24 @@ class Animated_Staircase : public Usermod {
       if (staircase.isNull()) {
         staircase = root.createNestedObject(_name);
       }
+      // The settings page shows the settings in this order
       staircase[_enabled]                       = enabled;
       staircase[_segmentDelay]                  = segment_delay_ms;
       staircase[_onTime]                        = on_time_ms / 1000;
-      staircase[_useTopUltrasoundSensor]        = useUSSensorTop;
-      staircase[_topPIRorTrigger_pin]           = topPIRorTriggerPin;
-      staircase[_topEcho_pin]                   = useUSSensorTop ? topEchoPin : -1;
-      staircase[_useBottomUltrasoundSensor]     = useUSSensorBottom;
-      staircase[_bottomPIRorTrigger_pin]        = bottomPIRorTriggerPin;
-      staircase[_bottomEcho_pin]                = useUSSensorBottom ? bottomEchoPin : -1;
-      staircase[_topEchoCm]                     = topMaxDist;
-      staircase[_bottomEchoCm]                  = bottomMaxDist;
       staircase[_togglePower]                   = togglePower;
+
+      staircase[_topPIRorTrigger_pin]           = topPIRorTriggerPin;
       staircase[_topPIRorTrigger_pin_invert]    = topAPinInvert;
+      staircase[_useTopUltrasoundSensor]        = useUSSensorTop;
+      staircase[_topEcho_pin]                   = useUSSensorTop ? topEchoPin : -1;
+      staircase[_topEchoCm]                     = topMaxDist;
+
+      staircase[_bottomPIRorTrigger_pin]        = bottomPIRorTriggerPin;
       staircase[_bottomPIRorTrigger_pin_invert] = bottomAPinInvert;
-      staircase[_haAutodiscovery]               = haAutodiscovery;
+      staircase[_useBottomUltrasoundSensor]     = useUSSensorBottom;
+      staircase[_bottomEcho_pin]                = useUSSensorBottom ? bottomEchoPin : -1;
+      staircase[_bottomEchoCm]                  = bottomMaxDist;
+
       staircase[_usePositionSensor]             = usePositionSensor;
       staircase[_positionTrigger_pin]           = positionTriggerPin;
       staircase[_positionEcho_pin]              = positionEchoPin;
@@ -757,6 +760,8 @@ class Animated_Staircase : public Usermod {
       staircase[_stepsAheadDown]                = stepsAheadDown;
       staircase[_inviteTime]                    = invite_time_ms / 1000;
       staircase[_positionSensorMqtt]            = positionSensorMqtt;
+
+      staircase[_haAutodiscovery]               = haAutodiscovery;
       DEBUG_PRINTLN("Staircase config saved.");
     }
 
