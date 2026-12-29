@@ -1150,7 +1150,8 @@ static inline uint32_t rgbLuminance(const int32_t drive[3]) {
 }
 
 // Apply a Q15 channel gain to a 16-bit value; returns 8 or 16 bits.
-static inline uint8_t  scaleChannel8(uint32_t v16, uint16_t gain)  { return (uint8_t)((v16 * gain) >> 23); }
+// 8-bit output is rounded to nearest: truncating shifts the hue of dim colors as weak channels turn off too early
+static inline uint8_t  scaleChannel8(uint32_t v16, uint16_t gain)  { return (uint8_t)((((v16 * gain) >> 15) * 255u + 32768u) >> 16); }
 static inline uint16_t scaleChannel16(uint32_t v16, uint16_t gain) { return (uint16_t)((v16 * gain) >> 15); }
 
 // Calibrate one color: tint, matrix, white extraction, vividness. out[] is linear 16-bit in order R, G, B, W | CW, WW, before gains.

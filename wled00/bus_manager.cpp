@@ -364,26 +364,19 @@ void BusDigital::setStatusPixel(uint32_t c) {
   }
 }
 
-// Apply 8-bit color calibration to a pixel; handles non-Accurate white modes after RGB calibration.
+// Apply 8-bit color calibration to a pixel; white is only calibrated in Accurate auto-white mode.
 uint32_t BusDigital::applyColorCal8(uint32_t c, CctPixel &cct) {
   ColorCalState &cal = *_cal;
   const uint8_t bri = _busPtr->getBusBri();
   const int16_t busCct = Bus::_cct;
-  const uint8_t aWM = effectiveAWMode();
   const ColorCalMode mode = colorCalMode();
   uint32_t res = colorCalApply8(cal, c, bri, busCct, Bus::_cctBlend, mode, cct.cw, cct.ww);
   if (hasWhite() && mode == ColorCalMode::RGB) {
-    uint8_t w = W(c);
-    if (w) {
-      uint8_t bi = gamma8inv(bri);
-      w = bi ? gamma8((uint8_t)(((uint16_t)w * (bi + 1)) >> 8)) : 0;
-      res = (res & 0x00FFFFFFu) | ((uint32_t)w << 24);
-    }
-    if ((aWM != RGBW_MODE_MANUAL_ONLY && !(aWM == RGBW_MODE_DUAL && W(c) > 0)) || hasCCT()) {
-      // Preserve pre-calibration Kelvin when cctFromRgb is active so blue attenuation does not skew CCT.
-      int16_t awCct = (hasCCT() && busCct < 0) ? (int16_t)approximateKelvinFromRGB(c) : busCct;
-      res = (res & 0x00FFFFFFu) | (autoWhiteCalc(res, cct, awCct) & 0xFF000000u);
-    }
+    // white is not calibrated in this mode: calculate it from the original color, same steps as without calibration (see setPixelColor())
+    // note: calibrated RGB can't be used, the darkest channel is not the white content (blue is reduced in white, red is added to cyan)
+    c = gamma32(color_fade(c, gamma8inv(bri), false));
+    if (busCct >= 1900) c = colorBalanceFromKelvin(busCct, c);
+    res = (res & 0x00FFFFFFu) | (autoWhiteCalc(c, cct, busCct) & 0xFF000000u);
   }
   return res;
 }
@@ -665,26 +658,18 @@ void BusPwm::show() {
   const int16_t PWMcct = _PWMcct;
   uint32_t c = _color;
   const bool useCal = _cal != nullptr;
-  if (!useCal && PWMcct >= 1900 && (_type == TYPE_ANALOG_3CH || _type == TYPE_ANALOG_4CH)) {
-    c = colorBalanceFromKelvin(PWMcct, c); //color correction from CCT
-  }
   CctPixel cct{};
   const bool calDone = useCal && applyColorCalPwm(c, PWMcct, pwmBri, duty);
-  if (!calDone) {
+  if (!calDone) { // no calibration, or only RGB is calibrated: white is calculated from the original color
+    if (PWMcct >= 1900 && (_type == TYPE_ANALOG_3CH || _type == TYPE_ANALOG_4CH)) {
+      c = colorBalanceFromKelvin(PWMcct, c); //color correction from CCT
+    }
     if (_type != TYPE_ANALOG_3CH) c = autoWhiteCalc(c, cct, PWMcct); // TODO: if we do autoWhite before gamma the outcome may be color skewed. Needs investigation.
     uint8_t r = R(c), g = G(c), b = B(c), w = W(c);
 
     auto calcChannelDuty = [&](uint8_t val) -> float {
       if (applyGamma) return powf((float)val / 255.0f, gammaCorrectVal) * pwmBri; // apply full resolution gamma correction: way more accurate than using gamma8(val)
       return (val * pwmBri) / 255.0f;
-    };
-    const uint8_t aWM = effectiveAWMode();
-    // white is not calibrated in this mode: derive auto-white from the calibrated RGB duties
-    const bool calAutoW = useCal && aWM != RGBW_MODE_MANUAL_ONLY && !(aWM == RGBW_MODE_DUAL && W(_color) > 0);
-    // white duty: from the calibrated RGB duties if auto-white is active, else from the W channel
-    auto calcWhiteDuty = [&]() -> float {
-      if (!calAutoW) return calcChannelDuty(w);
-      return (float)(aWM == RGBW_MODE_MAX ? std::max(duty[0], std::max(duty[1], duty[2])) : std::min(duty[0], std::min(duty[1], duty[2])));
     };
 
     switch (_type) {
@@ -704,10 +689,10 @@ void BusPwm::show() {
         break;
       case TYPE_ANALOG_5CH:
         if (cctICused) {
-          duty[3] = (unsigned)calcWhiteDuty();
+          duty[3] = (unsigned)calcChannelDuty(w);
           duty[4] = calcCctIcDuty(PWMcct, pwmBri);
         } else {
-          float wDuty = calcWhiteDuty();
+          float wDuty = calcChannelDuty(w);
           duty[3] = w ? (unsigned)(wDuty * cct.ww / w) : 0;
           duty[4] = w ? (unsigned)(wDuty * cct.cw / w) : 0;
         }
@@ -718,7 +703,7 @@ void BusPwm::show() {
         }
         break;
       case TYPE_ANALOG_4CH:
-        duty[3] = (unsigned)calcWhiteDuty();
+        duty[3] = (unsigned)calcChannelDuty(w);
         // fall through
       case TYPE_ANALOG_3CH:
         if (!useCal) {
