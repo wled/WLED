@@ -133,8 +133,10 @@ _Info_ page. The distance is only measured while the staircase is lit. Use a val
 below the distance to the wall or floor behind the stairs, otherwise the staircase never counts as empty.
 
 - The light goes off shortly after the person has left the stairs at the other end, without waiting for the on time.
-- The whole staircase lights up if several people walk at the same time and the sensor cannot see the one in front,
-  if somebody turns around, or if the sensor loses sight of the person for more than two seconds.
+- Somebody counts as being on the stairs after two measurements, because a single one may be a wrong echo.
+- The whole staircase usually lights up if the sensor then loses sight of the person for more than two seconds, if somebody
+  turns around, or if several people walk at the same time and the sensor cannot see the one in front. This depends on what
+  the sensor can see, so don't rely on it.
 - The measurement can delay WLED by up to 24 ms at 400 cm, less with a shorter length. It is only active while the staircase is lit.
 
 ### Animation triggering through the API

@@ -451,7 +451,8 @@ class Animated_Staircase : public Usermod {
       lastStep = step;
     }
 
-    // True if somebody is on the stairs, but the sensor can't see the person anymore
+    // True if somebody is on the stairs, but the sensor can't see the person anymore.
+    // Needs progress and therefore two measurements, a single wrong echo must not light up everything.
     bool isPersonLost() const { return progress >= 0 && (millis() - lastSeenTime) > LOST_SIGHT_MS; }
 
     // Number of steps to light up, counted from the end where the person entered
