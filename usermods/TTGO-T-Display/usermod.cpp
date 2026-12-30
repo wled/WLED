@@ -22,6 +22,7 @@
 #include <TFT_eSPI.h>
 #include "WiFi.h"
 #include <Wire.h>
+#include <atomic>
 
 #define DISPLAY_HAS_BACKLIGHT defined(TFT_BL) && defined(TFT_BACKLIGHT_ON) && (TFT_BL >= 0)
 
@@ -68,6 +69,9 @@ class TTGO_T_DisplayMod : public Usermod {
   int16_t mirrorX0 = 0;
   int16_t mirrorY0 = 0;
   unsigned long lastMirror = 0;
+  // Set by readFromConfig(), which may run on the web server task, and applied by loop(), so the
+  // shadow buffer is never freed while drawMirror() is using it, and only loop() writes the redraw state.
+  std::atomic<bool> mirrorResetPending{false};
 
   // string that are used multiple time (this will save some flash memory)
   static const char _name[];
@@ -282,6 +286,12 @@ void setup() override {
 
 void loop() override {
   if (!ready) return; 
+  if (mirrorResetPending.exchange(false)) {
+    // settings changed: relayout the mirror and redraw everything (with the backlight back on)
+    resetMirror();
+    needRedraw = true;
+    lastUpdate_mod = 0;
+  }
 
   if (!enabled) {
 #if DISPLAY_HAS_BACKLIGHT
@@ -460,21 +470,13 @@ bool readFromConfig(JsonObject& root) override
   JsonObject top = root[FPSTR(_name)];
   bool configComplete = !top.isNull();
 
-  const bool wasEnabled = enabled;
-  const int8_t oldMirrorBus = mirrorBus;
   configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
   configComplete &= getJsonValue(top[FPSTR(_mirrorBus)], mirrorBus, -1);
   configComplete &= getJsonValue(top[FPSTR(_mirrorWidth)], mirrorWidth, 0);
   configComplete &= getJsonValue(top[FPSTR(_mirrorSerpentine)], mirrorSerpentine, false);
   if (mirrorBus < -1) mirrorBus = -1;
 
-  // force a full redraw: a relayout when mirroring, the full info screen when mirroring was switched off,
-  // or either one (with the backlight back on) when the display was re-enabled
-  resetMirror();
-  if (oldMirrorBus != mirrorBus || (enabled && !wasEnabled)) {
-    needRedraw = true;
-    lastUpdate_mod = 0;
-  }
+  mirrorResetPending = true;  // loop() applies the new settings
   return configComplete;
 }
 
