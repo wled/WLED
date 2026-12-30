@@ -272,8 +272,14 @@ bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath)
     }
   }
 
+  finalOutputPath = FSEQ_uploadTarget(finalOutputPath); // an existing file keeps its number
+
   const String tempPath = FSEQ_tempPath(finalOutputPath);
-  if (SD_ADAPTER.exists(tempPath)) SD_ADAPTER.remove(tempPath); // left over from an interrupted run
+  if (!FSEQ_prepareTempDir()) {
+    DEBUG_PRINTLN(F("[XLZ] Cannot create the folder for temporary files"));
+    zip.closeZIP();
+    return false;
+  }
 
   const uint64_t totalBytes = SD_ADAPTER.totalBytes();
   const uint64_t usedBytes = SD_ADAPTER.usedBytes();
@@ -291,7 +297,7 @@ bool XLZUnzip::unpackArchive(const String& archivePath, String& finalOutputPath)
   zip.closeZIP();
 
   // an existing recording is kept until the new one is complete
-  return unpacked && FSEQ_commitTempFile(tempPath, finalOutputPath);
+  return unpacked && FSEQ_commitTempFile(finalOutputPath);
 }
 
 bool XLZUnzip::unpackAndDelete(const String& archivePath, String* outFile) {
@@ -322,7 +328,6 @@ bool XLZUnzip::unpackAndDelete(const String& archivePath, String* outFile) {
     *outFile = finalOutputPath;
   }
 
-  FSEQ_invalidateFileIndexCache();
   DEBUG_PRINTF("[XLZ] Done: %s\n", finalOutputPath.c_str());
   return true;
 }

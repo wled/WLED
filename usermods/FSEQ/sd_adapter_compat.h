@@ -82,6 +82,15 @@ public:
     return rename(from.c_str(), to.c_str());
   }
 
+  bool mkdir(const char* path) const {
+  #if defined(WLED_USE_SD_SPI) || defined(WLED_USE_SD_MMC)
+    return backend().mkdir(path);
+  #else
+    (void)path;
+    return false;
+  #endif
+  }
+
   uint64_t totalBytes() const {
   #if defined(WLED_USE_SD_SPI) || defined(WLED_USE_SD_MMC)
     return backend().totalBytes();

@@ -17,7 +17,7 @@ The **FSEQ Player** effect is added to WLED and plays `.fseq` files directly fro
 
 Effect controls:
 
-- **Index** → selects the file by index (`custom3` / `c3`)
+- **File number** → selects the file by its number, see [File numbers](#file-numbers) (`custom3` / `c3`)
 - **Loop** → repeats playback continuously
 - **Send Sync Multicast** → sends FPP sync packets to multicast while the local effect is playing
 - **Send Sync Broadcast** → sends FPP sync packets to broadcast while the local effect is playing
@@ -25,46 +25,59 @@ Effect controls:
 Effect definition in code:
 
 ```cpp
-"FSEQ Player@,,,,Index,Loop,Send Sync Multicast,Send Sync Broadcast;;;c3=0,o1=1,o2=0,o3=0"
+"FSEQ Player@,,,,File number,Loop,Send Sync Multicast,Send Sync Broadcast;;;c3=0,o1=1,o2=0,o3=0"
 ```
 
 When the selected file changes, the player loads the new sequence for the current segment and starts from the beginning.
 
 ---
 
-## File indexing
+## File numbers
 
-The usermod builds an index of `.fseq` files found on the **root of the SD card**.
+The **File number** slider of the effect has the positions **0 to 31**. The number at the start of the file name decides which file is played:
 
-Current behavior:
-
-- scans **root only** (`/`)
-- ignores subfolders
-- includes files ending in `.fseq` (upper and lower case are treated as equal)
-- sorts files **alphabetically, case-insensitive**
-- caches up to **128** indexed FSEQ filenames internally
-
-Example:
-
-| Index | File |
+| Slider | File |
 |------:|------|
-| 0 | `/00-snow.fseq` |
-| 1 | `/01-christmas.fseq` |
-| 2 | `/02-finale.fseq` |
+| 0 | `00_Snow.fseq` |
+| 1 | `01_Christmas.fseq` |
+| 2 | *(no file, stays dark)* |
+| 3 | `03_Finale.fseq` |
 
-### Important local UI limitation
+### What you should do
 
-The local WLED effect uses **`custom3` (`c3`)** for file selection. In practice this is intended for the usual WLED `c3` range, so **local manual selection is only practical for the first 32 entries**.
+**Give every file a number.** Start the name with two digits from `00` to `31`, followed by `_`, `-` or a space:
 
-The internal filename cache is larger so that:
+- correct: `02_Song.fseq`, `02-Song.fseq`, `02 Song.fseq`
+- not a number: `2_Song.fseq` (one digit), `32_Song.fseq` (too high), `24K Song.fseq` (no separator)
 
-- FPP control can still start files by **filename**
-- the web/API file list can still expose more entries
+Then a file keeps its number on every device, no matter which other files are added or deleted.
 
-So:
+You can number the files before you copy them, or later in the SD manager (WLED **Info** page → **FSEQ UI** → **Rename**).
 
-- **local effect selection** → best for the first 32 indexed files
-- **FPP/file-name control** → can still address files beyond that
+### Rules
+
+- **A gap stays empty.** If you delete `02_Song.fseq`, position 2 is dark until another file gets this number. No other file moves.
+- **Each number can be used once.** If two files have the same number, the first one in alphabetical order is used. The SD manager shows a warning for the other one, and it does not assign a number that is already in use.
+- **Files without a number** follow in alphabetical order after the highest number. Their position **can change** when files are added, deleted or renamed.
+- **More than 32 files** are possible, but only 32 can be selected with the slider. FPP can play all of them.
+
+### Presets
+
+A preset stores the **number**, not the file name. If you change the number of a file, adjust the presets that use it.
+
+### FPP and xLights
+
+FPP and xLights use the file name, but they do not need to know the number:
+
+- If FPP asks for `Song.fseq`, the device also finds `02_Song.fseq`. A file with exactly the requested name always comes first.
+- If you upload `Song.fseq` again, it replaces `02_Song.fseq` and **keeps the number**.
+- If you upload a file that already has a number in its name, it is stored exactly under this name. The same sequence with another number is not deleted.
+
+So do not use two files that differ only in the number, for example `01_Song.fseq` and `02_Song.fseq` for different sequences.
+
+### Updating from an older version
+
+Before, the slider position was the place in the alphabetical list, not the number in the name. If your first file is `01_...`, it was at position 0 and is now at position 1. Check your presets once.
 
 ---
 
@@ -74,7 +87,7 @@ Local playback is **segment-aware**.
 
 Each segment can run its own FSEQ file with its own:
 
-- selected index
+- file number
 - loop state
 - playback position
 
@@ -144,6 +157,7 @@ Current behavior:
 - sends **START** again each time a looped sequence restarts
 - sends **STOP** when playback ends, the segment switches to another effect, or sync sending is disabled
 - can send to **multicast**, **broadcast**, or both depending on the effect checkboxes
+- sends the file name; receivers with this usermod find the sequence even if it has another number there
 
 ---
 
@@ -184,6 +198,7 @@ For `.xlz` uploads received through `/fpp`:
 - the extracted file is written as `.fseq`
 - the original `.xlz` archive is removed after successful extraction
 - an existing `.fseq` with the same name is kept until the new one is complete, so the SD card needs room for both
+- an existing file keeps its [number](#fpp-and-xlights)
 
 ### Boot-time XLZ scan
 
@@ -228,23 +243,26 @@ The FSEQ usermod adds an entry in the WLED **Info** page that opens:
 
 This page is an SD manager for the usermod.
 
-### What the page shows
+### What the page can do
 
-- **SD Storage** usage bar
-- **FSEQ Files** list with the indexed order used by the effect
-- **Other SD Files** list
-- **Upload** section
-- **Delete** buttons for files
-- short usage instructions
+- **List** all sequences with their number, duration, frame rate, number of LEDs and size
+- **Warn** about files that cannot be played (for example compressed files) and numbers that are used twice
+- **Test** plays a file on the selected segments, **Stop** restores what was shown before
+- **Rename** changes the number or the name of a file
+- **Delete** removes a file
+- **Upload** several files at once, also by drag and drop
+- show the storage usage and other files on the SD card
+
+A file that is playing cannot be renamed, deleted or replaced. Stop it first.
 
 ### Protection
 
-Uploading and deleting files (`/fpp`, `/api/sd/upload`, `/api/sd/delete`) follows the same rules as the WLED file editor:
+Uploading, renaming and deleting files (`/fpp`, `/api/sd/upload`, `/api/sd/rename`, `/api/sd/delete`) follows the same rules as the WLED file editor:
 
 - if a **settings PIN** is configured, it must be unlocked in WLED first. FPP Connect cannot send the PIN, so open the WLED settings and enter it before uploading; otherwise the upload is refused with status 401
 - requests triggered by other websites are blocked
 
-Data is written to a temporary `.part` file first and replaces an existing file only after the upload is complete.
+New files are first written to the folder `/.fseq-tmp` and replace an existing file only after the upload is complete. This folder belongs to the usermod, do not store your own files there. If the power fails while a file is being replaced, the previous version is restored at the next start.
 
 ### Web UI API endpoints
 
@@ -253,10 +271,11 @@ These endpoints are registered by `WebUIManager`:
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/fsequi` | GET | HTML UI |
-| `/api/sd/list` | GET | full SD overview: indexed FSEQ files, other files, storage usage |
-| `/api/fseq/list` | GET | indexed FSEQ list only |
+| `/api/sd/list` | GET | all files in the SD root with details of the sequences, storage usage |
+| `/api/fseq/list` | GET | files that can be selected with the slider, with their number (`index`) |
 | `/api/sd/upload` | POST | browser upload to SD |
-| `/api/sd/delete` | POST | delete a file from SD |
+| `/api/sd/rename` | POST | rename a sequence (`path` = current file, `name` = new file name) |
+| `/api/sd/delete` | POST | delete a file from SD (`path`) |
 
 ---
 
@@ -264,7 +283,7 @@ These endpoints are registered by `WebUIManager`:
 
 1. Copy one or more `.fseq` files to the **root** of the SD card. When copying `.fseq` files to the SD card manually, export them **uncompressed** (FPP Connect does this automatically). The compression options inside the FSEQ format (zstd, zlib) are not supported.
 2. In WLED, select the **FSEQ Player** effect.
-3. Choose the file using the **Index** control.
+3. Choose the file with the **File number** slider, see [File numbers](#file-numbers).
 4. Enable **Loop** if needed.
 5. Optionally enable **Send Sync Multicast** and/or **Send Sync Broadcast**.
 6. Save the setup as a preset if you want to reuse it or start it on boot.
@@ -276,7 +295,7 @@ These endpoints are registered by `WebUIManager`:
 Because playback is driven by the WLED effect engine, normal WLED presets can store the local setup, including:
 
 - selected effect
-- selected index (`c3`)
+- file number (`c3`)
 - loop state
 - sync send checkboxes
 - segment configuration
@@ -307,8 +326,7 @@ This package uses `sd_adapter_compat.h` so it can talk to the available SD backe
 ## Practical notes / limitations
 
 - Only the **SD root directory** is scanned for `.fseq` and `.xlz` files.
-- Local effect selection is effectively best for the **first 32 indexed files**.
-- The internal FSEQ index cache can hold up to **128** filenames.
+- The slider can select **32** files. Up to **128** files are found if FPP asks for them without their number.
 - FPP realtime playback temporarily overrides local segmented playback.
 - Browser upload and FPP upload behave differently for `.xlz` files.
 - Sequence rendering maps FSEQ data as **RGB triplets** across LEDs. Extra channel data is ignored once the target segment/strip is full; missing data is cleared to black.
@@ -327,4 +345,9 @@ This codebase currently provides:
 - a small SD management web UI
 - deferred `.xlz` extraction for FPP uploads plus boot-time pending archive processing
 
-If you rename, add, or remove `.fseq` files on the SD card, the alphabetical index order can change, so presets that rely on a specific local index may need to be updated.
+---
+
+## Credits
+
+- Based on the FSEQ usermod by [Andrejchrcek](https://github.com/wled/WLED/pull/4570)
+- Some parts, for example the unpacking of `.xlz` files, are based on [ESPixelStick](https://github.com/forkineye/ESPixelStick) by Shelby Merrick

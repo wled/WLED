@@ -11,13 +11,9 @@ uint8_t UsermodFseq::fseqEffectId = 0;
 
 FSEQPlayer::PlaybackState FSEQPlayer::realtimeState;
 FSEQPlayer::PlaybackState *FSEQPlayer::segmentStates[MAX_NUM_SEGMENTS] = {};
+volatile uint32_t FSEQPlayer::openFiles[MAX_NUM_SEGMENTS + 1] = {};
 
 namespace {
-// Keep the cache larger than the effect UI range.
-// The effect uses c3 (0..31) for easier local selection,
-// but FPP/file-name based playback must still be able to
-// find more files than that by name.
-constexpr uint16_t FSEQ_MAX_INDEXED_FILES = 128;
 constexpr uint32_t FSEQ_FPP_OVERRIDE_TIMEOUT_MS = 3000;
 constexpr size_t FSEQ_SHARED_FRAME_BUFFER_SIZE = 341 * 3; // whole RGB pixels only
 constexpr uint32_t FSEQ_SYNC_DEBUG_INTERVAL_MS = 5000;
@@ -26,9 +22,6 @@ constexpr uint32_t FSEQ_REALTIME_LOCK_REFRESH_MS = 1000;
 uint32_t gLastSoftSyncDebugMs = 0;
 uint32_t gLastRealtimeLockMs = 0;
 
-String *gIndexedFseqFiles = nullptr; // FSEQ_MAX_INDEXED_FILES entries, allocated by the first scan and then kept
-uint16_t gIndexedFseqFileCount = 0;
-bool gIndexedFseqFilesDirty = true;
 uint32_t gFppLastControlMs = 0;
 bool gFppOverrideActive = false;
 
@@ -36,95 +29,14 @@ bool gFppOverrideActive = false;
 // Rendering is done sequentially in the main loop, so one shared buffer is fine.
 static uint8_t gFseqFrameBuffer[FSEQ_SHARED_FRAME_BUFFER_SIZE];
 
-int compareFseqName(const String &a, const String &b) {
-  String al = a;
-  String bl = b;
-  al.toLowerCase();
-  bl.toLowerCase();
-  return al.compareTo(bl);
-}
-
-void insertSortedFseqName(const String &name) {
-  if (gIndexedFseqFileCount >= FSEQ_MAX_INDEXED_FILES) return;
-
-  uint16_t insertPos = gIndexedFseqFileCount;
-  for (uint16_t i = 0; i < gIndexedFseqFileCount; i++) {
-    if (compareFseqName(name, gIndexedFseqFiles[i]) < 0) {
-      insertPos = i;
-      break;
-    }
-  }
-
-  for (uint16_t i = gIndexedFseqFileCount; i > insertPos; i--) {
-    gIndexedFseqFiles[i] = gIndexedFseqFiles[i - 1];
-  }
-
-  gIndexedFseqFiles[insertPos] = name;
-  gIndexedFseqFileCount++;
+// Identifies a file name in a single value, which other tasks can read while it is changed. Never 0.
+uint32_t hashFileName(const char *name) {
+  if (*name == '/') name++;
+  uint32_t hash = 2166136261u; // FNV-1a
+  for (; *name; name++) hash = (hash ^ (uint8_t)tolower((unsigned char)*name)) * 16777619u;
+  return hash ? hash : 1;
 }
 }  // namespace
-
-void FSEQ_invalidateFileIndexCache() { gIndexedFseqFilesDirty = true; }
-
-uint16_t FSEQ_refreshFileIndexCache() {
-  if (!gIndexedFseqFilesDirty) return gIndexedFseqFileCount;
-
-  if (!gIndexedFseqFiles) {
-    gIndexedFseqFiles = new (std::nothrow) String[FSEQ_MAX_INDEXED_FILES];
-    if (!gIndexedFseqFiles) return 0;
-  }
-
-  gIndexedFseqFileCount = 0;
-
-  File root = SD_ADAPTER.open("/");
-  if (!root || !root.isDirectory()) {
-    if (root) root.close();
-    return 0;
-  }
-
-  File file = root.openNextFile();
-  while (file) {
-    if (!file.isDirectory()) {
-      String name = file.name();
-      if (name.length() > 0 && !name.startsWith("/")) name = "/" + name;
-      if (FSEQ_hasExtension(name, ".fseq")) insertSortedFseqName(name);
-    }
-
-    file.close();
-    file = root.openNextFile();
-  }
-
-  root.close();
-  gIndexedFseqFilesDirty = false;
-  return gIndexedFseqFileCount;
-}
-
-uint16_t FSEQ_getFileIndexCount() { return FSEQ_refreshFileIndexCache(); }
-
-bool FSEQ_getFileNameByIndex(uint16_t index, String &outName) {
-  FSEQ_refreshFileIndexCache();
-  if (index >= gIndexedFseqFileCount) {
-    outName = "";
-    return false;
-  }
-  outName = gIndexedFseqFiles[index];
-  return true;
-}
-
-int16_t FSEQ_findFileIndexByName(const String &name) {
-  String normalized = name;
-  if (!normalized.startsWith("/")) normalized = "/" + normalized;
-
-  FSEQ_refreshFileIndexCache();
-
-  for (uint16_t i = 0; i < gIndexedFseqFileCount; i++) {
-    if (gIndexedFseqFiles[i].equalsIgnoreCase(normalized)) {
-      return (int16_t)i;
-    }
-  }
-
-  return -1;
-}
 
 void FSEQ_markFppControlActivity() {
   gFppLastControlMs = millis();
@@ -411,6 +323,34 @@ void FSEQPlayer::playNextRealtimeFrame(PlaybackState &state) {
   scheduleNextFrame(state);
 }
 
+// Reads the header and checks if the file can be played. Returns nullptr if so, otherwise the reason.
+const char *FSEQPlayer::readHeader(File &file, FileHeader &header) {
+  const uint32_t fileSize = file.size();
+
+  for (int i = 0; i < 4; i++) header.identifier[i] = readUInt8(file);
+  header.channel_data_offset = readUInt16(file);
+  header.minor_version = readUInt8(file);
+  header.major_version = readUInt8(file);
+  header.header_length = readUInt16(file);
+  header.channel_count = readUInt32(file);
+  header.frame_count = readUInt32(file);
+  header.step_time = readUInt8(file);
+  header.flags = readUInt8(file);
+  const uint8_t compression = readUInt8(file); // version 2 only: type in the lower 4 bits, 0 = none
+
+  if (header.step_time < 1) header.step_time = FSEQ_DEFAULT_STEP_TIME;
+
+  if (memcmp(header.identifier, "PSEQ", sizeof(header.identifier)) != 0) return "Not an FSEQ file";
+  if (header.major_version >= 2 && (compression & 0x0F) != 0) return "Compressed, export it uncompressed";
+  if (header.frame_count == 0 || header.channel_count == 0) return "Contains no frames";
+  if (header.header_length > header.channel_data_offset) return "Damaged file header";
+
+  const uint64_t requiredSize = (uint64_t)header.channel_data_offset +
+                                (uint64_t)header.channel_count * (uint64_t)header.frame_count;
+  if (requiredSize > fileSize) return "Incomplete, upload it again";
+  return nullptr;
+}
+
 void FSEQPlayer::loadRecordingIntoState(PlaybackState &state, const char *filepath,
                                         float secondsElapsed, bool loop) {
   clearPlaybackState(state);
@@ -432,69 +372,19 @@ void FSEQPlayer::loadRecordingIntoState(PlaybackState &state, const char *filepa
     return;
   }
 
-  state.file_size = (uint32_t)state.recordingFile.size();
   state.currentFileName = String(filepath);
   if (state.currentFileName.startsWith("/")) {
     state.currentFileName = state.currentFileName.substring(1);
   }
 
-  if (state.file_size < FSEQ_HEADER_SIZE) {
-    DEBUG_PRINTF("Invalid file size: %lu\n", (unsigned long)state.file_size);
-    clearPlaybackState(state);
-    return;
-  }
-
-  for (int i = 0; i < 4; i++) state.file_header.identifier[i] = readUInt8(state.recordingFile);
-  state.file_header.channel_data_offset = readUInt16(state.recordingFile);
-  state.file_header.minor_version = readUInt8(state.recordingFile);
-  state.file_header.major_version = readUInt8(state.recordingFile);
-  state.file_header.header_length = readUInt16(state.recordingFile);
-  state.file_header.channel_count = readUInt32(state.recordingFile);
-  state.file_header.frame_count = readUInt32(state.recordingFile);
-  state.file_header.step_time = readUInt8(state.recordingFile);
-  state.file_header.flags = readUInt8(state.recordingFile);
+  const char *error = readHeader(state.recordingFile, state.file_header);
   printHeaderInfo(state);
-
-  if (state.file_header.identifier[0] != 'P' || state.file_header.identifier[1] != 'S' ||
-      state.file_header.identifier[2] != 'E' || state.file_header.identifier[3] != 'Q') {
-    DEBUG_PRINTF("Error reading FSEQ file %s header, invalid identifier\n", filepath);
+  if (error) {
+    DEBUG_PRINTF("Cannot play FSEQ file %s: %s\n", filepath, error);
     clearPlaybackState(state);
     return;
   }
-
-  if (state.file_header.frame_count == 0 || state.file_header.channel_count == 0) {
-    DEBUG_PRINTF("Error reading FSEQ file %s header, empty data\n", filepath);
-    clearPlaybackState(state);
-    return;
-  }
-
-  if (state.file_header.header_length > state.file_header.channel_data_offset) {
-    DEBUG_PRINTF("Error reading FSEQ file %s header, invalid header offsets\n", filepath);
-    clearPlaybackState(state);
-    return;
-  }
-
-  const uint64_t requiredSize =
-      (uint64_t)state.file_header.channel_data_offset +
-      ((uint64_t)state.file_header.channel_count * (uint64_t)state.file_header.frame_count);
-
-  if (requiredSize > state.file_size) {
-    DEBUG_PRINTF("Error reading FSEQ file %s header, truncated frame data\n", filepath);
-    clearPlaybackState(state);
-    return;
-  }
-
-  if (requiredSize > UINT32_MAX) {
-    DEBUG_PRINTF("Error reading FSEQ file %s header, file too long (max 4gb)\n", filepath);
-    clearPlaybackState(state);
-    return;
-  }
-
-  if (state.file_header.step_time < 1) {
-    DEBUG_PRINTF("Invalid step time %d, using default %d instead\n",
-                 state.file_header.step_time, FSEQ_DEFAULT_STEP_TIME);
-    state.file_header.step_time = FSEQ_DEFAULT_STEP_TIME;
-  }
+  openFiles[state.id] = hashFileName(filepath);
 
   state.recordingRepeats = loop ? RECORDING_REPEAT_LOOP : RECORDING_REPEAT_DEFAULT;
 
@@ -534,7 +424,6 @@ void FSEQPlayer::clearPlaybackState(PlaybackState &state) {
   state.now = 0;
   state.secondsElapsed = 0;
   state.recordingRepeats = RECORDING_REPEAT_DEFAULT;
-  state.file_size = 0;
   state.frame_data_offset = 0;
   state.frame_position_dirty = true;
   state.file_header = {};
@@ -542,6 +431,7 @@ void FSEQPlayer::clearPlaybackState(PlaybackState &state) {
   state.syncSlewMs = 0.0f;
   state.syncCarryMs = 0.0f;
   if (state.recordingFile) state.recordingFile.close();
+  openFiles[state.id] = 0;
   if (&state == &realtimeState) gLastRealtimeLockMs = 0;
   state.currentFileName = "";
 }
@@ -586,6 +476,7 @@ void FSEQPlayer::loadRecordingForSegment(uint8_t segmentId, const char *filepath
       return;
     }
     segmentStates[segmentId] = new (mem) PlaybackState();
+    segmentStates[segmentId]->id = segmentId;
   }
 
   loadRecordingIntoState(*segmentStates[segmentId], filepath, secondsElapsed, loop);
@@ -654,6 +545,14 @@ void FSEQPlayer::loadRecording(const char *filepath, float secondsElapsed, bool 
 void FSEQPlayer::clearLastPlayback() { clearPlaybackState(realtimeState); }
 
 bool FSEQPlayer::isPlaying() { return isStatePlaying(realtimeState); }
+
+bool FSEQPlayer::isFileInUse(const String &path) {
+  const uint32_t hash = hashFileName(path.c_str());
+  for (const volatile uint32_t &openFile : openFiles) {
+    if (openFile == hash) return true;
+  }
+  return false;
+}
 
 void FSEQPlayer::setLooping(bool loop) { setStateLooping(realtimeState, loop); }
 

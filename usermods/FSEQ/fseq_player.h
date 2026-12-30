@@ -21,6 +21,8 @@ public:
     uint8_t flags;
   };
 
+  static const char *readHeader(File &file, FileHeader &header);
+
   static void loadRecordingForSegment(uint8_t segmentId, const char *filepath,
                                       float secondsElapsed = 0.0f,
                                       bool loop = false);
@@ -38,6 +40,7 @@ public:
   static void clearLastPlayback();
   static void syncPlayback(float secondsElapsed);
   static bool isPlaying();
+  static bool isFileInUse(const String &path); // may be called from any task
   static void setLooping(bool loop);
   static String getFileName();
   static float getElapsedSeconds();
@@ -47,6 +50,7 @@ private:
   FSEQPlayer() {}
 
   struct PlaybackState {
+    uint8_t id = MAX_NUM_SEGMENTS; // segment, or MAX_NUM_SEGMENTS for realtime playback
     File recordingFile;
     String currentFileName = "";
     float secondsElapsed = 0.0f;
@@ -55,7 +59,6 @@ private:
     uint32_t next_time = 0;  // scheduler only
     uint32_t playback_start_time = 0;
     uint32_t frame = 0;
-    uint32_t file_size = 0;
     uint32_t frame_data_offset = 0;
     bool frame_position_dirty = true;
     FileHeader file_header{};
@@ -66,9 +69,9 @@ private:
   };
 
   static const int FSEQ_DEFAULT_STEP_TIME = 50;
-  static constexpr size_t FSEQ_HEADER_SIZE = 20; // bytes read from the file, not sizeof(FileHeader) which has padding
   static PlaybackState realtimeState;
   static PlaybackState *segmentStates[MAX_NUM_SEGMENTS]; // allocated only for segments that play a file
+  static volatile uint32_t openFiles[MAX_NUM_SEGMENTS + 1]; // hash of the file each state plays, 0 = none
 
   static inline uint32_t readUInt32(File &file);
   static inline uint32_t readUInt24(File &file);
@@ -98,11 +101,6 @@ private:
   static float getElapsedSeconds(const PlaybackState &state);
 };
 
-uint16_t FSEQ_refreshFileIndexCache();
-uint16_t FSEQ_getFileIndexCount();
-bool FSEQ_getFileNameByIndex(uint16_t index, String &outName);
-int16_t FSEQ_findFileIndexByName(const String &name);
-void FSEQ_invalidateFileIndexCache();
 void FSEQ_markFppControlActivity();
 void FSEQ_clearFppOverride();
 bool FSEQ_isFppOverrideActive();

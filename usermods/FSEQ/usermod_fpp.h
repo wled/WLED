@@ -9,12 +9,9 @@
 #include <AsyncUDP.h>
 #include <ESPAsyncWebServer.h>
 
-uint16_t FSEQ_refreshFileIndexCache();
-int16_t FSEQ_findFileIndexByName(const String &name);
 void FSEQ_markFppControlActivity();
 void FSEQ_clearFppOverride();
 bool FSEQ_isFppOverrideActive();
-void FSEQ_invalidateFileIndexCache();
 
 class UsermodFPP;
 
@@ -195,6 +192,7 @@ private:
   float lastStatusElapsedSeconds = 0.0f;
   uint32_t lastStatusElapsedMillis = 0;
   char lastSequenceName[65] = {0};
+  String requestedFileName; // name FPP uses for the active sequence, the file on the SD card may have a number
 
   struct FppStatusSnapshot {
     bool playbackActive = false;
@@ -736,15 +734,13 @@ private:
     currentUploadFile.close();
     currentUploadFile = File();
 
-    if (!writeOk || !FSEQ_commitTempFile(FSEQ_tempPath(currentUploadFileName), currentUploadFileName)) {
+    if (!writeOk || !FSEQ_commitTempFile(currentUploadFileName)) {
       discardUpload();
       return false;
     }
 
     if (FSEQ_hasExtension(currentUploadFileName, ".xlz")) {
       xlzPendingScan = true;
-    } else {
-      FSEQ_invalidateFileIndexCache();
     }
 
     currentUploadFileName = "";
@@ -767,13 +763,18 @@ private:
     }
 
     const String fileParam = request->hasParam("filename") ? request->arg("filename") : String();
-    const String fileName = normalizeUploadPath(fileParam.length() > 0 ? fileParam : String("default.fseq"));
+    String fileName = normalizeUploadPath(fileParam.length() > 0 ? fileParam : String("default.fseq"));
     if (isUnsafeUploadPath(fileName) || fileName == "/") {
       request->send(400, "text/plain", "Invalid filename");
       return;
     }
+    fileName = FSEQ_uploadTarget(fileName); // an existing file keeps its number
+    if (FSEQPlayer::isFileInUse(fileName)) {
+      request->send(423, "text/plain", "File is playing");
+      return;
+    }
 
-    currentUploadFile = SD_ADAPTER.open(FSEQ_tempPath(fileName), FILE_WRITE);
+    if (FSEQ_prepareTempDir()) currentUploadFile = SD_ADAPTER.open(FSEQ_tempPath(fileName), FILE_WRITE);
     if (!currentUploadFile) {
       request->send(500, "text/plain", "File open failed");
       return;
@@ -922,7 +923,7 @@ private:
                  normalized.c_str(), secondsElapsed);
 
     // Load first: without a playable file this device must neither suppress local effects nor report playback.
-    FSEQPlayer::loadRecording(normalized.c_str(), secondsElapsed, true);
+    FSEQPlayer::loadRecording(FSEQ_findFile(normalized).c_str(), secondsElapsed, true);
 
     if (!FSEQPlayer::isPlaying()) {
       DEBUG_PRINTF("[FPP] Failed to activate realtime playback for %s\n",
@@ -931,6 +932,7 @@ private:
       return;
     }
 
+    requestedFileName = normalized.substring(1);
     rememberSyncProgressLoopOnly(normalized.c_str(), secondsElapsed);
     FSEQ_markFppControlActivity();
     realtimeIP = senderIP;
@@ -989,10 +991,12 @@ private:
           break;
         }
 
+        // Compare with the name of the request, not of the file: with a different number in the file name
+        // every sync packet would start the sequence again.
         const String wantedFileName = normalized.substring(1);
-        const String activeFileName = FSEQPlayer::getFileName();
-        if (!FSEQPlayer::isPlaying() ||
-            !activeFileName.equalsIgnoreCase(wantedFileName)) {
+        const bool isActive = wantedFileName.equalsIgnoreCase(requestedFileName) ||
+                              wantedFileName.equalsIgnoreCase(FSEQPlayer::getFileName());
+        if (!FSEQPlayer::isPlaying() || !isActive) {
           startRealtimeFppPlayback(normalized, seconds, senderIP);
           break;
         }
@@ -1140,6 +1144,8 @@ public:
       if (root && root.isDirectory()) {
         root.close();
         if (!FSEQPlayer::isAnyPlaybackActive()) {
+          // restores a file if the power failed while it was being replaced
+          if (SD_ADAPTER.exists(FSEQ_TEMP_DIR)) FSEQ_prepareTempDir();
           XLZUnzip::processAllPendingXLZ();
           xlzChecked = true;
         }

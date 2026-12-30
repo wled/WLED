@@ -1,13 +1,14 @@
 #include "wled.h"
 #include "fseq_effect.h"
 #include "fseq_player.h"
+#include "fseq_file_utils.h"
 
 bool FPP_sendEffectSyncMessage(uint8_t action, const String &fileName,
                                uint32_t currentFrame, float secondsElapsed,
                                bool sendMulticast, bool sendBroadcast);
 
 const char _data_FX_MODE_FSEQ_PLAYER[] PROGMEM =
-    "FSEQ Player@,,,,Index,Loop,Send Sync Multicast,Send Sync Broadcast;;;c3=0,o1=1,o2=0,o3=0";
+    "FSEQ Player@,,,,File number,Loop,Send Sync Multicast,Send Sync Broadcast;;;c3=0,o1=1,o2=0,o3=0";
 
 namespace {
 constexpr uint32_t FSEQ_EFFECT_SYNC_INTERVAL_MS = 500;
@@ -106,19 +107,13 @@ void mode_fseq_player() {
     return;
   }
 
-  const uint16_t fileCount = FSEQ_getFileIndexCount();
-  const uint8_t selectedIndex = SEGMENT.custom3;
   const bool loop = SEGMENT.check1;
   const bool sendSyncMulticast = SEGMENT.check2;
   const bool sendSyncBroadcast = SEGMENT.check3;
   const bool sendSyncEnabled = sendSyncMulticast || sendSyncBroadcast;
 
   String currentFileName;
-  const bool hasValidFile =
-      (fileCount > 0) &&
-      (selectedIndex < fileCount) &&
-      FSEQ_getFileNameByIndex(selectedIndex, currentFileName) &&
-      currentFileName.length() > 0;
+  const bool hasValidFile = FSEQ_getFileAtPosition(SEGMENT.custom3, currentFileName);
 
   if (!hasValidFile) {
     FSEQPlayer::clearSegmentPlayback(segId);
