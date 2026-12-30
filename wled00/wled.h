@@ -192,9 +192,6 @@ using PSRAMDynamicJsonDocument = BasicJsonDocument<PSRAM_Allocator>;
 #define PSRAMDynamicJsonDocument DynamicJsonDocument
 #endif
 
-#define FASTLED_INTERNAL //remove annoying pragma messages
-#define USE_GET_MILLISECOND_TIMER
-
 // syslog replaces the network debug output, so only one of the two is built
 #if defined(WLED_ENABLE_SYSLOG) && defined(WLED_DEBUG_HOST)
   #warning "WLED_ENABLE_SYSLOG and WLED_DEBUG_HOST are both set, WLED_DEBUG_HOST is ignored"
@@ -594,10 +591,9 @@ WLED_GLOBAL uint8_t paletteBlend _INIT(0);        // determines blending and wra
 
 // transitions
 WLED_GLOBAL uint8_t       blendingStyle            _INIT(0);      // effect blending/transitionig style
-WLED_GLOBAL bool          transitionActive         _INIT(false);
+// transitionActive/transitionStartTime are private to led.cpp - see there.
 WLED_GLOBAL uint16_t      transitionDelay          _INIT(750);    // global transition duration
 WLED_GLOBAL uint16_t      transitionDelayDefault   _INIT(750);    // default transition time (stored in cfg.json)
-WLED_GLOBAL unsigned long transitionStartTime;
 WLED_GLOBAL bool          jsonTransitionOnce       _INIT(false);  // flag to override transitionDelay (playlist, JSON API: "live" & "seg":{"i"} & "tt")
 WLED_GLOBAL uint8_t       randomPaletteChangeTime  _INIT(5);      // amount of time [s] between random palette changes (min: 1s, max: 255s)
 WLED_GLOBAL bool          useHarmonicRandomPalette _INIT(true);   // use *harmonic* random palette generation (nicer looking) or truly random
@@ -608,9 +604,7 @@ WLED_GLOBAL bool nightlightActiveOld _INIT(false);
 WLED_GLOBAL uint32_t nightlightDelayMs _INIT(10);
 WLED_GLOBAL byte nightlightDelayMinsDefault _INIT(nightlightDelayMins);
 WLED_GLOBAL unsigned long nightlightStartTime;
-WLED_GLOBAL unsigned long lastNlUpdate;
-WLED_GLOBAL byte briNlT _INIT(0);                     // current nightlight brightness
-WLED_GLOBAL byte colNlT[] _INIT_N(({ 0, 0, 0, 0 }));        // current nightlight color
+// lastNlUpdate/briNlT/colNlT are private to led.cpp - see there.
 
 // brightness
 // lastOnTime is private to button.cpp - see there.
@@ -693,13 +687,9 @@ WLED_GLOBAL bool showWelcomePage _INIT(false);
 #ifndef WLED_DISABLE_HUESYNC
 WLED_GLOBAL byte hueError _INIT(HUE_ERROR_INACTIVE);
 // WLED_GLOBAL uint16_t hueFailCount _INIT(0);
-WLED_GLOBAL float hueXLast _INIT(0), hueYLast _INIT(0);
-WLED_GLOBAL uint16_t hueHueLast _INIT(0), hueCtLast _INIT(0);
-WLED_GLOBAL byte hueSatLast _INIT(0), hueBriLast _INIT(0);
-WLED_GLOBAL unsigned long hueLastRequestSent _INIT(0);
-WLED_GLOBAL bool hueAuthRequired _INIT(false);
-WLED_GLOBAL bool hueReceived _INIT(false);
-WLED_GLOBAL bool hueStoreAllowed _INIT(false), hueNewKey _INIT(false);
+// hueXLast/hueYLast/hueHueLast/hueCtLast/hueSatLast/hueBriLast/hueLastRequestSent/
+// hueAuthRequired/hueReceived/hueNewKey/hueClient are private to hue.cpp - see there.
+WLED_GLOBAL bool hueStoreAllowed _INIT(false);
 #endif
 
 // countdown
@@ -790,9 +780,6 @@ WLED_GLOBAL AsyncWebServer server _INIT_N(((80, {0, WLED_REQUEST_MAX_QUEUE, WLED
 #ifdef WLED_ENABLE_WEBSOCKETS
 WLED_GLOBAL AsyncWebSocket ws _INIT_N((("/ws")));
 #endif
-#ifndef WLED_DISABLE_HUESYNC
-WLED_GLOBAL AsyncClient     *hueClient _INIT(NULL);
-#endif
 // editHandler is private to wled_server.cpp - see there.
 
 // udp interface objects
@@ -801,6 +788,7 @@ WLED_GLOBAL WiFiUDP ntpUdp;
 WLED_GLOBAL ESPAsyncE131 e131 _INIT_N(((handleE131Packet)));
 WLED_GLOBAL ESPAsyncE131 ddp  _INIT_N(((handleE131Packet)));
 WLED_GLOBAL bool e131NewData _INIT(false);
+WLED_GLOBAL bool e131NewDataPushed _INIT(false); // the pending realtime data is a DDP frame that ended with PUSH
 
 // led fx library object
 WLED_GLOBAL WS2812FX   strip         _INIT(WS2812FX());
@@ -933,14 +921,14 @@ WLED_GLOBAL JsonDocument *pDoc _INIT(&gDoc);
 
 #ifndef WLED_AP_SSID_UNIQUE
   #define WLED_SET_AP_SSID() do { \
-    strcpy_P(apSSID, PSTR(WLED_AP_SSID)); \
+    strcpy_P(apSSID, WLED_AP_SSID); \
   } while(0)
 #else
   #define WLED_SET_AP_SSID() do { \
     snprintf_P(\
       apSSID, \
       sizeof(apSSID)-1, \
-      PSTR("%s-%s"), \
+      "%s-%s", \
       WLED_BRAND, \
       escapedMac.c_str()+6 \
     ); \
@@ -948,7 +936,7 @@ WLED_GLOBAL JsonDocument *pDoc _INIT(&gDoc);
 #endif
 
 //macro to convert F to const
-#define SET_F(x)  (const char*)F(x)
+#define SET_F(x)  (x)
 
 class WLED {
 public:

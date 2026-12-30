@@ -2,7 +2,7 @@
  * Writes compressed C arrays of data files (web interface)
  * How to use it?
  *
- * 1) Install Node 20+ and npm
+ * 1) Install Node 22.12+ and npm
  * 2) npm install
  * 3) npm run build
  *
