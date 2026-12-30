@@ -66,9 +66,11 @@ static bool matchesKeyOrName(const char* data, const char* text) {
 // The first effect whose key or name matches. Names are accepted so that an effect can get a new key: presets with the old one
 // still work if it is kept as the name. This is a single pass on purpose, a key has no priority over the name of an earlier
 // effect: keys and names are expected to be unique, so there is no rule to resolve duplicates.
+// Usermod effects first: saved state has keys only for these, and going through the core effects is slow
 const Effect* Effects::find(const char* text) {
   if (text[0] == '\0') return nullptr;
-  for (const Effect* effect : all()) if (matchesKeyOrName(effect->data, text)) return effect;
+  for (const RuntimeEffect* effect = firstRuntimeEffect; effect; effect = effect->next) if (matchesKeyOrName(effect->data, text)) return effect;
+  for (const Effect& effect : coreTable.fx) if (effect.data && matchesKeyOrName(effect.data, text)) return &effect;
   return nullptr;
 }
 

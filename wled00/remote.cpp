@@ -164,8 +164,7 @@ static bool remoteJson(int button)
         parsed = true;
       } else if (cmdStr.startsWith("!presetF")) { //!presetFallback
         uint8_t p1 = fdo["PL"] | 1;
-        wled::EffectRef p2 = effectCurrent;
-        if (!getEffect(fdo["EF"], fdo["FX"], p2, true)) p2 = wled::Effects::random(); // default
+        wled::EffectRef p2 = getEffect(fdo["EF"], fdo["FX"], effectCurrent).value_or(wled::Effects::random()); // default
         uint8_t p3 = fdo["FP"] | 0;
         presetWithFallback(p1, p2, p3);
         parsed = true;

@@ -906,6 +906,12 @@ function populateSegments(s)
 	tooltip("#Segments");
 }
 
+// key of the effect in "ef": a core effect is a number
+function fxKey(ef)
+{
+	return typeof ef === "number" ? Object.keys(eJson).find(key => eJson[key].id === ef) : ef;
+}
+
 // name to show for an effect key: the key itself, if the effect has no separate name
 function fxName(key)
 {
@@ -1572,7 +1578,7 @@ function readState(s,command=false)
 	}
 
 	selectedPal = i.pal;
-	selectedFx = i.ef; // the effect key
+	selectedFx = fxKey(i.ef);
 	redrawPalPrev(); // if any color changed (random palette did at least)
 	updateUI();
 	return true;
@@ -2420,7 +2426,7 @@ function setFX(el = null)
 		gId("fx").lastElementChild.close();
 	}
 
-	var obj = {"seg": {"ef": ef, "fxdef": cfg.comp.fxdef}}; // select by name; fxdef sets effect parameters to default values
+	var obj = {"seg": {"ef": ef, "fxdef": cfg.comp.fxdef}}; // select by key; fxdef sets effect parameters to default values
 	requestJson(obj);
 }
 

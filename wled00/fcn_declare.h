@@ -2,6 +2,7 @@
 #ifndef WLED_FCN_DECLARE_H
 #define WLED_FCN_DECLARE_H
 #include <dynarray.h>
+#include <optional>
 
 // dummy macro for 8266
 #ifndef ARDUINO_ARCH_ESP32
@@ -500,7 +501,7 @@ void trimString(char* inOut); // removes leading and trailing spaces (in-place -
 void parseNumber(const char* str, byte &val, byte minv=0, byte maxv=255);
 bool getVal(JsonVariant elem, byte &val, byte vmin=0, byte vmax=255); // getVal supports inc/decrementing and random ("X~Y(r|[w]~[-][Z])" form)
 bool getVal(JsonVariant elem, wled::EffectRef &effect); // same for an effect, steps over existing effects
-bool getEffect(JsonVariant ef, JsonVariant fx, wled::EffectRef &effect, bool preferEf); // applies "ef" (effect name, or object with "step" or "random") and/or "fx"
+std::optional<wled::EffectRef> getEffect(JsonVariant ef, JsonVariant fx, wled::EffectRef current); // the effect selected by "fx" or "ef" (index of a core effect, key, or object with "step" or "random"), nullopt for no change
 [[gnu::pure]] bool getBoolVal(const JsonVariant &elem, bool dflt);
 bool updateVal(const char* req, const char* key, byte &val, byte minv=0, byte maxv=255);
 bool updateVal(const char* req, const char* key, wled::EffectRef &effect);

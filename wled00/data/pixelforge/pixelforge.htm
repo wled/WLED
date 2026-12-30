@@ -407,8 +407,8 @@ button, .btn {
 <div id="mem" style="display:none;font-size:12px;color:#aaa;"></div>
 
 <script>
-const imgageFX = "Image";          // image effect (effects are identified by name)
-const txtFX = "Scrolling Text";    // scrolling text effect
+const imgageFX = 53; // image effect number
+const txtFX = 122;   // scrolling text effect number
 const getId = (i) => document.getElementById(i); // getId() is defined in common.js, but needed before it is loaded
 
 /* canvases */
@@ -488,7 +488,7 @@ function segLoad(){
 				const w=stop-start,h=(stopY-startY)||1;
 				const t = (n || `Segment ${id}`) + (h>1 ? ` (${w}x${h})` : ` (${w}px)`) + (ef===imgageFX ? ' [Image]' : (ef===txtFX ? ' [Scrolling Text]' : ''));
 				const o=new Option(t,id);
-				o.dataset.w=w; o.dataset.h=h; o.dataset.fx=ef||"";
+				o.dataset.w=w; o.dataset.h=h; o.dataset.fx=ef||0;
 				s1.add(o); // gif tool
 				s2.add(o.cloneNode(true)); // scrolling text tool
 			});
@@ -504,11 +504,11 @@ function segLoad(){
 	}).catch(console.error);
 }
 
-/* which seg is showing the image effect */
+/* which seg is showing image fx (ID 53) */
 function curImgSeg(){
 	const sel=getId('seg');
 	for(let i=0;i<sel.options.length;i++){
-		if(sel.options[i].dataset.fx===imgageFX) return parseInt(sel.options[i].value);
+		if(parseInt(sel.options[i].dataset.fx)===imgageFX) return parseInt(sel.options[i].value);
 	}
 	return null;
 }
@@ -1201,7 +1201,7 @@ async function imgPlay(url,name){
 		const j={
 			on:true,
 			seg: cur!==null && cur!==tgt
-				? [{id:cur,ef:"Solid",n:""},{id:tgt,ef:imgageFX,frz:false,sx:128,n:name}]
+				? [{id:cur,ef:0,n:""},{id:tgt,ef:imgageFX,frz:false,sx:128,n:name}]
 				: {id:tgt,ef:imgageFX,frz:false,sx:128,ix:0,n:name}
 		};
 		const r=await fetch(getURL('/json/state'),{method:'POST',body:JSON.stringify(j)});

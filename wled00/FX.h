@@ -141,6 +141,7 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define REVERSE      (uint16_t)0x0002
 #define SELECTED     (uint16_t)0x0001
 
+// Saved presets contain these numbers: never change or reuse one, even if its effect is removed
 #define FX_MODE_STATIC                   0
 #define FX_MODE_BLINK                    1
 #define FX_MODE_BREATH                   2
@@ -391,6 +392,7 @@ namespace Effects { struct CoreTable; }
 // An effect: its metadata ("Key|Name@sliders;colors;palette;flags;defaults") and its render function
 // The key identifies the effect, and must not change once it is published. The name is only for display, and optional: an effect
 // with "Key@..." is shown by its key.
+// Saved state has the key of a usermod effect, but the index of a core effect, so core effects can change their key.
 // Only the effect list creates and copies effects (see Effects::addEffect()), so a pointer to one is always in the list.
 struct Effect {
   const char *data = nullptr;     // in flash; nullptr: empty slot in the core table
@@ -399,7 +401,7 @@ struct Effect {
   // These return parts of data without copying. Most of them end before its NUL, so they need a length;
   // metadata() ends with it, so it is a plain C string, and a string_view would have to count its bytes first.
   std::string_view name() const;                        // for display
-  std::string_view key() const;                         // identifies the effect in saved state and the JSON API; see Effects::find()
+  std::string_view key() const;                         // identifies the effect in the JSON API, and usermod effects in saved state; see Effects::find()
   const char *metadata() const;                         // what follows '@', "" if there is nothing
   std::string_view sliderLabel(unsigned slider) const;  // 0: speed, 1: intensity, 2..: custom; "" if the effect doesn't use it
   int defaultValue(const char *key) const;              // from the defaults section, e.g. "sx" or "pal"; -1 if there is none. To read several, use EffectDefaults
@@ -425,7 +427,7 @@ namespace Effects {
 
   const Effect *at(int index);         // the effect with exactly this index, or nullptr
   const Effect *fromIndex(int index);  // like at(), but a missing core effect selects the next core effect; use this for input
-  const Effect *find(const char *text);  // by key or name: exact match, case-sensitive; the first one in index order
+  const Effect *find(const char *text);  // by key or name: exact match, case-sensitive; the first one, usermod effects before core effects
   int indexOf(const Effect *effect);   // EFFECT_INDEX_NONE if it is not in the list
   int getHighestIndex();
   const Effect *next(const Effect *effect);  // the following effect in index order, nullptr after the last
