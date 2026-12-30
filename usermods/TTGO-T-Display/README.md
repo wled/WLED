@@ -117,7 +117,9 @@ You do not need to set `USER_SETUP_LOADED`.
 
 ## Pin conflict detection
 
-During `setup()`, the usermod registers all TFT pins (MOSI, SCLK, CS, DC, RST, BL, and optionally MISO/TOUCH_CS) with WLED's PinManager.  If any pin is already claimed by another usermod or WLED core function, the display will be disabled at startup and a debug message printed.
+During `setup()`, the usermod registers all TFT pins (MOSI, SCLK, CS, DC, RST, BL, and optionally MISO/TOUCH_CS) with WLED's PinManager.  If any pin is already claimed by another usermod or WLED core function, the display will be disabled at startup and a debug message printed. The Info panel then shows **Pin allocation failure**.
+
+The display can share WLED's global SPI bus (set under **Global I2C & SPI** in the usermod settings): when the global SPI clock and MOSI pins are the display's, those pins are not registered again. As the display already holds its pins once it runs, the settings page cannot assign them to global SPI; set them with the `SPISCLKPIN`, `SPIMOSIPIN` and `SPIMISOPIN` build flags on a new install, or in `cfg.json`. As TFT_eSPI uses the same SPI controller as the global bus, the display needs a chip select (`TFT_CS`), and a display MISO pin, if any, must be the global one. On chips other than the classic ESP32, the display's SCLK and MOSI pins must also be the global ones. Otherwise the display is disabled with **SPI pin conflict** in the Info panel. A setup that defines `USE_HSPI_PORT` puts the display on a controller of its own, which can use any pins.
 
 ## Runtime configuration
 

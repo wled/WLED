@@ -38,6 +38,7 @@ class TTGO_T_DisplayMod : public Usermod {
   // Member variables  
   bool enabled = true;
   bool ready = false;
+  const char* setupError = nullptr;  // PROGMEM reason shown in Info when setup() failed
   TFT_eSPI tft; // Invoke custom library
   // needRedraw marks if redraw is required to prevent often redrawing.
   bool needRedraw = true;
@@ -192,20 +193,56 @@ TTGO_T_DisplayMod() : Usermod()
 //gets called once at boot. Do all initialization that doesn't depend on network here
 void setup() override {
   if (!ready) {
+    // When WLED's global SPI pins are set, WLED owns them (PinOwner::HW_SPI) and has started the
+    // global SPI controller on them. Unless the setup selects another controller (USE_HSPI_PORT, or
+    // USE_FSPI_PORT on the classic ESP32), TFT_eSPI uses that same controller. The display then sees
+    // all transfers on the bus, so it needs a chip select, and must not take over the MISO input.
+    // On the classic ESP32, TFT_eSPI attaches the controller to the display pins as well, so they
+    // may differ from the global ones; elsewhere it uses the already started global SPI object,
+    // so they must be the same. Shared pins are not reserved again.
+    bool sharedSpi = false;   // SCLK and MOSI are the global ones
+    bool sharedMiso = false;  // MISO is the global one
+#if !defined(TFT_PARALLEL_8_BIT) && defined(TFT_SCLK) && defined(TFT_MOSI) && !defined(USE_HSPI_PORT) && !(defined(CONFIG_IDF_TARGET_ESP32) && defined(USE_FSPI_PORT))
+    if (spi_sclk >= 0) {
+  #ifdef TFT_MISO
+      sharedMiso = (TFT_MISO >= 0 && TFT_MISO == spi_miso);
+      const bool misoOk = (TFT_MISO < 0 || spi_miso < 0 || sharedMiso);
+  #else
+      const bool misoOk = true;
+  #endif
+  #ifdef TFT_CS
+      const bool hasCs = (TFT_CS >= 0);
+  #else
+      const bool hasCs = false;
+  #endif
+      sharedSpi = (spi_sclk == TFT_SCLK && spi_mosi == TFT_MOSI);
+  #ifdef CONFIG_IDF_TARGET_ESP32
+      const bool pinsOk = true;
+  #else
+      const bool pinsOk = sharedSpi;
+  #endif
+      if (!pinsOk || !misoOk || !hasCs) {
+        DEBUG_PRINTLN(F("TFT: display cannot share the global SPI bus."));
+        setupError = PSTR("SPI pin conflict");
+        return;
+      }
+    }
+#endif
+
     // Reserve pins. allocateMultiplePins() validates every pin before allocating
     // any of them, so a failure here leaves no pins allocated (no manual rollback needed).
     // Both the serial (SPI) and the 8-bit parallel bus lines are listed; pins the active
     // TFT_eSPI User_Setup doesn't define, or sets to -1 (e.g. lines hardwired to GND/3V3),
-    // are not allocated.
-    const static PinManagerPinType pins[] PROGMEM = {
+    // or that are shared with the global SPI bus, are not allocated.
+    const PinManagerPinType pins[] = {
 #ifdef TFT_MISO
-      { TFT_MISO, false },
+      { (int8_t)(sharedMiso ? -1 : TFT_MISO), false },
 #endif
 #ifdef TFT_MOSI
-      { TFT_MOSI, true },
+      { (int8_t)(sharedSpi ? -1 : TFT_MOSI), true },
 #endif
 #ifdef TFT_SCLK
-      { TFT_SCLK, true },
+      { (int8_t)(sharedSpi ? -1 : TFT_SCLK), true },
 #endif
 #ifdef TFT_CS
       { TFT_CS, true },
@@ -255,6 +292,7 @@ void setup() override {
     };
     if (!PinManager::allocateMultiplePins(pins, sizeof(pins)/sizeof(pins[0]), (PinOwner) getId())) {
       DEBUG_PRINTLN("TFT: Failed to allocate pins!");
+      setupError = PSTR("Pin allocation failure");
       return;
     }
 
@@ -433,7 +471,7 @@ void addToJsonInfo(JsonObject& root) override {
 
   auto state = user.createNestedArray(FPSTR(_name));
   if (!ready) {
-    state.add(PSTR("Pin allocation failure"));
+    state.add(setupError ? setupError : PSTR("Not started"));
     return;
   }
   if (enabled) {
