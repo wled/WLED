@@ -281,5 +281,9 @@ void deletePreset(byte index) {
   StaticJsonDocument<24> empty;
   writeObjectToFileUsingId(getPresetsFileName(), index, &empty);
   presetsModifiedTime = toki.second(); //unix time
+  if (index == bootPreset) {
+    bootPreset = 0; // deleted preset can no longer be applied at boot
+    configNeedsWrite = true;
+  }
   updateFSInfo();
 }
