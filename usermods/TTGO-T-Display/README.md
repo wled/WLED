@@ -96,7 +96,7 @@ To use a different display, add `custom_display_setup` to your `[env:]` section 
 
 ```ini
 # Use a different built-in TFT_eSPI setup:
-custom_display_setup = User_Setups/Setup23_ST7789.h
+custom_display_setup = User_Setups/Setup24_ST7789.h
 
 # Or point to a custom header anywhere on disk or in wled00/:
 custom_display_setup = /absolute/path/to/MyDisplay.h

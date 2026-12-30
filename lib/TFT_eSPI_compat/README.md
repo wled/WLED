@@ -35,7 +35,7 @@ TFT_eSPI itself is pulled in transitively.  In your source, include it normally:
 TFT_eSPI needs to know which display driver and pin mapping to use.  Set `custom_display_setup` in your environment's `platformio_override.ini`:
 
 ```ini
-custom_display_setup = User_Setups/Setup23_ST7789.h
+custom_display_setup = User_Setups/Setup24_ST7789.h
 ```
 
 The value can be:
