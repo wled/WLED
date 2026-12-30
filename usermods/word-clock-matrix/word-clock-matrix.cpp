@@ -415,6 +415,7 @@ class WordClockMatrix : public Usermod {
     _requestedChime = _chiming = 0;
     _requestHour = 24;
     _chimePending = _usePresetColor = false;
+    _minute = 0;
     _lastMinute = 60;
     _lastHour = 24;
     _reload = _applyBrightness = true;
@@ -491,26 +492,34 @@ class WordClockMatrix : public Usermod {
     return LoadResult::Ready;
   }
 
-  // Latch each hour boundary once. Keep the normal face updating while
-  // storage is busy, but never play a delayed request after the first minute of the hour.
-  void updateChime(uint32_t now, bool busy) {
+  // Latch each hour boundary once, even while a realtime stream owns the LEDs.
+  // Expire requests after minute zero regardless of rendering or storage delays.
+  void trackHour(uint32_t now) {
+    const uint8_t previousHour = _hour, previousMinute = _minute;
+    updateLocalTime();
+    _hour = hour(localTime);
+    _minute = minute(localTime);
     if (_minute != 0) _requestHour = 24;
-    if (_running && _wasOn && bri && _settings.chimePreset && !_chiming &&
-        _minute == 0 && _lastMinute == 59 && _hour == (_lastHour + 1) % 24 && _requestHour != _hour) {
-      _requestedChime = _settings.chimePreset;
-      _requestHour = _hour;
-      _lastChimeRead = now - RETRY_MS; // First attempt is immediate.
-    }
-    if (!bri || _requestedChime != _settings.chimePreset || _requestHour != _hour) _requestedChime = 0;
-    if (_requestedChime && !busy && now - _lastChimeRead >= RETRY_MS) {
-      _lastChimeRead = now;
-      if (loadChime() != LoadResult::Retry) _requestedChime = 0;
-    }
     if (_chiming && (!bri || _chiming != _settings.chimePreset || (_chimePending && _requestHour != _hour) ||
                      (!_chimePending && now - _chimeStart >= _settings.chimeSeconds * 1000UL))) {
       _chiming = 0;
       _chimePending = false;
       _backgroundChanged = true;
+    }
+    if (_running && _wasOn && bri && _settings.chimePreset && !_chiming &&
+        _minute == 0 && previousMinute == 59 && _hour == (previousHour + 1) % 24 && _requestHour != _hour) {
+      _requestedChime = _settings.chimePreset;
+      _requestHour = _hour;
+      _lastChimeRead = now - RETRY_MS; // First attempt is immediate.
+    }
+    if (!bri || _requestedChime != _settings.chimePreset || _requestHour != _hour) _requestedChime = 0;
+  }
+
+  // Read the preset only when the strip is available and the request is still current.
+  void tryChime(uint32_t now, bool busy) {
+    if (_requestedChime && !busy && now - _lastChimeRead >= RETRY_MS) {
+      _lastChimeRead = now;
+      if (loadChime() != LoadResult::Retry) _requestedChime = 0;
     }
   }
 
@@ -591,27 +600,35 @@ public:
   // Prepare a frame at most four times per second. Send notifications only
   // after service() releases the strip, since callbacks can update WLED.
   void loop() override {
-    if (strip.isSuspended() || strip.isServicing() || realtimeMode) return;
-    if (_notify) {
+    const bool streaming = realtimeMode;
+    if (!streaming && (strip.isSuspended() || strip.isServicing())) return;
+    if (!streaming && _notify) {
       _notify = false;
       stateChanged = true;
       stateUpdated(CALL_MODE_NO_NOTIFY);
       strip.trigger();
     }
     const uint32_t now = millis();
-    if (now - _lastTick < 250 || strip.isUpdating()) return;
+    if (now - _lastTick < 250 || (!streaming && strip.isUpdating())) return;
     _lastTick = now;
     _framePending = false;
     takeSettings();
+    const bool clockActive = _settings.enabled && toki.getTimeSource() > TOKI_TS_UDP;
+    if (clockActive) {
+      trackHour(now);
+    } else {
+      _minute = 0; // Require a new minute 59 after losing time or disabling the clock.
+      if (_chiming) _backgroundChanged = true;
+      _requestedChime = _chiming = 0;
+      _chimePending = false;
+    }
+    if (streaming) return;
     if (!validStrip()) {
       resetClock();
       publishStatus();
       return;
     }
-    if (_settings.enabled && toki.getTimeSource() > TOKI_TS_UDP) {
-      updateLocalTime();
-      _hour = hour(localTime);
-      _minute = minute(localTime);
+    if (clockActive) {
       const bool busy = doCloseFile || presetNeedsSaving();
       // Keep drawing the last good face while a read is deferred. Retry I/O
       // failures after a delay, and wait for a new save on invalid content.
@@ -623,7 +640,7 @@ public:
         _reload = _presetResult == LoadResult::Retry;
         if (_presetResult == LoadResult::Ready && !_chiming) _backgroundChanged = true;
       }
-      updateChime(now, busy);
+      tryChime(now, busy);
     } else if (!_running && !_incomplete) {
       publishStatus();
       return;
