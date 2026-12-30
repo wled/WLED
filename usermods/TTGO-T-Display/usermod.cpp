@@ -295,6 +295,8 @@ void loop() override {
 
   const Bus* mirrored = mirroredBus();
   if (mirrored) {
+    // not laid out yet (e.g. the output just appeared): wake the backlight so drawMirror() can lay it out
+    if (!mirrorLen) needRedraw = true;
     drawMirror(mirrored);
   } else if (mirrorLen) {
     // the mirrored output went away: replace the stale image with the status screen
