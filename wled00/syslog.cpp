@@ -353,12 +353,16 @@ size_t SyslogPrinter::sendPacket(const uint8_t *buf, size_t size, uint8_t severi
       "Jul","Aug","Sep","Oct","Nov","Dec"
     };
 
+    // hour() and the like share one cache between all tasks: another task using it at the
+    // same moment (e.g. with UTC) would change the result, so split the time locally
+    tmElements_t now;
+    breakTime(localTime, now);
     syslogUdp.printf("%s %2d %02d:%02d:%02d ", 
-                    months[month(localTime) - 1], 
-                    day(localTime),
-                    hour(localTime), 
-                    minute(localTime), 
-                    second(localTime));
+                    months[now.Month - 1], 
+                    now.Day,
+                    now.Hour, 
+                    now.Minute, 
+                    now.Second);
   } else {
     // No valid time available
     syslogUdp.print(F("Jan 01 00:00:00 "));

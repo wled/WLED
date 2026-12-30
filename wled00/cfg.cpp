@@ -713,7 +713,6 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
 
 #ifdef WLED_ENABLE_SYSLOG
   JsonObject if_syslog = interfaces["syslog"];
-  syslogEnabled = if_syslog["en"] | syslogEnabled.load();
   char newSyslogHost[sizeof(syslogHost)];
   strlcpy(newSyslogHost, syslogHost, sizeof(newSyslogHost));
   getStringFromJson(newSyslogHost, if_syslog[F("host")], sizeof(newSyslogHost));
@@ -723,6 +722,8 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   if (newSyslogPort != syslogPort || strcmp(newSyslogHost, syslogHost) != 0) {
     Syslog.begin(newSyslogHost, newSyslogPort, syslogFacility, syslogSeverity, syslogProtocol);
   }
+  // after begin(), so enabling syslog can't send to the previous host
+  syslogEnabled = if_syslog["en"] | syslogEnabled.load();
 #endif
 
   JsonObject if_ntp = interfaces[F("ntp")];
