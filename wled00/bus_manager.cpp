@@ -879,6 +879,10 @@ uint32_t BusNetwork::getPixelColor(unsigned pix) const {
   return RGBW32(_data[offset], _data[offset+1], _data[offset+2], (hasWhite() ? _data[offset+3] : 0));
 }
 
+void BusNetwork::clearPixels() {
+  if (_valid) memset(_data, 0, _len * _UDPchannels);
+}
+
 void BusNetwork::show() {
   if (!_valid || !canShow() || _type == TYPE_VIRTUAL_NULL) return;
   _broadcastLock = true;
@@ -1550,7 +1554,7 @@ void BusManager::on() {
   #else
   static uint32_t nextResolve = 0;  // initial resolve is done on bus creation
   bool resolveNow = (millis() - nextResolve >= 600000); // wait at least 10 minutes between hostname resolutions (blocking call)
-  for (auto &bus : busses) if (bus->isVirtual()) {
+  for (auto &bus : busses) if (bus->isVirtual() && !bus->isPlaceholder()) { // a placeholder is not a BusNetwork
     // virtual/network bus should check for IP change if hostname is specified
     // otherwise there are no endpoints to force DNS resolution
     BusNetwork &b = static_cast<BusNetwork&>(*bus);

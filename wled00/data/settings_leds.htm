@@ -378,6 +378,7 @@
 					if (driverPref == 1) mem += getDuse().parHwMem; // DMA shared buffer averaged
 				}
 			}
+			if (isVir(t)) mem += len * ch; // network/virtual bus pixel buffer
 			return mem + pbfr;
 		}
 
