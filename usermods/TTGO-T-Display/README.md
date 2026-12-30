@@ -1,6 +1,6 @@
 # TTGO T-Display ESP32 with 240x135 TFT via SPI with TFT_eSPI
 
-This usermod is a TFT display driver for WLED, using the TFT_eSPI library, originally designed for the TTGO 240x135 T-Display ESP32 module.  It can drive any TFT display with sufficient resolution that is supported by TFT_eSPI.  The supplied `platformio_override.ini` provides a ready-made configuration for the TTGO T-Display board specifically — see [Using with other boards](#using-with-other-boards) if you have different hardware.
+This usermod is a TFT display driver for WLED, using the TFT_eSPI library, originally designed for the TTGO 240x135 T-Display ESP32 module.  It can drive any TFT display with sufficient resolution that is supported by TFT_eSPI.  The [setup section](#setup-ttgo-t-display-board) below has a ready-made build environment for the TTGO T-Display board specifically — see [Using with other boards](#using-with-other-boards) if you have different hardware.
 
 When running, the display shows:
 
@@ -45,16 +45,32 @@ Functionality checked with:
 
 The following steps are specific to the TTGO T-Display board.  For other hardware, see [Using with other boards](#using-with-other-boards).
 
-### 1. Copy `platformio_override.ini`
+### 1. Create `platformio_override.ini`
 
-Copy `usermods/TTGO-T-Display/platformio_override.ini` to the root of your WLED project folder.
+Create a `platformio_override.ini` file in the root of your WLED project folder (or add to your existing one) with this content:
 
-This file:
+```ini
+[platformio]
+default_envs = WLED_T-Display
+
+[env:WLED_T-Display]
+extends = env:esp32dev
+upload_speed = 921600
+build_flags = ${common.build_flags} ${esp32_idf_V5.build_flags} -D WLED_RELEASE_NAME=\"WLED_T-Display\"
+  -D ARDUINO_USB_CDC_ON_BOOT=0
+  -D DATA_PINS=2  ; LED data pin
+  -D BTNPIN=35    ; onboard button
+custom_usermods = ${env:esp32dev.custom_usermods} TTGO-T-Display
+```
+
+This:
 - Sets the active build environment to `WLED_T-Display`
-- Sets `DATA_PINS=2` and `BTNPIN=35` for the T-Display's onboard button and LED data pin
+- Sets `DATA_PINS=2` and `BTNPIN=35` for the T-Display's LED data pin and onboard button
 - Includes this usermod via `custom_usermods`
 
-Once the platformio_override.ini file has been copied as described above, the platformio.ini file isn't actually changed, but it is helpful to save the platformio.ini file in the VS Code application.  This should trigger the download of the library dependencies.
+The default display setup of this usermod matches the T-Display, so `custom_display_setup` is not needed.
+
+Once the platformio_override.ini file has been created as described above, the platformio.ini file isn't actually changed, but it is helpful to save the platformio.ini file in the VS Code application.  This should trigger the download of the library dependencies.
 
 ### 2. Build and flash
 
