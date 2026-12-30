@@ -83,6 +83,13 @@ class TTGO_T_DisplayMod : public Usermod {
     mirrorLen = mirrorCols = mirrorCell = 0;
   }
 
+  // The output selected for mirroring, or nullptr when mirroring is off or that output does not exist.
+  const Bus* mirroredBus() const {
+    if (mirrorBus < 0) return nullptr;
+    const Bus* bus = BusManager::getBus(mirrorBus);  // looked up every time: LED settings changes rebuild all buses
+    return (bus && bus->isOk()) ? bus : nullptr;
+  }
+
   // Fit a len-LED matrix with the given row width into the screen above the status band,
   // then clear the screen. Each LED becomes a square cell of mirrorCell pixels.
   void layoutMirror(uint16_t len, uint16_t width) {
@@ -102,32 +109,36 @@ class TTGO_T_DisplayMod : public Usermod {
     }
     mirrorX0 = (areaW - width * mirrorCell) / 2;
     mirrorY0 = (areaH - rows * mirrorCell) / 2;
-    mirrorShadow = static_cast<uint32_t*>(p_calloc(len, sizeof(uint32_t)));  // zero = black, matching the cleared screen
   }
 
   // Draw the LEDs of the mirrored bus that changed since the previous frame.
-  void drawMirror() {
+  void drawMirror(const Bus* bus) {
 #if DISPLAY_HAS_BACKLIGHT
     if (displayTurnedOff) return;
 #endif
     if (millis() - lastMirror < MIRROR_REFRESH_MS) return;
     lastMirror = millis();
 
-    const Bus* bus = BusManager::getBus(mirrorBus);  // looked up every frame: LED settings changes rebuild all buses
-    if (!bus || !bus->isOk()) return;
     const uint16_t len = bus->getLength();
     uint16_t width = mirrorWidth ? mirrorWidth : (strip.isMatrix ? Segment::maxWidth : len);
     if (width == 0 || width > len) width = len;
     if (len != mirrorLen || width != mirrorCols) layoutMirror(len, width);
-    if (!mirrorShadow) return;
+    if (mirrorCell == 0) return;  // matrix does not fit the screen
+    if (!mirrorShadow) {
+      // allocated here rather than in layoutMirror() so a failed allocation is retried on the next frame
+      mirrorShadow = static_cast<uint32_t*>(p_calloc(len, sizeof(uint32_t)));  // zero = black, matching the cleared screen
+      if (!mirrorShadow) return;
+    }
 
     // Network-style buses (including TYPE_VIRTUAL_NULL) buffer colors without brightness or gamma;
-    // apply the current strip brightness and leave gamma to the LCD.
+    // apply the current strip brightness and leave gamma to the LCD. The white channel of RGBW
+    // outputs is added to R, G and B, as the LCD has no separate white.
     const uint8_t stripBri = strip.getBrightness();
     const uint16_t gap = mirrorCell >= 4 ? 1 : 0;  // keep LEDs visually separate when cells are large enough
     tft.startWrite();
     for (uint16_t p = 0; p < len; p++) {
-      const uint32_t c = color_fade(bus->getPixelColor(p) & 0x00FFFFFF, stripBri);
+      const uint32_t raw = bus->getPixelColor(p);
+      const uint32_t c = color_fade(color_add(raw & 0x00FFFFFF, W(raw) * 0x010101), stripBri);
       if (c == mirrorShadow[p]) continue;
       mirrorShadow[p] = c;
       const uint16_t y = p / width;
@@ -179,8 +190,9 @@ void setup() override {
   if (!ready) {
     // Reserve pins. allocateMultiplePins() validates every pin before allocating
     // any of them, so a failure here leaves no pins allocated (no manual rollback needed).
-    // Pins the active TFT_eSPI User_Setup doesn't define (e.g. parallel-bus displays,
-    // or lines hardwired to GND/3V3) are simply left out of the array below.
+    // Both the serial (SPI) and the 8-bit parallel bus lines are listed; pins the active
+    // TFT_eSPI User_Setup doesn't define, or sets to -1 (e.g. lines hardwired to GND/3V3),
+    // are not allocated.
     const static PinManagerPinType pins[] PROGMEM = {
 #ifdef TFT_MISO
       { TFT_MISO, false },
@@ -205,6 +217,36 @@ void setup() override {
 #endif      
 #ifdef TOUCH_CS
       { TOUCH_CS, true },
+#endif
+#ifdef TFT_WR
+      { TFT_WR, true },
+#endif
+#ifdef TFT_RD
+      { TFT_RD, true },
+#endif
+#ifdef TFT_D0
+      { TFT_D0, true },
+#endif
+#ifdef TFT_D1
+      { TFT_D1, true },
+#endif
+#ifdef TFT_D2
+      { TFT_D2, true },
+#endif
+#ifdef TFT_D3
+      { TFT_D3, true },
+#endif
+#ifdef TFT_D4
+      { TFT_D4, true },
+#endif
+#ifdef TFT_D5
+      { TFT_D5, true },
+#endif
+#ifdef TFT_D6
+      { TFT_D6, true },
+#endif
+#ifdef TFT_D7
+      { TFT_D7, true },
 #endif
     };
     if (!PinManager::allocateMultiplePins(pins, sizeof(pins)/sizeof(pins[0]), (PinOwner) getId())) {
@@ -251,7 +293,15 @@ void loop() override {
     return;
   }
 
-  if (mirrorBus >= 0) drawMirror();
+  const Bus* mirrored = mirroredBus();
+  if (mirrored) {
+    drawMirror(mirrored);
+  } else if (mirrorLen) {
+    // the mirrored output went away: replace the stale image with the status screen
+    resetMirror();
+    needRedraw = true;
+    lastUpdate_mod = 0;
+  }
 
   // Check if we time interval for redrawing passes.
   if (millis() - lastUpdate_mod < USER_LOOP_REFRESH_RATE_MS) {
@@ -275,7 +325,7 @@ void loop() override {
   if (!needRedraw) {
   // Turn off display after 5 minutes with no change (when mirroring, only while the LEDs are off).
 #if DISPLAY_HAS_BACKLIGHT
-  if(!displayTurnedOff && (mirrorBus < 0 || bri == 0) && millis() - lastRedraw > 5*60*1000) {
+  if(!displayTurnedOff && (!mirrored || bri == 0) && millis() - lastRedraw > 5*60*1000) {
     digitalWrite(TFT_BL, !TFT_BACKLIGHT_ON); // Turn backlight off. 
     displayTurnedOff = true;
   } 
@@ -300,7 +350,7 @@ void loop() override {
   knownMode = strip.getMainSegment().mode;
   knownPalette = strip.getMainSegment().palette;
 
-  if (mirrorBus >= 0) {
+  if (mirrored) {
     drawInfoBand();
     return;
   }
@@ -408,6 +458,7 @@ bool readFromConfig(JsonObject& root) override
   JsonObject top = root[FPSTR(_name)];
   bool configComplete = !top.isNull();
 
+  const bool wasEnabled = enabled;
   const int8_t oldMirrorBus = mirrorBus;
   configComplete &= getJsonValue(top[FPSTR(_enabled)], enabled);
   configComplete &= getJsonValue(top[FPSTR(_mirrorBus)], mirrorBus, -1);
@@ -415,9 +466,10 @@ bool readFromConfig(JsonObject& root) override
   configComplete &= getJsonValue(top[FPSTR(_mirrorSerpentine)], mirrorSerpentine, false);
   if (mirrorBus < -1) mirrorBus = -1;
 
-  // force a full redraw: a relayout when mirroring, or the full info screen when mirroring was switched off
+  // force a full redraw: a relayout when mirroring, the full info screen when mirroring was switched off,
+  // or either one (with the backlight back on) when the display was re-enabled
   resetMirror();
-  if (oldMirrorBus != mirrorBus) {
+  if (oldMirrorBus != mirrorBus || (enabled && !wasEnabled)) {
     needRedraw = true;
     lastUpdate_mod = 0;
   }

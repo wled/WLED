@@ -88,7 +88,7 @@ custom_display_setup = MyDisplay.h
 ```
 
 The value is resolved in this order:
-1. As an absolute path (used directly if the file exists)
+1. As a path, absolute or relative to the project folder (used directly if the file exists)
 2. Relative to any include directory: `wled00/`, project include dir, and all TFT_eSPI include paths
 
 A custom header must define all required TFT_eSPI `#define`s for your hardware (driver, pins, SPI frequency, etc.).  See the `User_Setups/` folder of TFT_eSPI for examples.
@@ -118,7 +118,7 @@ Settings are persisted in `cfg.json` under the `"TFT Display"` key.
 
 ## LED mirror
 
-When `mirror bus` is set, the display shows that LED output as a grid of squares, scaled to fill the screen, with a two-line status band underneath. Pixels are read from the output's buffer in row order, so the display matches the physical wiring of that output.
+When `mirror bus` is set, the display shows that LED output as a grid of squares, scaled to fill the screen, with a two-line status band underneath. Pixels are read from the output's buffer in row order, so the display matches the physical wiring of that output. If that output does not exist, for example after it was removed in LED settings, the status screen is shown instead.
 
 To use the display as a matrix with no LEDs attached, add an LED output of type **Null (no output)** with the desired LED count (width x height), and set up the 2D matrix in LED settings with a matching size, non-serpentine and starting top left. The Null type keeps a pixel buffer like a network output but never sends anything. Its "Config" field is unused.
 

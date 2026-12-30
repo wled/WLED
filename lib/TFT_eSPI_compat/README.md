@@ -40,7 +40,7 @@ custom_display_setup = User_Setups/Setup23_ST7789.h
 
 The value can be:
 - A path relative to any include directory (e.g. a filename inside TFT_eSPI's `User_Setups/` folder), or
-- An absolute path to a custom setup header anywhere on disk.
+- A path to a custom setup header anywhere on disk, absolute or relative to the project folder.
 
 If `custom_display_setup` is not set, no display setup is applied — your usermod must either set a default (see below) or configure the display another way (e.g. via global `build_flags`).
 

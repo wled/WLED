@@ -66,7 +66,8 @@ def _resolve_display_setup(target, source, env):   # argument names are required
     setup_path = None
     if display_setup:
         if os.path.isfile(display_setup):
-            setup_path = display_setup
+            # absolute, as the generated header's directory is not the project directory
+            setup_path = os.path.abspath(display_setup)
         else:
             search_paths = [
                 genv["PROJECT_SRC_DIR"],
@@ -125,7 +126,7 @@ def _generate_tft_setup(target, source, env):   # argument names are required by
             )
 
     os.makedirs(os.path.dirname(str(target[0])), exist_ok=True)
-    with open(str(target[0]), "w") as f:
+    with open(str(target[0]), "w", encoding="utf-8") as f:
         f.writelines(lines)
 
 
