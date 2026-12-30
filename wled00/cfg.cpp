@@ -718,12 +718,15 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   getStringFromJson(newSyslogHost, if_syslog[F("host")], sizeof(newSyslogHost));
   int newSyslogPort = if_syslog["port"] | syslogPort;
   if (newSyslogPort < 1 || newSyslogPort > 65535) newSyslogPort = syslogPort;
+  // off before begin() and on after it: nothing goes to the new host when disabling,
+  // or to the previous host when enabling
+  bool newSyslogEnabled = if_syslog["en"] | syslogEnabled.load();
+  if (!newSyslogEnabled) syslogEnabled = false;
   // begin() also drops the cached IP address of the previous host
   if (newSyslogPort != syslogPort || strcmp(newSyslogHost, syslogHost) != 0) {
     Syslog.begin(newSyslogHost, newSyslogPort, syslogFacility, syslogSeverity, syslogProtocol);
   }
-  // after begin(), so enabling syslog can't send to the previous host
-  syslogEnabled = if_syslog["en"] | syslogEnabled.load();
+  syslogEnabled = newSyslogEnabled;
 #endif
 
   JsonObject if_ntp = interfaces[F("ntp")];

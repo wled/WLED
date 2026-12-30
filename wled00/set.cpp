@@ -606,12 +606,15 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
   //SYSLOG
   case SUBPAGE_SYSLOG: {
     int port = request->arg(F("SL_port")).toInt();
+    // off before begin() and on after it: nothing goes to the new host when disabling,
+    // or to the previous host when enabling
+    bool enable = request->hasArg(F("SL_en"));
+    if (!enable) syslogEnabled = false;
     // only Syslog.begin() may change host and port, because the loop task may be
     // resolving or sending to them right now
     Syslog.begin(request->arg(F("SL_host")).c_str(), (port >= 1 && port <= 65535) ? port : syslogPort,
       syslogFacility, syslogSeverity, syslogProtocol);
-    // after begin(), so enabling syslog can't send to the previous host
-    syslogEnabled = request->hasArg(F("SL_en"));
+    syslogEnabled = enable;
 
     Syslog.setAppName("WLED");
   } break;
