@@ -464,7 +464,7 @@ class Animated_Staircase : public Usermod {
 
     // True if the opposite end was reached and everybody has left the stairs
     bool isWalkCompleted() const {
-      return hasPositionSensor() && exitReached && (millis() - lastSeenTime) > STAIRS_EMPTY_MS;
+      return hasPositionSensor() && exitReached && !isPersonVisible() && (millis() - lastSeenTime) > STAIRS_EMPTY_MS;
     }
 
     // Time in ms to keep the light on after the last movement
