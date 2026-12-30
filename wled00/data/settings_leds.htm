@@ -428,6 +428,7 @@
 						break;
 				}
 				gId("p0d"+n).innerText = p0d;
+				d.Sf["L0"+n].required = (gT(t).t !== 'V'); // Config of non-GPIO virtual types is optional
 				gId("p1d"+n).innerText = p1d;
 				gId("off"+n).innerText = off;
 				// convert pin fields so show/hide applies to the correct element type
@@ -548,7 +549,8 @@
 				if (nm.search(/^L[0-3]/) == 0) { // pin fields
 					if (isVir(t)) {
 						LC.max = 255;
-						LC.min = 0;
+						LC.min = isNet(t) ? 0 : -1; // IP address octet, or the optional Config value of other virtual types
+						if (!isNet(t) && LC.value === "255") LC.value = ""; // 255 is stored for an empty Config
 						LC.style.color="#fff";
 						return; // do not check conflicts
 					} else {

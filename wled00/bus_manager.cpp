@@ -852,7 +852,7 @@ BusNetwork::BusNetwork(const BusConfig &bc)
   _client = IPAddress(bc.pins[0],bc.pins[1],bc.pins[2],bc.pins[3]);
   #ifdef ARDUINO_ARCH_ESP32
   _hostname = bc.text;
-  if (bc.type != TYPE_VIRTUAL_NULL) resolveHostname(); // resolve hostname to IP address if needed
+  resolveHostname(); // resolve hostname to IP address if needed
   #endif
   _data = (uint8_t*)d_calloc(_len, _UDPchannels);
   _valid = (_data != nullptr);
@@ -893,6 +893,7 @@ size_t BusNetwork::getPins(uint8_t* pinArray) const {
 
 #ifdef ARDUINO_ARCH_ESP32
 void BusNetwork::resolveHostname() {
+  if (_type == TYPE_VIRTUAL_NULL) return; // no endpoint to resolve
   static std::shared_ptr<AsyncDNS> DNSlookup; // TODO: make this dynamic? requires to handle the callback properly
   if (WLEDNetwork.isConnected()) {
     IPAddress clnt;
