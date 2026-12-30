@@ -2060,8 +2060,7 @@ void mode_palette() {
   // So the rectangle needs to have exactly the right size. That size depends on the rotation.
   // This scale computation here only considers one dimension. You can think of it like the rectangle is always scaled so that
   // the left and right most points always match the left and right side of the display.
-  int64_t denom = (int64_t)std::abs(sinTheta) * maxXOut + (int64_t)std::abs(cosTheta) * maxYOut;
-  if (denom == 0) denom = 1;
+  const int64_t denom = (int64_t)std::abs(sinTheta) * maxXOut + (int64_t)std::abs(cosTheta) * maxYOut;
   // Precompute Q16.16 affine increments mapping pixel coordinates directly to colorIndex in [0, 255<<16] (0 per-pixel divisions/floats).
   const int32_t stepX  = (int32_t)(((int64_t)sinTheta * (255LL << 16)) / (maxXIn * denom));
   const int32_t stepY  = (int32_t)(((int64_t)cosTheta * (255LL << 16)) / (maxYIn * denom));
@@ -2087,6 +2086,9 @@ void mode_palette() {
   for (int y = yFrom; y <= yTo; ++y, rowAcc += stepY) {
     int32_t acc = rowAcc;
     for (int x = 0; x < cols; ++x, acc += stepX) {
+      // acc is the pixel coordinate mapped to an imaginary-rectangle-coordinate.
+      // The y coordinate doesn't actually matter, as our imaginary rectangle is filled with the palette from left to right,
+      // so all points at a given x-coordinate have the same color.
       // The computation was scaled just right so that the result should always be in range [0, 255], but enforce this anyway
       // to account for imprecision.
       int32_t clamped = (acc < 0) ? 0 : ((acc > (255 << 16)) ? (255 << 16) : acc);
@@ -2983,10 +2985,10 @@ void mode_bouncing_balls(void) {
       }
 
       for (size_t i = 0; i < numBalls; i++) {
-        uint32_t dtMs = (time - balls[i].lastBounceTime) / speedDiv;
-        int64_t term = ((int64_t)gravityHalfQ16 * (int64_t)dtMs) / 1000 + balls[i].impactVelocity;
-        int64_t h64 = (term * (int64_t)dtMs) / 1000; // avoid use pow(x, 2) - its extremely slow !
-        balls[i].height = (h64 <= 0) ? 0 : ((h64 > 65536) ? 65537 : (int32_t)h64);
+        // a flight takes less than 1s: limiting stale times to 2s still results in a bounce and keeps the math below within 32 bits
+        int32_t dtMs = std::min((uint32_t)(time - balls[i].lastBounceTime) / speedDiv, (uint32_t)2000);
+        int32_t velocity = (gravityHalfQ16 * dtMs) / 1000 + balls[i].impactVelocity; // average velocity since last bounce
+        balls[i].height = (velocity * dtMs) / 1000; // avoid use pow(x, 2) - its extremely slow !
 
         if (balls[i].height <= 0) {
           balls[i].height = 0;
@@ -3448,7 +3450,6 @@ void mode_popcorn(void) {
   struct virtualStrip {
     static void runStrip(uint16_t stripNr, Spark* popcorn, unsigned usablePopcorns) {
       int32_t gravity = -((int32_t)(((uint32_t)SEGLEN * (20U + SEGMENT.speed) * 168U) >> 9)); // m/s/s in Q16.16
-      if (gravity == 0) gravity = -1;
 
       unsigned numPopcorn = SEGMENT.intensity * usablePopcorns / 255;
       if (numPopcorn == 0) numPopcorn = 1;
@@ -3759,7 +3760,6 @@ void mode_exploding_fireworks(void)
   Spark* flare = sparks; //first spark is flare data
 
   int32_t gravity = -((int32_t)(((uint32_t)rows * (320U + SEGMENT.speed) * 42U) >> 9)); // m/s/s in Q16.16
-  if (gravity == 0) gravity = -1;
 
   if (SEGENV.aux0 < 2) { //FLARE
     if (SEGENV.aux0 == 0) { //init flare
@@ -3886,7 +3886,6 @@ void mode_drip(void)
       unsigned numDrops = 1 + (SEGMENT.intensity >> 6); // 255>>6 = 3
 
       int32_t gravity = -((int32_t)(((uint32_t)max(1, (int)SEGLEN - 1) * (25U + SEGMENT.speed) * 671U) >> 9)); // Q16.16
-      if (gravity == 0) gravity = -1;
       int sourcedrop = 12;
 
       for (unsigned j=0;j<numDrops;j++) {
@@ -4055,8 +4054,8 @@ void mode_plasma(void) {
   unsigned freq1 = 2 + 3 * speedShift;
   unsigned freq2 = 1 + 2 * speedShift;
   for (unsigned i = 0; i < SEGLEN; i++) {   // For each of the LED's in the strand, set color & brightness based on a wave as follows:
-    unsigned colorIndex = (cubicwave8((i * freq1 + thisPhase) & 0xFF) >> 1)
-                        + (cos8_t((i * freq2 + thatPhase) & 0xFF) >> 1);
+    unsigned colorIndex = (cubicwave8((i * freq1 + thisPhase) & 0xFF) >> 1)   // Create a wave and add a phase change and add another wave with its own phase change.
+                        + (cos8_t((i * freq2 + thatPhase) & 0xFF) >> 1);      // Hey, you can even change the frequencies if you wish.
     unsigned thisBright = qsub8(colorIndex, brightSub);
     SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(colorIndex, false, PALETTE_SOLID_WRAP, 0, thisBright));
   }
@@ -4439,7 +4438,7 @@ void mode_flow(void)
   int zones = (SEGMENT.intensity * maxZones) >> 8;
   if (zones & 0x01) zones++; //zones must be even
   if (zones < 2) zones = 2;
-  int zoneLen = SEGLEN / zones;
+  int zoneLen = max(1u, SEGLEN / zones); // ensure no division by zero on SEGLEN < 2
   int requiredZones = (SEGLEN + zoneLen - 1) / zoneLen;
   zones = requiredZones + 2; //add extra zones to cover beginning and end of segment (compensate integer truncation)
   int offset = ((int)SEGLEN - (zones * zoneLen)) / 2; // center the zones on the segment (can not use bit shift on negative number)
@@ -4518,10 +4517,13 @@ void mode_dancing_shadows(void)
   if (SEGLEN <= 1) FX_FALLBACK_STATIC;
   unsigned numSpotlights = map(SEGMENT.intensity, 0, 255, 2, SPOT_MAX_COUNT);  // 49 on 32 segment ESP32, 17 on 16 segment ESP8266
   bool initialize = SEGENV.aux0 != numSpotlights;
-  SEGENV.aux0 = numSpotlights;
 
   unsigned dataSize = sizeof(spotlight) * numSpotlights;
-  if (!SEGENV.allocateData(dataSize)) FX_FALLBACK_STATIC; //allocation failed
+  if (!SEGENV.allocateData(dataSize)) {
+    SEGENV.aux0 = 0; // force re-initialization on next attempt
+    FX_FALLBACK_STATIC; //allocation failed
+  }
+  SEGENV.aux0 = numSpotlights; // set only after successful allocation, or a later retry would skip initialization and divide by a zero period
   Spotlight* spotlights = reinterpret_cast<Spotlight*>(SEGENV.data);
 
   SEGMENT.fill(BLACK);
@@ -5093,7 +5095,7 @@ void mode_FlowStripe(void) {
     SEGMENT.setPixelColor(i, SEGMENT.color_from_palette(b + hue, false, true, 3));
   }
 } // mode_FlowStripe()
-static const char _data_FX_MODE_FLOWSTRIPE[] PROGMEM = "Flow Stripe@Hue speed,Effect speed;;!;pal=11";
+static const char _data_FX_MODE_FLOWSTRIPE[] PROGMEM = "Flow Stripe@Hue speed,Effect speed;;!;;pal=11";
 
 
 /*
@@ -5341,21 +5343,22 @@ void mode_2DAnalogClock(void) {                  // By Andras Fekete (bandi13)
   unsigned minutesInDay = minute(localTime);
   unsigned secondsInDay = second(localTime);
 
-  uint16_t hourAngle = (uint16_t)(((hoursInDay * 60U + minutesInDay) * 65536U) / 720U - 16384U);
+  // float is used for readability; fixed point angles (sin16_t/cos16_t) would save ~40 bytes (ESP32) to ~330 bytes (ESP32-C3) of flash
+  float hourAngle = (30.0f * (hoursInDay + minutesInDay / 60.0f) - 90.0f) * (float)DEG_TO_RAD;
   int hourLen = radius / 2;
-  int hourX = ((int32_t)centerX * 32767 + (int32_t)hourLen * cos16_t(hourAngle)) / 32767;
-  int hourY = ((int32_t)centerY * 32767 + (int32_t)hourLen * sin16_t(hourAngle)) / 32767;
+  int hourX = centerX + hourLen * cos_t(hourAngle);
+  int hourY = centerY + hourLen * sin_t(hourAngle);
 
-  uint16_t minuteAngle = (uint16_t)(((minutesInDay * 60U + secondsInDay) * 65536U) / 3600U - 16384U);
+  float minuteAngle = (6.0f * (minutesInDay + secondsInDay / 60.0f) - 90.0f) * (float)DEG_TO_RAD;
   int minuteLen = (radius * 7) / 10;
-  int minuteX = ((int32_t)centerX * 32767 + (int32_t)minuteLen * cos16_t(minuteAngle)) / 32767;
-  int minuteY = ((int32_t)centerY * 32767 + (int32_t)minuteLen * sin16_t(minuteAngle)) / 32767;
+  int minuteX = centerX + minuteLen * cos_t(minuteAngle);
+  int minuteY = centerY + minuteLen * sin_t(minuteAngle);
 
   if (SEGMENT.check1) {
-    uint16_t secondAngle = (uint16_t)((secondsInDay * 65536U) / 60U - 16384U);
+    float secondAngle = (6.0f * secondsInDay - 90.0f) * (float)DEG_TO_RAD;
     int secondLen = (radius * 9) / 10;
-    int secondX = ((int32_t)centerX * 32767 + (int32_t)secondLen * cos16_t(secondAngle)) / 32767;
-    int secondY = ((int32_t)centerY * 32767 + (int32_t)secondLen * sin16_t(secondAngle)) / 32767;
+    int secondX = centerX + secondLen * cos_t(secondAngle);
+    int secondY = centerY + secondLen * sin_t(secondAngle);
     SEGMENT.drawLine(centerX, centerY, secondX, secondY, SEGCOLOR(2) != BLACK ? SEGCOLOR(2) : BLUE, soft);
   }
 
@@ -5507,11 +5510,11 @@ void mode_2DDNASpiral() {               // By: ldirko  https://editor.soulmateli
       uint32_t col = ColorFromPalette(SEGPALETTE, ((i * hueStep) >> 8) + ms, 255, LINEARBLEND);
       unsigned steps = abs(x - x1) + 1;
       uint32_t rateStep = (255U << 8) / steps;
-      int dir = (x1 >= x) ? 1 : -1;
+      int dir = (x1 >= x) ? 1 : -1; // direction of drawing
       int dx = x;
       uint32_t rateAcc = rateStep;
-      for (size_t k = 1; k <= steps; k++, dx += dir, rateAcc += rateStep) {
-        SEGMENT.addPixelColorXY(dx, i, col);
+      for (size_t k = 1; k <= steps; k++, dx += dir, rateAcc += rateStep) { // stepping dx behaves the same as "lerp8by8" but does not create holes
+        SEGMENT.addPixelColorXY(dx, i, col); // use setPixelColorXY for different look
         SEGMENT.fadePixelColorXY(dx, i, rateAcc >> 8);
       }
       SEGMENT.setPixelColorXY(x, i, DARKSLATEGRAY);
@@ -6012,18 +6015,19 @@ void mode_2Dmetaballs(void) {   // Metaballs by Stefan Petrick. Cannot have one 
   const int cols = SEG_W;
   const int rows = SEG_H;
 
-  float speed = 0.25f * (1+(SEGMENT.speed>>6));
+  const unsigned speed = 1 + (SEGMENT.speed >> 6); // 1-4, in quarters
+  const uint16_t t = (strip.now * speed) >> 2;     // integer math, float loses precision after a few days. perlin8() repeats seamlessly every 65536
 
   // get some 2 random moving points
-  int x2 = map(perlin8(strip.now * speed, 25355, 685), 0, 255, 0, cols-1);
-  int y2 = map(perlin8(strip.now * speed, 355, 11685), 0, 255, 0, rows-1);
+  int x2 = map(perlin8(t, 25355, 685), 0, 255, 0, cols-1);
+  int y2 = map(perlin8(t, 355, 11685), 0, 255, 0, rows-1);
 
-  int x3 = map(perlin8(strip.now * speed, 55355, 6685), 0, 255, 0, cols-1);
-  int y3 = map(perlin8(strip.now * speed, 25355, 22685), 0, 255, 0, rows-1);
+  int x3 = map(perlin8(t, 55355, 6685), 0, 255, 0, cols-1);
+  int y3 = map(perlin8(t, 25355, 22685), 0, 255, 0, rows-1);
 
   // and one Lissajou function
-  int x1 = beatsin8_t(23 * speed, 0, cols-1);
-  int y1 = beatsin8_t(28 * speed, 0, rows-1);
+  int x1 = beatsin8_t((23 * speed) >> 2, 0, cols-1);
+  int y1 = beatsin8_t((28 * speed) >> 2, 0, rows-1);
   int baseDist = (max(cols, rows) <= 32) ? 1000 : (max(cols, rows) <= 48) ? 1800: 4800; // use larger distance calibration for big panels
 
   uint32_t bgColor = SEGMENT.color_from_palette(0, false, PALETTE_SOLID_WRAP, 0);
@@ -6110,11 +6114,11 @@ void mode_2DPlasmaball(void) {                   // By: Stepko https://editor.so
   for (int i = 0; i < cols; i++) {
     unsigned colNoise = perlin8(i * noiseInterval, t, t);
     unsigned yn = colNoise * (unsigned)(rows - 1);
-    int yShift = (int)((yn + 1U + (yn >> 8)) >> 8);              // exact map(colNoise, 0, 255, 0, rows-1)
+    int yShift = (int)((yn + 1U + (yn >> 8)) >> 8);              // exact map(colNoise, 0, 255, 0, rows-1): column-driven wobble moves lines vertically
     uint32_t colColor = ColorFromPalette(SEGPALETTE, palIdx, colNoise, LINEARBLEND);
     for (int j = 0; j < rows; j++) {
-      unsigned xn = (unsigned)noisebuf[j] * (unsigned)(cols - 1);
-      int xShift = (int)((xn + 1U + (xn >> 8)) >> 8);            // exact map(rowNoise, 0, 255, 0, cols-1)
+      unsigned xn = (unsigned)noisebuf[j] * (unsigned)(cols - 1); // use cached noise - 50% speedup
+      int xShift = (int)((xn + 1U + (xn >> 8)) >> 8);            // exact map(rowNoise, 0, 255, 0, cols-1): row-driven wobble moves lines horizontally
       // position relative to the panel center (plus wobble)
       int dx = i + xShift - cols;
       int dy = j + yShift - rows;
@@ -6123,7 +6127,7 @@ void mode_2DPlasmaball(void) {                   // By: Stepko https://editor.so
                    (abs(dx + dy + 1) < 2) ||
                    (dx == 0) || (dx == -1) ||
                    (dy == 0) || (dy == -1);
-      if (isLit) SEGMENT.addPixelColorXY(i, j, colColor);
+      if (isLit) SEGMENT.addPixelColorXY(i, j, colColor); // optimization: only add non-black pixels
     }
   }
   SEGMENT.blur(SEGMENT.custom2>>5);
@@ -6148,7 +6152,7 @@ void mode_2DPolarLights(void) {        // By: Kostyantyn Matviyevskyy  https://e
   }
 
   // size-based mappings
-  unsigned adjustHeight256 = (rows > 32) ? (12U * 32U * 256U) / rows : (unsigned)map(max(rows, 8), 8, 32, 28 * 256, 12 * 256); // scale height inversely for larger matrices
+  unsigned adjustHeight256 = (rows > 32) ? (12U * 32U * 256U) / rows : (unsigned)map(max(rows, 8), 8, 32, 28 * 256, 12 * 256); // scale height inversely for larger matrices, Q8 for speedup in inner loop
 
   unsigned adjScale = (cols > 64) ? (112 * 64) / cols : map(max(cols, 8), 8, 64, 310, 63);     // reduced scaling on larger matrices
   adjScale          = constrain(adjScale, 31, 310);                                            // keep scale in a meaningful range
@@ -7309,7 +7313,7 @@ void mode_noisefire(void) {                 // Noisefire. By Andrew Tuline.
   uint8_t bri = (uint8_t)(volumeSmth * 2.0f);
   uint32_t yPos = ((strip.now * SEGMENT.speed) >> 6) * SEGLEN / 255;
   // pre calculate reciprocals to avoid division in the hot loop (ESP8266 optimization)
-  uint32_t lenRecip = SEGLEN ? ((256U << 16) / SEGLEN) : 0;
+  uint32_t lenRecip = (256U << 16) / SEGLEN;
   uint32_t intRecip = (1U << 16) / (256U - SEGMENT.intensity);
 
   for (unsigned i = 0; i < SEGLEN; i++) {
@@ -10048,7 +10052,8 @@ void mode_particleDancingShadows(void) {
       //emit particle
       //set the particle source position:
       PartSys->sources[0].source.x = position * PS_P_RADIUS_1D;
-      uint32_t partidx = PartSys->sprayEmit(PartSys->sources[0]);
+      int32_t partidx = PartSys->sprayEmit(PartSys->sources[0]);
+      if (partidx < 0) break; // no more particles available
       PartSys->particles[partidx].ttl = ttl;
       position++; //do the next pixel
     }
