@@ -275,8 +275,8 @@ REGISTER_USERMOD(myUsermod);
 For additional lifecycle hooks (`connected`, `handleOverlayDraw`, `handleButton`, MQTT callbacks, etc.) see the annotated example at [github.com/wled/wled-usermod-example](https://github.com/wled/wled-usermod-example) and `usermods/user_fx/`.
 
 - **Out-of-tree** (preferred): reference via `custom_usermods` in `platformio_override.ini`:
-  - Local clone: `symlink:///absolute/path/to/your-usermod`
-  - Published: `https://github.com/you/your-usermod.git#main`
+  - Local clone: `wled-your-usermod = symlink:///absolute/path/to/your-usermod`
+  - Published: `wled-your-usermod = https://github.com/you/your-usermod.git#main`
 - **In-tree**: activate via `custom_usermods = <name>` in the platformio build config. The `usermod_v2_` prefix or `_v2` suffix can be omitted.
 - Base new usermods on the out-of-tree template above; if contributing in-tree, use `usermods/user_fx/` as a reference (never edit in-tree examples directly)
 - Store repeated strings (config keys, usermod name) as `static constexpr const char*` class members, e.g. `static constexpr const char* _enabled = "enabled";`. Use them as ArduinoJson keys directly (`top[_enabled]`, not `top[FPSTR(_enabled)]`), so ArduinoJson stores the key by pointer instead of copying it.
