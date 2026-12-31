@@ -69,7 +69,7 @@ void notify(byte callMode, bool followUp)
   udpOut[5] = B(col);
   udpOut[6] = nightlightActive;
   udpOut[7] = nightlightDelayMins;
-  udpOut[8] = mainseg.mode.byteIndex(); // EFFECT_INDEX_NONE if it doesn't fit: the receiver keeps its effect
+  udpOut[8] = mainseg.mode.byteIndex(); // EFFECT_INDEX_NONE if it doesn't fit: the receiver selects Solid
   udpOut[9] = mainseg.speed;
   udpOut[10] = W(col);
   //compatibilityVersionByte:
@@ -353,10 +353,9 @@ static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
       }
       selseg.options = (selseg.options & 0x0071U) | (udpIn[9 +ofs] & 0x0E); // ignore selected, freeze, reset & transitional
       selseg.setOpacity(udpIn[10+ofs]);
-      const wled::Effect *effect = applyEffects ? wled::Effects::at(udpIn[11+ofs]) : nullptr;
-      if (effect) { // otherwise we don't have the sender's effect (e.g. EFFECT_INDEX_NONE): keep ours and its sliders
+      if (applyEffects) {
         DEBUG_PRINTF_P("Apply effect: %u\n", id);
-        selseg.setMode(effect);
+        selseg.setMode(wled::Effects::fromIndex(udpIn[11+ofs])); // Solid if there is none
         selseg.speed     = udpIn[12+ofs];
         selseg.intensity = udpIn[13+ofs];
       }
@@ -377,7 +376,7 @@ static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
         // LSB to MSB: select, reverse, on, mirror, freeze, reset, reverse_y, mirror_y, transpose, map1d2d (3), ssim (2), set (2)
         DEBUG_PRINTF_P("Apply options: %u\n", id);
         selseg.options = (selseg.options & 0b0000000000110001U) | ((uint16_t)udpIn[28+ofs]<<8) | (udpIn[9 +ofs] & 0b11001110U); // ignore selected, freeze, reset
-        if (effect) {
+        if (applyEffects) {
           DEBUG_PRINTF_P("Apply sliders: %u\n", id);
           selseg.custom1 = udpIn[29+ofs];
           selseg.custom2 = udpIn[30+ofs];
@@ -404,12 +403,11 @@ static bool parseNotifyPacket(const uint8_t *udpIn, size_t bufSize) {
 
   // simple effect sync, applies to all selected segments
   if ((applyEffects || receiveNotificationPalette) && (version < 11 || !receiveSegmentOptions)) {
-    const wled::Effect *effect = applyEffects ? wled::Effects::at(udpIn[8]) : nullptr; // nullptr: keep the current effect and its sliders
     for (size_t i = 0; i < strip.getSegmentsNum(); i++) {
       Segment& seg = strip.getSegment(i);
       if (!seg.isActive() || !seg.isSelected()) continue;
-      if (effect) {
-        seg.setMode(effect);
+      if (applyEffects) {
+        seg.setMode(wled::Effects::fromIndex(udpIn[8])); // Solid if there is none
         seg.speed = udpIn[9];
         if (version > 2) seg.intensity = udpIn[16];
       }

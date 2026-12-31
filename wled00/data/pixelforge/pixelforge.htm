@@ -508,7 +508,7 @@ function segLoad(){
 function curImgSeg(){
 	const sel=getId('seg');
 	for(let i=0;i<sel.options.length;i++){
-		if(parseInt(sel.options[i].dataset.fx)===imgageFX) return parseInt(sel.options[i].value);
+		if(Number(sel.options[i].dataset.fx)===imgageFX) return parseInt(sel.options[i].value);
 	}
 	return null;
 }
