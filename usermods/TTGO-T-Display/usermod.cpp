@@ -199,35 +199,59 @@ void setup() override {
     // all transfers on the bus, so it needs a chip select, and must not take over the MISO input.
     // On the classic ESP32, TFT_eSPI attaches the controller to the display pins as well, so they
     // may differ from the global ones; elsewhere it uses the already started global SPI object,
-    // so they must be the same. Shared pins are not reserved again.
-    bool sharedSpi = false;   // SCLK and MOSI are the global ones
+    // so they must be the same. The display holds a counted HW_SPI reference on the global pins
+    // and does not reserve the display pins that are the global ones again.
+#if defined(TFT_MISO) && defined(TFT_MOSI) && !defined(CONFIG_IDF_TARGET_ESP32)
+    constexpr int tftMiso = (TFT_MISO == TFT_MOSI) ? -1 : TFT_MISO;  // TFT_eSPI sets an unused MISO to MOSI on S2/S3/C3/C6
+#elif defined(TFT_MISO)
+    constexpr int tftMiso = TFT_MISO;
+#else
+    constexpr int tftMiso = -1;
+#endif
+#ifdef TFT_MOSI
+    constexpr int tftMosi = TFT_MOSI;
+#else
+    constexpr int tftMosi = -1;
+#endif
+#ifdef TFT_SCLK
+    constexpr int tftSclk = TFT_SCLK;
+#else
+    constexpr int tftSclk = -1;
+#endif
+    bool sharedBus = false;   // the display uses the global SPI controller
+    bool sharedSclk = false;  // SCLK is the global one
+    bool sharedMosi = false;  // MOSI is the global one
     bool sharedMiso = false;  // MISO is the global one
 #if !defined(TFT_PARALLEL_8_BIT) && defined(TFT_SCLK) && defined(TFT_MOSI) && !defined(USE_HSPI_PORT) && !(defined(CONFIG_IDF_TARGET_ESP32) && defined(USE_FSPI_PORT))
     if (spi_sclk >= 0) {
-  #ifdef TFT_MISO
-      sharedMiso = (TFT_MISO >= 0 && TFT_MISO == spi_miso);
-      const bool misoOk = (TFT_MISO < 0 || spi_miso < 0 || sharedMiso);
-  #else
-      const bool misoOk = true;
-  #endif
+      sharedSclk = (tftSclk == spi_sclk);
+      sharedMosi = (tftMosi == spi_mosi);
+      sharedMiso = (tftMiso >= 0 && tftMiso == spi_miso);
+      const bool misoOk = (tftMiso < 0 || spi_miso < 0 || sharedMiso);
   #ifdef TFT_CS
       const bool hasCs = (TFT_CS >= 0);
   #else
       const bool hasCs = false;
   #endif
-      sharedSpi = (spi_sclk == TFT_SCLK && spi_mosi == TFT_MOSI);
   #ifdef CONFIG_IDF_TARGET_ESP32
       const bool pinsOk = true;
   #else
-      const bool pinsOk = sharedSpi;
+      const bool pinsOk = sharedSclk && sharedMosi;
   #endif
       if (!pinsOk || !misoOk || !hasCs) {
         DEBUG_PRINTLN(F("TFT: display cannot share the global SPI bus."));
         setupError = PSTR("SPI pin conflict");
         return;
       }
+      sharedBus = true;
     }
 #endif
+    const PinManagerPinType spiPins[] = { { spi_mosi, true }, { spi_miso, false }, { spi_sclk, true } };
+    if (sharedBus && !PinManager::allocateMultiplePins(spiPins, 3, PinOwner::HW_SPI)) {
+      DEBUG_PRINTLN(F("TFT: Failed to allocate global SPI pins!"));
+      setupError = PSTR("Pin allocation failure");
+      return;
+    }
 
     // Reserve pins. allocateMultiplePins() validates every pin before allocating
     // any of them, so a failure here leaves no pins allocated (no manual rollback needed).
@@ -235,15 +259,9 @@ void setup() override {
     // TFT_eSPI User_Setup doesn't define, or sets to -1 (e.g. lines hardwired to GND/3V3),
     // or that are shared with the global SPI bus, are not allocated.
     const PinManagerPinType pins[] = {
-#ifdef TFT_MISO
-      { (int8_t)(sharedMiso ? -1 : TFT_MISO), false },
-#endif
-#ifdef TFT_MOSI
-      { (int8_t)(sharedSpi ? -1 : TFT_MOSI), true },
-#endif
-#ifdef TFT_SCLK
-      { (int8_t)(sharedSpi ? -1 : TFT_SCLK), true },
-#endif
+      { (int8_t)(sharedMiso ? -1 : tftMiso), false },
+      { (int8_t)(sharedMosi ? -1 : tftMosi), true },
+      { (int8_t)(sharedSclk ? -1 : tftSclk), true },
 #ifdef TFT_CS
       { TFT_CS, true },
 #endif
@@ -292,6 +310,7 @@ void setup() override {
     };
     if (!PinManager::allocateMultiplePins(pins, sizeof(pins)/sizeof(pins[0]), (PinOwner) getId())) {
       DEBUG_PRINTLN("TFT: Failed to allocate pins!");
+      if (sharedBus) PinManager::deallocateMultiplePins(spiPins, 3, PinOwner::HW_SPI);
       setupError = PSTR("Pin allocation failure");
       return;
     }
