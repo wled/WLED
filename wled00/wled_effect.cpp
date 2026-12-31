@@ -198,11 +198,15 @@ EffectDefaults::EffectDefaults(EffectRef effect) {
 
 // The defaults are "key=value,..." in the last section, e.g. "sx=16,ix=240"
 int EffectDefaults::value(const char* key) const {
-  const size_t length = strlen_P(key); // a literal, which ESP8266 builds keep in flash
+  char name[8]; // keys have 2 or 3 characters
+  strncpy_P(name, key, sizeof(name) - 1); // so that the loop only reads RAM; string literals are in flash on ESP8266
+  name[sizeof(name) - 1] = '\0';
   for (const char* item = _section; item; ) {
-    if (strncmp_P(item, key, length) == 0 && item[length] == '=') return atoi(item + length + 1);
-    item = strchr(item, ',');
-    if (item) item++;
+    const char* expected = name;
+    while (*expected && *item == *expected) { item++; expected++; }
+    if (*expected == '\0' && *item == '=') return atoi(item + 1);
+    while (*item && *item != ',') item++;
+    item = *item ? item + 1 : nullptr;
   }
   return -1;
 }
