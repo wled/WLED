@@ -20,6 +20,11 @@
 #include "wled.h"
 #include <SPI.h>
 #include <TFT_eSPI.h>
+// Only the classic ESP32, S2, S3 and P4 have a second SPI controller for general use; elsewhere
+// TFT_eSPI would start a nonexistent SPI bus for USE_HSPI_PORT
+#if defined(USE_HSPI_PORT) && !defined(TFT_PARALLEL_8_BIT) && !(defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4))
+  #error "This chip has no second SPI controller: remove USE_HSPI_PORT from the TFT_eSPI setup"
+#endif
 #include "WiFi.h"
 #include <Wire.h>
 #include <atomic>
