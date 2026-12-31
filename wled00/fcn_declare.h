@@ -43,6 +43,7 @@ bool verifyConfig();
 bool configBackupExists();
 void resetConfig();
 bool deserializeConfig(JsonObject doc, bool fromFS = false);
+bool applyPendingConfig();
 bool deserializeConfigFromFS();
 bool deserializeConfigSec();
 void serializeConfig(JsonObject doc);
