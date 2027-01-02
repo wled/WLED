@@ -872,14 +872,19 @@ void BusNetwork::setPixelColor(unsigned pix, uint32_t c) {
   if (_hasWhite) _data[offset+3] = W(c);
 }
 
+// returns the buffered color without brightness or gamma applied (TYPE_VIRTUAL_NULL consumers rely on this)
 uint32_t BusNetwork::getPixelColor(unsigned pix) const {
   if (!_valid || pix >= _len) return 0;
   unsigned offset = pix * _UDPchannels;
   return RGBW32(_data[offset], _data[offset+1], _data[offset+2], (hasWhite() ? _data[offset+3] : 0));
 }
 
+void BusNetwork::clearPixels() {
+  if (_valid) memset(_data, 0, _len * _UDPchannels);
+}
+
 void BusNetwork::show() {
-  if (!_valid || !canShow()) return;
+  if (!_valid || !canShow() || _type == TYPE_VIRTUAL_NULL) return;
   _broadcastLock = true;
   realtimeBroadcast(_UDPtype, _client, _len, _data, _bri16 >> 8, hasWhite());
   _broadcastLock = false;
@@ -892,6 +897,7 @@ size_t BusNetwork::getPins(uint8_t* pinArray) const {
 
 #ifdef ARDUINO_ARCH_ESP32
 void BusNetwork::resolveHostname() {
+  if (_type == TYPE_VIRTUAL_NULL) return; // no endpoint to resolve
   static std::shared_ptr<AsyncDNS> DNSlookup; // TODO: make this dynamic? requires to handle the callback properly
   if (WLEDNetwork.isConnected()) {
     IPAddress clnt;
@@ -1548,7 +1554,7 @@ void BusManager::on() {
   #else
   static uint32_t nextResolve = 0;  // initial resolve is done on bus creation
   bool resolveNow = (millis() - nextResolve >= 600000); // wait at least 10 minutes between hostname resolutions (blocking call)
-  for (auto &bus : busses) if (bus->isVirtual()) {
+  for (auto &bus : busses) if (bus->isVirtual() && !bus->isPlaceholder()) { // a placeholder is not a BusNetwork
     // virtual/network bus should check for IP change if hostname is specified
     // otherwise there are no endpoints to force DNS resolution
     BusNetwork &b = static_cast<BusNetwork&>(*bus);
