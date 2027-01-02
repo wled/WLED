@@ -70,6 +70,7 @@ class ButtonDimmer : public Usermod {
     uint8_t  clicks   = 0;         // clicks counted so far
     uint8_t  maxClicks = 0;        // highest click count that has an action
     uint16_t stepWait = 0;
+    uint8_t  rampBri  = 0;         // level the ramp has reached
     unsigned long tDown = 0, tUp = 0, tStep = 0, tPreset = 0;
 
     static constexpr unsigned long PRESET_WAIT_MS = 1000; // longest delay of a hold action by a click preset
@@ -89,6 +90,10 @@ class ButtonDimmer : public Usermod {
       stateUpdated(callMode);
       strip.setTransition(t);
     }
+
+    // A nightlight fade keeps recalculating bri from its own baseline, which WLED only moves to the current
+    // brightness for a notifying call mode: report every ramp step as a button press while it runs.
+    byte rampCallMode() const { return (syncDimming || nightlightActive) ? CALL_MODE_BUTTON : CALL_MODE_NO_NOTIFY; }
 
     void setBri(uint8_t b) {
       bri = b;
@@ -154,13 +159,16 @@ class ButtonDimmer : public Usermod {
       else                     dirUp = !dirUp;                 // alternate like a wall dimmer
       tStep = now;
       stepWait = stepMs;
-      applyNow(syncDimming ? CALL_MODE_BUTTON : CALL_MODE_NO_NOTIFY);
+      rampBri = bri;
+      applyNow(rampCallMode());
     }
 
     void dimStep(unsigned long now) {
       tStep = now;
       stepWait = stepMs;
-      int nb = bri + (dirUp ? stepSize : -stepSize);
+      // the nightlight rounds its result down between two steps, which could stall a slow ramp: continue from rampBri
+      const uint8_t from = nightlightActive ? rampBri : bri;
+      int nb = from + (dirUp ? stepSize : -stepSize);
       if (dirUp && nb >= maxBri) {
         nb = maxBri;
         if (turnAround) { dirUp = false; stepWait = endPauseMs; }
@@ -168,9 +176,9 @@ class ButtonDimmer : public Usermod {
         nb = minBri;
         if (turnAround) { dirUp = true; stepWait = endPauseMs; }
       }
-      if (nb == bri) return;
-      bri = nb;
-      applyNow(syncDimming ? CALL_MODE_BUTTON : CALL_MODE_NO_NOTIFY);
+      if (nb == from) return;
+      bri = rampBri = nb;
+      applyNow(rampCallMode());
     }
 
     void stopHold() {
@@ -178,6 +186,7 @@ class ButtonDimmer : public Usermod {
       if (holdSlot.action == ACT_DIM) holdPending = 0; // released before the ramp could start
       if (!dimming) return;
       dimming = false;
+      if (nightlightActive) bri = rampBri;
       stateChanged = true; // publish the final level once (sync, MQTT, UI)
       applyNow(CALL_MODE_BUTTON);
     }

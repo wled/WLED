@@ -71,6 +71,7 @@ If a click is directly followed by a hold, the hold action waits until the prese
 
 ## Limitations
 
+- While the nightlight is running, every ramp step is reported like a button press, so that the nightlight continues from the new brightness. Sync receivers therefore see each step, even with *Sync while dimming* off. As with other button presses, reaching the nightlight's target brightness ends the nightlight.
 - The usermod takes over the selected button completely. The stock functions of that button are not available while the usermod is enabled: button presets from *Time & Macros*, MQTT button events, and on button 0 the long holds for AP mode (5 s) and factory reset (10 s).
 - Only momentary buttons are handled (push button, inverted push button, touch). Switches, PIR sensors and analog inputs are left to WLED.
 - One button per device.
