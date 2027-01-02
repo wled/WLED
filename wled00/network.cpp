@@ -410,7 +410,7 @@ void WiFiEvent(WiFiEvent_t event)
     case ARDUINO_EVENT_WIFI_STA_CONNECTED:
       // followed by IDLE and SCAN_DONE
       DEBUG_PRINTF_P("WiFi-E: Connected! @ %lus\n", millis()/1000);
-      wasConnected = true;
+      // do not set wasConnected here: there is no IP yet (DHCP may fail & AP may not open). initInterfaces() sets it
       break;
     case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
       if (wasConnected && interfacesInited) {
