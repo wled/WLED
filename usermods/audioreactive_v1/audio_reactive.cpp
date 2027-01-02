@@ -1360,7 +1360,11 @@ class AudioReactive : public Usermod {
 
 #ifdef ARDUINO_ARCH_ESP32
 
-      delay(100);         // Give that poor microphone some time to setup.
+      // Microphone settling times block the boot process, so skip them if nobody will listen: samples are only read while enabled.
+      // Codec chips always need the delays before initialize(), as they are configured via I2C only once.
+      const bool isCodec = (dmType == 2) || (dmType == 6);
+      const bool hasMic  = (dmType != SR_DMTYPE_NETWORK_ONLY) && (dmType != 255);
+      if (isCodec || (enabled && hasMic)) delay(100); // Give that poor microphone some time to setup.
       useBandPassFilter = false; // filter cuts lowest and highest frequency bands from FFT result (use on very noisy mic inputs)
       useMicFilter = true;       // filter fixes aliasing to base & highest frequency bands and reduces noise floor (recommended for all mic inputs)
 
@@ -1379,7 +1383,7 @@ class AudioReactive : public Usermod {
         case 1:
           DEBUGSR_PRINT("AR: Generic I2S Microphone - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE);
-          delay(100);
+          if (enabled) delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin);
           break;
         case 2:
@@ -1391,14 +1395,14 @@ class AudioReactive : public Usermod {
         case 3:
           DEBUGSR_PRINT("AR: SPH0645 Microphone - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new SPH0654(SAMPLE_RATE, BLOCK_SIZE);
-          delay(100);
+          if (enabled) delay(100);
           audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin);
           break;
         case 4:
           DEBUGSR_PRINT("AR: Generic I2S Microphone with Master Clock - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE, 1.0f/24.0f);
           useMicFilter = false; // I2S with Master Clock is mostly used for line-in, skip sample filtering
-          delay(100);
+          if (enabled) delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin, mclkPin);
           break;
         #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S3)  // PDM is only supported on S3 and classic esp32
@@ -1406,7 +1410,7 @@ class AudioReactive : public Usermod {
           DEBUGSR_PRINT("AR: Generic PDM Microphone - "); DEBUGSR_PRINTLN(I2S_PDM_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE, 1.0f/4.0f);
           useBandPassFilter = true;  // this reduces the noise floor on SPM1423 from 5% Vpp (~380) down to 0.05% Vpp (~5)
-          delay(100);
+          if (enabled) delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin);
           break;
         #endif
@@ -1423,7 +1427,7 @@ class AudioReactive : public Usermod {
         case 0:
           DEBUGSR_PRINTLN("AR: Analog Microphone (left channel only).");
           audioSource = new AdcContinuousSource(SAMPLE_RATE, samplesFFT); // note: ADCmanager uses 128byte blocks internally, we need to pass the number of samples we want per readSamples()
-          delay(100);
+          if (enabled) delay(100);
           useBandPassFilter = true;  // PDM bandpass filter seems to help for bad quality analog
           if (audioSource) audioSource->initialize(audioPin);
           break;
@@ -1444,7 +1448,7 @@ class AudioReactive : public Usermod {
           enabled = false;
         break;
       }
-      delay(250); // give microphone enough time to initialise
+      if (enabled && audioSource) delay(250); // give microphone enough time to initialise
 
       if (!audioSource && (dmType != SR_DMTYPE_NETWORK_ONLY)) enabled = false;// audio failed to initialise
 #endif
