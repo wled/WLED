@@ -80,6 +80,7 @@ I2sBusContext::~I2sBusContext() {
 bool I2sBusContext::hwInit() {
   // Enable LCD_CAM peripheral
   periph_module_enable(PERIPH_LCD_CAM_MODULE);
+  _periphEnabled = true;
   periph_module_reset(PERIPH_LCD_CAM_MODULE);
 
   // Reset LCD
@@ -155,7 +156,8 @@ bool I2sBusContext::hwInit() {
 
   // Register DMA callback
   gdma_tx_event_callbacks_t tx_cbs = {.on_trans_eof = gdmaTxDoneISR};
-  gdma_register_tx_event_callbacks(_dmaChannel, &tx_cbs, this);
+  err = gdma_register_tx_event_callbacks(_dmaChannel, &tx_cbs, this);
+  if (err != ESP_OK) return false;
 
   return true;
 }
@@ -166,7 +168,11 @@ void I2sBusContext::hwDeinit() {
     gdma_del_channel(_dmaChannel);
     _dmaChannel = nullptr;
   }
-  periph_module_disable(PERIPH_LCD_CAM_MODULE);
+  _dmaChanId = -1;
+  if (_periphEnabled) {
+    periph_module_disable(PERIPH_LCD_CAM_MODULE);
+    _periphEnabled = false;
+  }
 }
 
 void I2sBusContext::hwStartTransfer() {
@@ -203,6 +209,7 @@ bool I2sBusContext::hwInit() {
 #else
   periph_module_enable(PERIPH_I2S0_MODULE);
 #endif
+  _periphEnabled = true;
 
   // Stop any existing transmission
   _i2sDev->out_link.stop = 1;
@@ -364,8 +371,7 @@ bool I2sBusContext::hwInit() {
 
   esp_err_t err = esp_intr_alloc(intSource, ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_LEVEL3, dmaISR, this, &_isrHandle); // note: level 3 is the maximum supported without resorting to assembly
   if (err != ESP_OK) {
-    deinit();
-    return false;
+    return false; // ParallelBusContext::init() calls deinit() on failure
   }
 
   return true;
@@ -376,11 +382,14 @@ void I2sBusContext::hwDeinit() {
     esp_intr_free(_isrHandle);
     _isrHandle = nullptr;
   }
+  if (_periphEnabled) {
 #if defined(CONFIG_IDF_TARGET_ESP32)
-  periph_module_disable(_busNum == 0 ? PERIPH_I2S0_MODULE : PERIPH_I2S1_MODULE);
+    periph_module_disable(_busNum == 0 ? PERIPH_I2S0_MODULE : PERIPH_I2S1_MODULE);
 #else
-  periph_module_disable(PERIPH_I2S0_MODULE);
+    periph_module_disable(PERIPH_I2S0_MODULE);
 #endif
+    _periphEnabled = false;
+  }
 }
 
 void I2sBusContext::hwStartTransfer() {
@@ -413,7 +422,7 @@ void I2sBusContext::stopTransferHw() {
     _i2sDev->int_ena.out_eof = 0;
     _i2sDev->int_ena.out_total_eof = 0;
     _i2sDev->conf.tx_start = 0;
-    _i2sDev->out_link.start = 0;
+    _i2sDev->out_link.stop = 1;
   }
   _state = DriverState::Idle;
 }
@@ -482,6 +491,7 @@ bool I2sBusContext::_allocDmaBuffers() {
     memset(_dmaBuffer[i], 0, _bufferSize);
     _dmaDesc[i] = (DmaDesc_t*)heap_caps_aligned_alloc(4, sizeof(DmaDesc_t), MALLOC_CAP_DMA);
     if (!_dmaDesc[i]) { rollback(); return false; }
+    memset(_dmaDesc[i], 0, sizeof(DmaDesc_t));
   }
 
   for (uint8_t i = 0; i < WLEDPB_I2S_DMA_BUFFER_COUNT; ++i) {
