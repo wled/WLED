@@ -87,8 +87,8 @@ static const char **listBeingSorted;
  * JSON_mode_names or JSON_palette_names.
  */
 static int re_qstringCmp(const void *ap, const void *bp) {
-  const char *a = listBeingSorted[*((byte *)ap)];
-  const char *b = listBeingSorted[*((byte *)bp)];
+  const char *a = listBeingSorted[*((uint16_t *)ap)];
+  const char *b = listBeingSorted[*((uint16_t *)bp)];
   int i = 0;
   do {
     char aVal = pgm_read_byte_near(a + i);
@@ -182,13 +182,13 @@ class RotaryEncoderUIUsermod : public Usermod {
     const char **modes_qstrings;
 
     // Array of mode indexes in alphabetical order.
-    byte *modes_alpha_indexes;
+    uint16_t *modes_alpha_indexes;
 
     // Pointers the start of the palette names within JSON_palette_names
     const char **palettes_qstrings;
 
     // Array of palette indexes in alphabetical order.
-    byte *palettes_alpha_indexes;
+    uint16_t *palettes_alpha_indexes;
 
     struct { // reduce memory footprint
       bool Enc_A      : 1;
@@ -197,9 +197,9 @@ class RotaryEncoderUIUsermod : public Usermod {
     };
 
     bool currentEffectAndPaletteInitialized;
-    uint8_t effectCurrentIndex;
+    uint16_t effectCurrentIndex;
     uint8_t effectPaletteIndex;
-    uint8_t knownMode;
+    uint16_t knownMode;
     uint8_t knownPalette;
 
     byte presetHigh;
@@ -236,7 +236,7 @@ class RotaryEncoderUIUsermod : public Usermod {
      * modes_alpha_indexes and palettes_alpha_indexes.
      */
     void sortModesAndPalettes();
-    byte *re_initIndexArray(int numModes);
+    uint16_t *re_initIndexArray(int numModes);
 
     /**
      * Return an array of mode or palette names from the JSON string.
@@ -247,7 +247,7 @@ class RotaryEncoderUIUsermod : public Usermod {
     /**
      * Sort either the modes or the palettes using quicksort.
      */
-    void re_sortModes(const char **modeNames, byte *indexes, int count, int numSkip);
+    void re_sortModes(const char **modeNames, uint16_t *indexes, int count, int numSkip);
 
   public:
 
@@ -416,8 +416,8 @@ void RotaryEncoderUIUsermod::sortModesAndPalettes() {
   re_sortModes(palettes_qstrings, palettes_alpha_indexes, FIXED_PALETTE_COUNT, skipPaletteCount); // only sort fixed palettes (skip dynamic)
 }
 
-byte *RotaryEncoderUIUsermod::re_initIndexArray(int numModes) {
-  byte *indexes = (byte *)malloc(sizeof(byte) * numModes);
+uint16_t *RotaryEncoderUIUsermod::re_initIndexArray(int numModes) {
+  uint16_t *indexes = (uint16_t *)malloc(sizeof(uint16_t) * numModes);
   for (unsigned i = 0; i < numModes; i++) {
     indexes[i] = i;
   }
@@ -466,10 +466,10 @@ const char **RotaryEncoderUIUsermod::re_findModeStrings(const char json[], int n
 /**
  * Sort either the modes or the palettes using quicksort.
  */
-void RotaryEncoderUIUsermod::re_sortModes(const char **modeNames, byte *indexes, int count, int numSkip) {
+void RotaryEncoderUIUsermod::re_sortModes(const char **modeNames, uint16_t *indexes, int count, int numSkip) {
   if (!modeNames) return;
   listBeingSorted = modeNames;
-  qsort(indexes + numSkip, count - numSkip, sizeof(byte), re_qstringCmp);
+  qsort(indexes + numSkip, count - numSkip, sizeof(uint16_t), re_qstringCmp);
   listBeingSorted = nullptr;
 }
 

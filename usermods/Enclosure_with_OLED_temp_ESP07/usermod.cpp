@@ -51,7 +51,7 @@ bool needRedraw = true;
 String knownSsid = "";
 IPAddress knownIp;
 uint8_t knownBrightness = 0;
-uint8_t knownMode = 0;
+uint16_t knownMode = 0;
 uint8_t knownPalette = 0;
 
 long lastUpdate = 0;

@@ -70,7 +70,7 @@ static bool Contains(const C& container, T value) {
 }
 
 // These aren't known until runtime since they're being added dynamically.
-static uint8_t FX_MODE_SIMPLE_D20 = 0xFF;
-static uint8_t FX_MODE_PULSE_D20 = 0xFF;
-static uint8_t FX_MODE_CHECK_D20 = 0xFF;
-std::array<uint8_t, 3> DIE_LED_MODES = {0xFF, 0xFF, 0xFF};
+static uint16_t FX_MODE_SIMPLE_D20 = 0xFF;
+static uint16_t FX_MODE_PULSE_D20 = 0xFF;
+static uint16_t FX_MODE_CHECK_D20 = 0xFF;
+std::array<uint16_t, 3> DIE_LED_MODES = {0xFF, 0xFF, 0xFF};

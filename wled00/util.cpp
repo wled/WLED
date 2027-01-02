@@ -81,10 +81,12 @@ void formatHexBytes(const uint8_t* data, uint8_t len, char* out) {
 }
 
 //helper to get int value with in/decrementing support via ~ syntax
-void parseNumber(const char* str, byte &val, byte minv, byte maxv)
+//T is the type of the target value (byte or uint16_t)
+template <typename T>
+static void parseNumberT(const char* str, T &val, T minv, T maxv)
 {
   if (str == nullptr || str[0] == '\0') return;
-  if (str[0] == 'r') {val = hw_random8(minv,maxv?maxv:255); return;} // maxv for random cannot be 0
+  if (str[0] == 'r') {val = hw_random16(minv,maxv?maxv:255); return;} // maxv for random cannot be 0
   bool wrap = false;
   if (str[0] == 'w' && strlen(str) > 1) {str++; wrap = true;}
   if (str[0] == '~') {
@@ -108,13 +110,13 @@ void parseNumber(const char* str, byte &val, byte minv, byte maxv)
     }
     return;
   } else if (minv == maxv && minv == 0) { // limits "unset" i.e. both 0
-    byte p1 = atoi(str);
+    T p1 = atoi(str);
     const char* str2 = strchr(str,'~'); // min/max range (for preset cycle, e.g. "1~5~")
     if (str2) {
-      byte p2 = atoi(++str2);           // skip ~
+      T p2 = atoi(++str2);              // skip ~
       if (p2 > 0) {
         while (isdigit(*(++str2)));     // skip digits
-        parseNumber(str2, val, p1, p2);
+        parseNumberT<T>(str2, val, p1, p2);
         return;
       }
     }
@@ -122,8 +124,12 @@ void parseNumber(const char* str, byte &val, byte minv, byte maxv)
   val = atoi(str);
 }
 
+void parseNumber(const char* str, byte &val, byte minv, byte maxv)             { parseNumberT<byte>(str, val, minv, maxv); }
+void parseNumber(const char* str, uint16_t &val, uint16_t minv, uint16_t maxv) { parseNumberT<uint16_t>(str, val, minv, maxv); }
+
 //getVal supports inc/decrementing and random ("X~Y(r|~[w][-][Z])" form)
-bool getVal(JsonVariant elem, byte &val, byte vmin, byte vmax) {
+template <typename T>
+static bool getValT(JsonVariant elem, T &val, T vmin, T vmax) {
   if (elem.is<int>()) {
 		if (elem < 0) return false; //ignore e.g. {"ps":-1}
     val = elem;
@@ -136,11 +142,14 @@ bool getVal(JsonVariant elem, byte &val, byte vmin, byte vmax) {
     // ignore vmin and vmax and use as specified in API
     if (len > 3 && (strchr(str,'r') || strchr(str,'~') != strrchr(str,'~'))) vmax = vmin = 0; // we have "X~Y(r|~[w][-][Z])" form
     // end fix
-    parseNumber(str, val, vmin, vmax);
+    parseNumberT<T>(str, val, vmin, vmax);
     return true;
   }
   return false; //key does not exist
 }
+
+bool getVal(JsonVariant elem, byte &val, byte vmin, byte vmax)             { return getValT<byte>(elem, val, vmin, vmax); }
+bool getVal(JsonVariant elem, uint16_t &val, uint16_t vmin, uint16_t vmax) { return getValT<uint16_t>(elem, val, vmin, vmax); }
 
 
 bool getBoolVal(const JsonVariant &elem, bool dflt) {
@@ -152,14 +161,18 @@ bool getBoolVal(const JsonVariant &elem, bool dflt) {
 }
 
 
-bool updateVal(const char* req, const char* key, byte &val, byte minv, byte maxv)
+template <typename T>
+static bool updateValT(const char* req, const char* key, T &val, T minv, T maxv)
 {
   const char *v = strstr(req, key);
   if (v) v += strlen(key);
   else return false;
-  parseNumber(v, val, minv, maxv);
+  parseNumberT<T>(v, val, minv, maxv);
   return true;
 }
+
+bool updateVal(const char* req, const char* key, byte &val, byte minv, byte maxv)             { return updateValT<byte>(req, key, val, minv, maxv); }
+bool updateVal(const char* req, const char* key, uint16_t &val, uint16_t minv, uint16_t maxv) { return updateValT<uint16_t>(req, key, val, minv, maxv); }
 
 static size_t printSetFormInput(Print& settingsScript, const char* key, const char* selector, int value) {
   return settingsScript.printf_P("d.Sf.%s.%s=%d;", key, selector, value);
@@ -378,7 +391,7 @@ void releaseJSONBufferLock()
 
 // extracts effect mode (or palette) name from names serialized string
 // caller must provide large enough buffer for name (including SR extensions)! maxLen is (buffersize - 1)
-uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLen)
+uint8_t extractModeName(uint16_t mode, const char *src, char *dest, uint8_t maxLen)
 {
   if (src == JSON_mode_names || src == nullptr) {
     if (mode < strip.getModeCount()) {
@@ -461,7 +474,7 @@ uint8_t extractModeName(uint8_t mode, const char *src, char *dest, uint8_t maxLe
 
 
 // extracts effect slider data (1st group after @)
-uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var)
+uint8_t extractModeSlider(uint16_t mode, uint8_t slider, char *dest, uint8_t maxLen, uint8_t *var)
 {
   dest[0] = '\0'; // start by clearing buffer
 
@@ -536,7 +549,7 @@ uint8_t extractModeSlider(uint8_t mode, uint8_t slider, char *dest, uint8_t maxL
 
 
 // extracts mode parameter defaults from last section of mode data (e.g. "Juggle@!,Trail;!,!,;!;012;sx=16,ix=240")
-int16_t extractModeDefaults(uint8_t mode, const char *segVar)
+int16_t extractModeDefaults(uint16_t mode, const char *segVar)
 {
   if (mode < strip.getModeCount()) {
     char lineBuffer[256];

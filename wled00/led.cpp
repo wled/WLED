@@ -264,6 +264,7 @@ void colorUpdated(byte callMode) {
 
 
 void handleNightlight() {
+  static uint16_t effectNlT = 0; // effect to restore after sunrise/sunset
   unsigned long now = millis();
   if (now < 100 && lastNlUpdate > 0) lastNlUpdate = 0; // take care of millis() rollover
   if (now - lastNlUpdate < 100) return; // allow only 10 NL updates per second
@@ -281,7 +282,7 @@ void handleNightlight() {
       if (nightlightMode == NL_MODE_SUN)
       {
         //save current
-        colNlT[0] = effectCurrent;
+        effectNlT = effectCurrent;
         colNlT[1] = effectSpeed;
         colNlT[2] = effectPalette;
 
@@ -321,7 +322,7 @@ void handleNightlight() {
       if (nightlightMode == NL_MODE_SUN)
       {
         if (!briNlT) { //turn off if sunset
-          effectCurrent = colNlT[0];
+          effectCurrent = effectNlT;
           effectSpeed = colNlT[1];
           effectPalette = colNlT[2];
           toggleOnOff();
@@ -336,7 +337,7 @@ void handleNightlight() {
   } else if (nightlightActiveOld) //early de-init
   {
     if (nightlightMode == NL_MODE_SUN) { //restore previous effect
-      effectCurrent = colNlT[0];
+      effectCurrent = effectNlT;
       effectSpeed = colNlT[1];
       effectPalette = colNlT[2];
       colorUpdated(CALL_MODE_NO_NOTIFY);

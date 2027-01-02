@@ -11305,7 +11305,7 @@ struct BuiltinFXTable {
   void (*fn[MODE_COUNT])();
   const char *data[MODE_COUNT];
 
-  constexpr void add(uint8_t id, void (*mode_fcn)(), const char *mode_name) {
+  constexpr void add(uint16_t id, void (*mode_fcn)(), const char *mode_name) {
     fn[id]   = mode_fcn;
     data[id] = mode_name;
   }
@@ -11602,26 +11602,29 @@ const char **WS2812FX::getModeDataSrc() {
   return modeDataCache.data();
 }
 
-// add (or replace reserved) effect mode and data into custom modes list, use id==255 to find unallocated gaps (with "Reserved" data string)
-// if id >= _modeCount, effect is appended at the end (regardless of id), return the actual id used for the effect or 255 if the add failed.
-uint8_t WS2812FX::addEffect(uint8_t id, mode_ptr mode_fcn, const char *mode_name) {
-  if (id == 255) { // find empty slot
+// add (or replace reserved) effect mode and data into custom modes list, use id==FX_ID_UNASSIGNED to find unallocated gaps (with "Reserved" data string)
+// if id >= _modeCount, effect is appended at the end (regardless of id), return the actual id used for the effect or FX_ID_UNASSIGNED if the add failed.
+// id FX_ID_UNASSIGNED (255) itself is never given to an effect, its slot stays reserved when the list grows beyond it
+uint16_t WS2812FX::addEffect(uint16_t id, mode_ptr mode_fcn, const char *mode_name) {
+  if (id == FX_ID_UNASSIGNED) { // find empty slot
+    id = UINT16_MAX; // append if there is no gap
     for (unsigned i = 1; i < _modeCount; i++) {
-      if (getModeData(i) == _data_RESERVED) { id = i; break; }
+      if (i != FX_ID_UNASSIGNED && getModeData(i) == _data_RESERVED) { id = i; break; }
     }
   }
   if (id < _modeCount) {
-    if (getModeData(id) != _data_RESERVED) return 255; // do not overwrite an already added effect
+    if (getModeData(id) != _data_RESERVED) return FX_ID_UNASSIGNED; // do not overwrite an already added effect
     _customModes.push_back({id, mode_fcn, mode_name});
     return id;
-  } else if (_modeCount < 255) { // 255 is reserved for indicating the effect wasn't added
-    uint8_t newId = _modeCount++;
+  } else if (_modeCount < UINT16_MAX) {
+    if (_modeCount == FX_ID_UNASSIGNED) _modeCount++; // leave a reserved slot
+    uint16_t newId = _modeCount++;
     _customModes.push_back({newId, mode_fcn, mode_name});
     return newId;
   } else {
     DEBUG_PRINT(F("WARNING: effect list full, could not add effect: "));
     DEBUG_PRINTLN(FPSTR(mode_name));
-    return 255; // The list is full so return 255
+    return FX_ID_UNASSIGNED; // The list is full
   }
 }
 
