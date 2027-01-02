@@ -126,7 +126,7 @@ static void appendGPIOinfo(Print& settingsScript)
   settingsScript.print(2); // DMX hardcoded pin
   firstPin = false;
   #endif
-  #if defined(WLED_DEBUG) && !defined(WLED_DEBUG_HOST)
+  #if defined(WLED_DEBUG) && !defined(WLED_DEBUG_HOST) && !defined(WLED_ENABLE_SYSLOG)
   if (!firstPin) settingsScript.print(',');
   settingsScript.print(hardwareTX); // debug output (TX) pin
   firstPin = false;
@@ -215,6 +215,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
   #endif
   #ifdef WLED_ENABLE_DMX // include only if DMX is enabled
     settingsScript.print("gId('dmxbtn').style.display='';");
+  #endif
+  #ifdef WLED_ENABLE_SYSLOG // include only if syslog is enabled
+    settingsScript.print(F("gId('syslogbtn').style.display='';"));
   #endif
   }
 
@@ -758,6 +761,15 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     printSetFormIndex(settingsScript,"CH13",DMXFixtureMap[12]);
     printSetFormIndex(settingsScript,"CH14",DMXFixtureMap[13]);
     printSetFormIndex(settingsScript,"CH15",DMXFixtureMap[14]);
+  }
+  #endif
+
+  #ifdef WLED_ENABLE_SYSLOG
+  if (subPage == SUBPAGE_SYSLOG)
+  {
+    printSetFormCheckbox(settingsScript,PSTR("SL_en"),syslogEnabled);
+    printSetFormValue(settingsScript,PSTR("SL_host"),syslogHost);
+    printSetFormValue(settingsScript,PSTR("SL_port"),syslogPort);
   }
   #endif
 

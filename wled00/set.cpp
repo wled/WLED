@@ -19,8 +19,8 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     return;
   }
 
-  //0: menu 1: wifi 2: leds 3: ui 4: sync 5: time 6: sec 7: DMX 8: usermods 9: N/A 10: 2D
-  if (subPage < 1 || subPage > 10 || !correctPIN) return;
+  //0: menu 1: wifi 2: leds 3: ui 4: sync 5: time 6: sec 7: DMX 8: usermods 9: N/A 10: 2D 12: syslog
+  if (subPage < 1 || subPage > SUBPAGE_LAST || !correctPIN) return;
 
   switch (subPage) {
   //WIFI SETTINGS
@@ -606,6 +606,24 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
     if (t >= 96 && t <= 15000) serialBaud = t;
     updateBaudRate(serialBaud *100);
   } break;
+
+  #ifdef WLED_ENABLE_SYSLOG
+  //SYSLOG
+  case SUBPAGE_SYSLOG: {
+    int port = request->arg(F("SL_port")).toInt();
+    // off before begin() and on after it: nothing goes to the new host when disabling,
+    // or to the previous host when enabling
+    bool enable = request->hasArg(F("SL_en"));
+    if (!enable) syslogEnabled = false;
+    // only Syslog.begin() may change host and port, because the loop task may be
+    // resolving or sending to them right now
+    Syslog.begin(request->arg(F("SL_host")).c_str(), (port >= 1 && port <= 65535) ? port : syslogPort,
+      syslogFacility, syslogSeverity, syslogProtocol);
+    syslogEnabled = enable;
+
+    Syslog.setAppName("WLED");
+  } break;
+  #endif
 
   //TIME
   case SUBPAGE_TIME: {
