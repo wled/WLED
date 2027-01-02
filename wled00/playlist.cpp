@@ -10,13 +10,19 @@ typedef struct PlaylistEntry {
   uint32_t dur;   //Duration of the entry (in milliseconds)
 } ple;
 
+#ifdef ESP8266
+static constexpr size_t MAX_PLAYLIST_ENTRIES = 100; // save RAM
+#else
+static constexpr size_t MAX_PLAYLIST_ENTRIES = 250; // highest preset ID, must fit into playlistLen
+#endif
+
 static byte           playlistRepeat = 1;        //how many times to repeat the playlist (0 = infinitely)
 static byte           playlistEndPreset = 0;     //what preset to apply after playlist end (0 = stay on last preset)
 static byte           playlistOptions = 0;       //bit 0: shuffle playlist after each iteration. bits 1-7 TBD
 
 static PlaylistEntry *playlistEntries = nullptr;
 static byte           playlistLen;               //number of playlist entries
-static int8_t         playlistIndex = -1;
+static int16_t        playlistIndex = -1;        //current entry, -1: playlist not started yet
 static uint32_t       playlistEntryDur = 0;      //duration of the current entry in milliseconds
 
 //values we need to keep about the parent playlist while inside sub-playlist
@@ -65,9 +71,8 @@ int16_t loadPlaylist(JsonObject playlistObj, byte presetId) {
   unloadPlaylist();
 
   JsonArray presets = playlistObj["ps"];
-  playlistLen = presets.size();
+  playlistLen = min(presets.size(), MAX_PLAYLIST_ENTRIES); // additional entries are ignored
   if (playlistLen == 0) return -1;
-  if (playlistLen > 100) playlistLen = 100;
 
   playlistEntries = new(std::nothrow) PlaylistEntry[playlistLen];
   if (playlistEntries == nullptr) return -1;
