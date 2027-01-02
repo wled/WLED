@@ -32,9 +32,13 @@ The *Level* drop-down only changes how many settings are shown. Settings of a hi
 
 | Level | Settings |
 |---|---|
-| Easy | enable, button, action for single click, double click and hold |
+| Easy | enable, button, action for single click, double click and hold, ramp duration |
 | Medium | actions for 3 and more clicks, brightness limits of the ramp, turn-around on/off |
 | Expert | all timings, ramp step size, sync behaviour |
+
+### Ramp speed
+
+*Dark to bright* (shown while the hold action is *Dim while held*) is the time in seconds for a ramp from the lower to the upper brightness limit, without the end pause. It is not stored on its own: the settings page calculates the *step interval* from it, and shows the duration that results from the step interval, step size and limits. The real ramp can be somewhat slower, as the button is not polled at exact intervals.
 
 ### Actions
 
@@ -50,6 +54,8 @@ The *Level* drop-down only changes how many settings are shown. Settings of a hi
 | Dim while held | (hold only) |
 
 A single click is carried out as soon as it is certain that no further click follows. If only the single click has an action, it fires immediately on release; otherwise it waits for the *multi click gap* (300 ms by default).
+
+If a click is directly followed by a hold, the hold action waits until the preset of the click is applied (at most 1 s, for example while WLED shows realtime data and applies no presets). A ramp is skipped if the button is released during that wait.
 
 ### Expert settings
 

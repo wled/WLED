@@ -64,10 +64,17 @@ class ButtonDimmer : public Usermod {
     bool     holding  = false;
     bool     dimming  = false;
     bool     dirUp    = true;
+    bool     owned    = false;     // the button was taken over from the stock handler
+    bool     holdPending = false;  // hold recognised, but its action has not run yet
+    uint8_t  presetWait = 0;       // progress of a click preset: PRESET_REQUESTED, then loop() passes left, 0 = done
     uint8_t  clicks   = 0;         // clicks counted so far
     uint8_t  maxClicks = 0;        // highest click count that has an action
     uint16_t stepWait = 0;
-    unsigned long tDown = 0, tUp = 0, tStep = 0;
+    unsigned long tDown = 0, tUp = 0, tStep = 0, tPreset = 0;
+
+    static constexpr unsigned long PRESET_WAIT_MS = 1000; // longest delay of a hold action by a click preset
+    static constexpr uint8_t PRESET_REQUESTED = 3;        // WLED has not reported the preset as applied yet
+    static constexpr uint8_t PRESET_SETTLE_PASSES = 2;    // loop() passes after that report
 
     static const char _name[];
 
@@ -115,14 +122,28 @@ class ButtonDimmer : public Usermod {
     void fireClicks() {
       const uint8_t n = clicks;
       clicks = 0;
-      if (n > 0 && n <= BUTTON_DIMMER_MAX_CLICKS) doAction(clickSlot[n-1]);
+      if (n == 0 || n > BUTTON_DIMMER_MAX_CLICKS) return;
+      const Slot& s = clickSlot[n-1];
+      if (s.action == ACT_PRESET && s.value > 0) { presetWait = PRESET_REQUESTED; tPreset = millis(); }
+      doAction(s);
     }
 
     void startHold(unsigned long now) {
       holding = true;
       fireClicks(); // click(s) followed by a hold: the clicks still count
+      holdPending = true;
+      runHold(now);
+    }
+
+    // run the hold action, but not before a click preset is applied: a hold preset would replace it,
+    // and it would override the brightness of a ramp that has already started.
+    // The time limit is needed because WLED applies no presets while it shows realtime data.
+    void runHold(unsigned long now) {
+      if (presetWait && millis() - tPreset < PRESET_WAIT_MS) return;
+      presetWait = 0;
+      holdPending = false;
       if (holdSlot.action != ACT_DIM) {
-        doAction(holdSlot);
+        doAction(holdSlot); // also if the button was released while waiting
         return;
       }
       dimming = true;
@@ -153,6 +174,7 @@ class ButtonDimmer : public Usermod {
 
     void stopHold() {
       holding = false;
+      if (holdSlot.action == ACT_DIM) holdPending = false; // released before the ramp could start
       if (!dimming) return;
       dimming = false;
       stateChanged = true; // publish the final level once (sync, MQTT, UI)
@@ -204,15 +226,29 @@ class ButtonDimmer : public Usermod {
     }
 
     void setup() override {}
-    void loop() override {}
+    // A preset may request another one (preset cycling, playlist), which WLED applies in a later pass of its
+    // main loop. Counting two passes after the report makes sure that one has been applied as well.
+    void loop() override {
+      if (presetWait > 0 && presetWait <= PRESET_SETTLE_PASSES) presetWait--;
+    }
+
+    void onStateChange(uint8_t mode) override {
+      if (mode == CALL_MODE_BUTTON_PRESET && presetWait == PRESET_REQUESTED) presetWait = PRESET_SETTLE_PASSES;
+    }
 
     bool handleButton(uint8_t b) override {
       if (!enabled || b != btn) return false;
       const uint8_t type = buttons[b].type;
-      if (type != BTN_TYPE_PUSH && type != BTN_TYPE_PUSH_ACT_HIGH && type != BTN_TYPE_TOUCH) return false; // momentary buttons only
+      if (type != BTN_TYPE_PUSH && type != BTN_TYPE_PUSH_ACT_HIGH && type != BTN_TYPE_TOUCH) { // momentary buttons only
+        owned = false;
+        return false;
+      }
+      owned = true;
 
       const unsigned long now = millis();
       const bool down = isButtonPressed(b);
+
+      if (holdPending) runHold(now);
 
       if (down) {
         if (!pressed) {                                   // press started
@@ -303,13 +339,15 @@ class ButtonDimmer : public Usermod {
         pressed = false;
         // the stock handler did not see this button while it was taken over: clear its frozen press state,
         // otherwise a stale press would be read as a very long one (AP mode / factory reset on button 0)
-        if (oldBtn < buttons.size()) {
+        if (owned && oldBtn < buttons.size()) { // never touch a button the stock handler has been serving
           buttons[oldBtn].pressedBefore = false;
           buttons[oldBtn].longPressed   = false;
           buttons[oldBtn].waitTime      = 0;
         }
+        owned = false;
       }
       clicks = 0;
+      holdPending = false;
       return ok;
     }
 
@@ -339,6 +377,7 @@ class ButtonDimmer : public Usermod {
         "U=()=>{"
           "let l=+d.getElementsByName(P+':level')[1].value;"
           // the AP mode / factory reset warning only applies to button 0
+          "let r=gId('bdt');if(r)r.style.display=d.getElementsByName(P+':hold:action')[1].value==9?'':'none';"
           "let w=gId('bdw');if(w)w.style.display=d.getElementsByName(P+':button')[1].value==0?'':'none';"
           "sec.querySelectorAll('span[data-l]').forEach(g=>g.style.display=+g.dataset.l>l?'none':'');"
           "sec.querySelectorAll('select[name$=\":action\"]').forEach(a=>{"
@@ -352,6 +391,17 @@ class ButtonDimmer : public Usermod {
           "let g=cE('span'),n=h;g.dataset.l=L[i];h.before(g);"
           "do{let x=n.nextSibling;g.append(n);n=x}while(n&&n.tagName!='HR')"
         "});"
+        // ramp duration: not a setting of its own (no name, so not submitted), only another view of the step interval
+        "const F=n=>d.getElementsByName(P+':'+n)[1],"
+        "I=F('advanced:step-interval'),"
+        "N=()=>Math.max(1,Math.ceil((F('dimming:max-brightness').value-F('dimming:min-brightness').value)/Math.max(1,F('advanced:step-size').value)));"
+        "F('hold:value').parentNode.insertAdjacentHTML('beforeend','<span id=\"bdt\">Dark to bright <input id=\"bdr\" type=\"number\" step=\"any\" class=\"xxl\"> s<br></span>');"
+        "const T=gId('bdr'),"
+        "W=()=>{T.value=(N()*Math.max(5,I.value)/1000).toFixed(1)};"
+        "T.oninput=()=>{if(T.value>0)I.value=Math.min(65535,Math.max(5,Math.round(T.value*1000/N())))};"
+        "T.onchange=W;" // show what the rounded step interval really gives
+        "['advanced:step-interval','advanced:step-size','dimming:min-brightness','dimming:max-brightness'].forEach(n=>F(n).addEventListener('input',W));"
+        "W();"
         "D(P,'button',B);"
         "addI(P+':button',1,'<i id=\"bdw\" class=\"warn\">hold for AP mode / factory reset is not available on this button</i>');"
         "D(P,'level',[[0,'Easy'],[1,'Medium'],[2,'Expert']]);"
