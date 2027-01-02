@@ -97,7 +97,6 @@ void WLED::loop()
   #ifdef WLED_DEBUG
   unsigned long usermodMillis = millis();
   #endif
-  userLoop();
   UsermodManager::loop();
   #ifdef WLED_DEBUG
   usermodMillis = millis() - usermodMillis;
@@ -533,7 +532,6 @@ void WLED::setup()
   DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 
   DEBUG_PRINTLN("Usermods setup");
-  userSetup();
   UsermodManager::setup();
   DEBUG_PRINTF_P("heap %u\n", getFreeHeapSize());
 
@@ -1087,7 +1085,6 @@ void WLED::handleConnection()
       if (improvActive >= IMPROV_PROVISIONING) sendImprovIPRPCResult(ImprovRPCType::Command_Wifi);
     }
     initInterfaces();
-    userConnected();
     UsermodManager::connected();
     lastMqttReconnectAttempt = 0; // force immediate update
 
