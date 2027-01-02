@@ -65,7 +65,7 @@ class ButtonDimmer : public Usermod {
     bool     dimming  = false;
     bool     dirUp    = true;
     bool     owned    = false;     // the button was taken over from the stock handler
-    bool     holdPending = false;  // hold recognised, but its action has not run yet
+    uint8_t  holdPending = 0;      // recognised holds whose action has not run yet
     uint8_t  presetWait = 0;       // progress of a click preset: PRESET_REQUESTED, then loop() passes left, 0 = done
     uint8_t  clicks   = 0;         // clicks counted so far
     uint8_t  maxClicks = 0;        // highest click count that has an action
@@ -128,24 +128,25 @@ class ButtonDimmer : public Usermod {
       doAction(s);
     }
 
-    void startHold(unsigned long now) {
+    void startHold(unsigned long now, bool down) {
       holding = true;
       fireClicks(); // click(s) followed by a hold: the clicks still count
-      holdPending = true;
-      runHold(now);
+      holdPending++;
+      runHold(now, down);
     }
 
     // run the hold action, but not before a click preset is applied: a hold preset would replace it,
     // and it would override the brightness of a ramp that has already started.
     // The time limit is needed because WLED applies no presets while it shows realtime data.
-    void runHold(unsigned long now) {
+    void runHold(unsigned long now, bool down) {
       if (presetWait && millis() - tPreset < PRESET_WAIT_MS) return;
       presetWait = 0;
-      holdPending = false;
       if (holdSlot.action != ACT_DIM) {
-        doAction(holdSlot); // also if the button was released while waiting
+        for (; holdPending > 0; holdPending--) doAction(holdSlot); // also if the button was released while waiting
         return;
       }
+      if (!down) return; // released: no ramp, stopHold() drops it
+      holdPending = 0;
       dimming = true;
       if (bri == 0)            { bri = minBri; dirUp = true; } // from off: start at the bottom
       else if (bri >= maxBri)  dirUp = false;
@@ -174,7 +175,7 @@ class ButtonDimmer : public Usermod {
 
     void stopHold() {
       holding = false;
-      if (holdSlot.action == ACT_DIM) holdPending = false; // released before the ramp could start
+      if (holdSlot.action == ACT_DIM) holdPending = 0; // released before the ramp could start
       if (!dimming) return;
       dimming = false;
       stateChanged = true; // publish the final level once (sync, MQTT, UI)
@@ -248,7 +249,7 @@ class ButtonDimmer : public Usermod {
       const unsigned long now = millis();
       const bool down = isButtonPressed(b);
 
-      if (holdPending) runHold(now);
+      if (holdPending) runHold(now, down);
 
       if (down) {
         if (!pressed) {                                   // press started
@@ -257,13 +258,13 @@ class ButtonDimmer : public Usermod {
           holding = false;
           tDown = now;
         } else if (!holding) {
-          if (now - tDown > holdMs) startHold(now);       // hold begins
+          if (now - tDown > holdMs) startHold(now, down); // hold begins
         } else if (dimming && now - tStep >= stepWait) {
           dimStep(now);
         }
       } else if (pressed) {                               // released
         pressed = false;
-        if (!holding && now - tDown > holdMs) startHold(now); // long press whose hold start was never seen: still a hold
+        if (!holding && now - tDown > holdMs) startHold(now, down); // long press whose hold start was never seen: still a hold
         if (holding) {
           stopHold();
         } else if (now - tDown > debounceMs) {            // a valid click
@@ -347,7 +348,7 @@ class ButtonDimmer : public Usermod {
         owned = false;
       }
       clicks = 0;
-      holdPending = false;
+      holdPending = 0;
       return ok;
     }
 
