@@ -18,6 +18,7 @@ static PlaylistEntry *playlistEntries = nullptr;
 static byte           playlistLen;               //number of playlist entries
 static int8_t         playlistIndex = -1;
 static uint32_t       playlistEntryDur = 0;      //duration of the current entry in milliseconds
+static bool           playlistSuspended = false; //true: do not advance to the next entry (until the playlist gets unloaded)
 
 //values we need to keep about the parent playlist while inside sub-playlist
 static int16_t        parentPlaylistIndex = -1;
@@ -42,6 +43,12 @@ void shufflePlaylist() {
 }
 
 
+// keep the current playlist loaded but stop advancing, the caller selects presets by itself (until the playlist gets unloaded)
+void suspendPlaylist() {
+  playlistSuspended = true;
+}
+
+
 void unloadPlaylist() {
   if (playlistEntries != nullptr) {
     delete[] playlistEntries;
@@ -51,6 +58,7 @@ void unloadPlaylist() {
   playlistLen = 0;
   playlistOptions = 0;
   playlistEntryDur = 0;
+  playlistSuspended = false;
   DEBUG_PRINTLN("Playlist unloaded.");
 }
 
@@ -152,6 +160,10 @@ int16_t loadPlaylist(JsonObject playlistObj, byte presetId) {
 void handlePlaylist() {
   static unsigned long presetCycledTime = 0;
   if (currentPlaylist < 0 || playlistEntries == nullptr) return;
+  if (playlistSuspended) {
+    doAdvancePlaylist = false;
+    return;
+  }
 
   if ((playlistEntryDur < UINT32_MAX && millis() - presetCycledTime > playlistEntryDur) || doAdvancePlaylist) {
     presetCycledTime = millis();
