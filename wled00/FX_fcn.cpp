@@ -1332,12 +1332,6 @@ void WS2812FX::finalizeInit() {
   //reset segment runtimes
   restartRuntime();
 
-  // for the lack of better place enumerate ledmaps here
-  // if we do it in json.cpp (serializeInfo()) we are getting flashes on LEDs
-  // unfortunately this means we do not get updates after uploads
-  // the other option is saving UI settings which will cause enumeration
-  enumerateLedmaps();
-
   _hasWhiteChannel = _isOffRefreshRequired = false;
   BusManager::removeAll();
   // TODO: ideally we would free everything segment related here to reduce fragmentation (pixel buffers, ledamp, segments, etc) but that somehow leads to heap corruption if touchig any of the buffers.
