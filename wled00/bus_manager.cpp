@@ -225,8 +225,12 @@ BusDigital::BusDigital(const BusConfig &bc)
     _busPtr->setNumPixels(lenToCreate + _skip);
   }
 
+  _colorCalEn = bc.colorCalEn;
+  _colorCalCfg = bc.colorCalCfg;
   if (!_valid)
     cleanup();
+  else
+    colorCalValidate(_colorCalCfg, colorCalWhiteCh());
 
   DEBUGBUS_PRINTF_P("Bus len:%u, type:%u (RGB:%d, W:%d, CCT:%d), pins:%u,%u [driver:%s] mA=%d/%d %s\n",
     (int)bc.count,
@@ -360,6 +364,23 @@ void BusDigital::setStatusPixel(uint32_t c) {
   }
 }
 
+// Apply 8-bit color calibration to a pixel; white is only calibrated in Accurate auto-white mode.
+uint32_t BusDigital::applyColorCal8(uint32_t c, CctPixel &cct) {
+  ColorCalState &cal = *_cal;
+  const uint8_t bri = _busPtr->getBusBri();
+  const int16_t busCct = Bus::_cct;
+  const ColorCalMode mode = colorCalMode();
+  uint32_t res = colorCalApply8(cal, c, bri, busCct, Bus::_cctBlend, mode, cct.cw, cct.ww);
+  if (hasWhite() && mode == ColorCalMode::RGB) {
+    // white is not calibrated in this mode: calculate it from the original color, same steps as without calibration (see setPixelColor())
+    // note: calibrated RGB can't be used, the darkest channel is not the white content (blue is reduced in white, red is added to cyan)
+    c = gamma32(color_fade(c, gamma8inv(bri), false));
+    if (busCct >= 1900) c = colorBalanceFromKelvin(busCct, c);
+    res = (res & 0x00FFFFFFu) | (autoWhiteCalc(c, cct, busCct) & 0xFF000000u);
+  }
+  return res;
+}
+
 // TODO: this function may still need some optimization, making better use of the new bus architecture
 // Note: using WLED_O2_ATTR makes this function ~7% faster at the expense of 600 bytes of flash
 // Note: there is no benefit of putting this in IRAM: IRAM: 34.2fps, no IRAM: 34.3fps
@@ -370,13 +391,17 @@ void BusDigital::setPixelColor(unsigned pix, uint32_t c) {
   pix += _skip;
   CctPixel cct{};
   if (c > 0) {
-    uint8_t bri = _busPtr->getBusBri();
-    bri = gamma8inv(bri); // gamma-invert brightness so dimming is linear after gamma correction (gammaCorrectBri if used is applied in setBrightness())
-    c = color_fade(c, bri, false); // apply software brightness scaling (no op for 16bit types, residual scale if HW current scaling is used)
-    c = gamma32(c); // apply gamma correction if (currently) used
-    if (Bus::_cct >= 1900) c = colorBalanceFromKelvin(Bus::_cct, c); //color correction from CCT
-    if (hasWhite()) {
-      c = autoWhiteCalc(c, cct, Bus::_cct);
+    if (__builtin_expect(_cal != nullptr, 0)) {
+      c = applyColorCal8(c, cct);
+    } else {
+      uint8_t bri = _busPtr->getBusBri();
+      bri = gamma8inv(bri); // gamma-invert brightness so dimming is linear after gamma correction (gammaCorrectBri if used is applied in setBrightness())
+      c = color_fade(c, bri, false); // apply software brightness scaling (no op for 16bit types, residual scale if HW current scaling is used)
+      c = gamma32(c); // apply gamma correction if (currently) used
+      if (Bus::_cct >= 1900) c = colorBalanceFromKelvin(Bus::_cct, c); //color correction from CCT
+      if (hasWhite()) {
+        c = autoWhiteCalc(c, cct, Bus::_cct);
+      }
     }
     if (BusManager::_useABL) {
       // Accumulate brightness-scaled channel values for current estimation.
@@ -564,6 +589,9 @@ BusPwm::BusPwm(const BusConfig &bc)
     _hasWhite = hasWhite(bc.type);
     _hasCCT = hasCCT(bc.type);
     _valid = true;
+    _colorCalEn = bc.colorCalEn;
+    _colorCalCfg = bc.colorCalCfg;
+    colorCalValidate(_colorCalCfg, colorCalWhiteCh());
   }
   DEBUGBUS_PRINTF_P("%successfully inited PWM strip with type %u, frequency %u, bit depth %u and pins %u,%u,%u,%u,%u\n", _valid?"S":"Uns", bc.type, _frequency, _depth, _pins[0], _pins[1], _pins[2], _pins[3], _pins[4]);
 }
@@ -578,6 +606,24 @@ void BusPwm::setPixelColor(unsigned pix, uint32_t c) {
 uint32_t BusPwm::getPixelColor(unsigned pix) const {
   if (!_valid) return 0;
   return _color;
+}
+
+// Compute PWM duty cycle for the CCT control pin when a hardware CCT IC is used.
+static inline unsigned calcCctIcDuty(int16_t PWMcct, float pwmBri) {
+  uint8_t cctVal = 127;
+  if (PWMcct >= 1900) cctVal = (uint8_t)std::min<int>(255, (PWMcct - 1900) >> 5);
+  else if (PWMcct >= 0 && PWMcct <= 255) cctVal = (uint8_t)PWMcct;
+  return (unsigned)((cctVal * pwmBri) / 255.0f);
+}
+
+// Apply 16-bit color calibration to PWM channels; returns true when all active channels are filled.
+bool BusPwm::applyColorCalPwm(uint32_t c, int16_t PWMcct, float pwmBri, unsigned* duty) {
+  const ColorCalMode mode = colorCalMode();
+  colorCalApplyPwm(*_cal, c, PWMcct, Bus::_cctBlend, pwmBri, mode, duty);
+  if (mode == ColorCalMode::RGBW && _type == TYPE_ANALOG_5CH) {
+    duty[4] = calcCctIcDuty(PWMcct, pwmBri);
+  }
+  return mode != ColorCalMode::RGB || _type == TYPE_ANALOG_3CH;
 }
 
 void BusPwm::show() {
@@ -611,59 +657,65 @@ void BusPwm::show() {
 
   const int16_t PWMcct = _PWMcct;
   uint32_t c = _color;
-  if (PWMcct >= 1900 && (_type == TYPE_ANALOG_3CH || _type == TYPE_ANALOG_4CH)) {
-    c = colorBalanceFromKelvin(PWMcct, c); //color correction from CCT
-  }
+  const bool useCal = _cal != nullptr;
   CctPixel cct{};
-  if (_type != TYPE_ANALOG_3CH) c = autoWhiteCalc(c, cct, PWMcct); // TODO: if we do autoWhite before gamma the outcome may be color skewed. Needs investigation.
-  uint8_t r = R(c), g = G(c), b = B(c), w = W(c);
+  const bool calDone = useCal && applyColorCalPwm(c, PWMcct, pwmBri, duty);
+  if (!calDone) { // no calibration, or only RGB is calibrated: white is calculated from the original color
+    if (PWMcct >= 1900 && (_type == TYPE_ANALOG_3CH || _type == TYPE_ANALOG_4CH)) {
+      c = colorBalanceFromKelvin(PWMcct, c); //color correction from CCT
+    }
+    if (_type != TYPE_ANALOG_3CH) c = autoWhiteCalc(c, cct, PWMcct); // TODO: if we do autoWhite before gamma the outcome may be color skewed. Needs investigation.
+    uint8_t r = R(c), g = G(c), b = B(c), w = W(c);
 
-  auto calcChannelDuty = [&](uint8_t val) -> float {
-    if (applyGamma) return powf((float)val / 255.0f, gammaCorrectVal) * pwmBri; // apply full resolution gamma correction: way more accurate than using gamma8(val)
-    return (val * pwmBri) / 255.0f;
-  };
+    auto calcChannelDuty = [&](uint8_t val) -> float {
+      if (applyGamma) return powf((float)val / 255.0f, gammaCorrectVal) * pwmBri; // apply full resolution gamma correction: way more accurate than using gamma8(val)
+      return (val * pwmBri) / 255.0f;
+    };
 
-  switch (_type) {
-    case TYPE_ANALOG_1CH:
-      duty[0] = (unsigned)calcChannelDuty(w);
-      break;
-    case TYPE_ANALOG_2CH:
-      if (cctICused) {
+    switch (_type) {
+      case TYPE_ANALOG_1CH:
         duty[0] = (unsigned)calcChannelDuty(w);
-        uint8_t cctVal = (PWMcct < 0 || PWMcct > 255) ? 127 : PWMcct;
-        duty[1] = (unsigned)((cctVal * pwmBri) / 255);
-      } else {
-        // Apply gamma to white intensity before splitting WW/CW so CCT slider does not dim midpoint
-        float wDuty = calcChannelDuty(w);
-        duty[0] = w ? (unsigned)(wDuty * cct.ww / w) : 0;
-        duty[1] = w ? (unsigned)(wDuty * cct.cw / w) : 0;
-      }
-      break;
-    case TYPE_ANALOG_5CH:
-      if (cctICused) {
+        break;
+      case TYPE_ANALOG_2CH:
+        if (cctICused) {
+          duty[0] = (unsigned)calcChannelDuty(w);
+          duty[1] = calcCctIcDuty(PWMcct, pwmBri);
+        } else {
+          // Apply gamma to white intensity before splitting WW/CW so CCT slider does not dim midpoint
+          float wDuty = calcChannelDuty(w);
+          duty[0] = w ? (unsigned)(wDuty * cct.ww / w) : 0;
+          duty[1] = w ? (unsigned)(wDuty * cct.cw / w) : 0;
+        }
+        break;
+      case TYPE_ANALOG_5CH:
+        if (cctICused) {
+          duty[3] = (unsigned)calcChannelDuty(w);
+          duty[4] = calcCctIcDuty(PWMcct, pwmBri);
+        } else {
+          float wDuty = calcChannelDuty(w);
+          duty[3] = w ? (unsigned)(wDuty * cct.ww / w) : 0;
+          duty[4] = w ? (unsigned)(wDuty * cct.cw / w) : 0;
+        }
+        if (!useCal) {
+          duty[0] = (unsigned)calcChannelDuty(r);
+          duty[1] = (unsigned)calcChannelDuty(g);
+          duty[2] = (unsigned)calcChannelDuty(b);
+        }
+        break;
+      case TYPE_ANALOG_4CH:
         duty[3] = (unsigned)calcChannelDuty(w);
-        uint8_t cctVal = (PWMcct < 0 || PWMcct > 255) ? 127 : PWMcct;
-        duty[4] = (unsigned)((cctVal * pwmBri) / 255);
-      } else {
-        float wDuty = calcChannelDuty(w);
-        duty[3] = w ? (unsigned)(wDuty * cct.ww / w) : 0;
-        duty[4] = w ? (unsigned)(wDuty * cct.cw / w) : 0;
-      }
-      duty[0] = (unsigned)calcChannelDuty(r);
-      duty[1] = (unsigned)calcChannelDuty(g);
-      duty[2] = (unsigned)calcChannelDuty(b);
-      break;
-    case TYPE_ANALOG_4CH:
-      duty[3] = (unsigned)calcChannelDuty(w);
-      // fall through
-    case TYPE_ANALOG_3CH:
-      duty[0] = (unsigned)calcChannelDuty(r);
-      duty[1] = (unsigned)calcChannelDuty(g);
-      duty[2] = (unsigned)calcChannelDuty(b);
-      break;
-    default: // unknown type - should not happen
-      memset(duty, 0,  numPins * sizeof(duty[0])); // all black is a safe bet
-      break;
+        // fall through
+      case TYPE_ANALOG_3CH:
+        if (!useCal) {
+          duty[0] = (unsigned)calcChannelDuty(r);
+          duty[1] = (unsigned)calcChannelDuty(g);
+          duty[2] = (unsigned)calcChannelDuty(b);
+        }
+        break;
+      default: // unknown type - should not happen
+        memset(duty, 0,  numPins * sizeof(duty[0])); // all black is a safe bet
+        break;
+    }
   }
 
   for (unsigned i = 0; i < numPins; i++) {
@@ -1391,6 +1443,12 @@ BusPlaceholder::BusPlaceholder(const BusConfig &bc)
 , _text(bc.text)
 , _properties(bc.properties) // preserve the configured properties if hardware initialization fails
 {
+  _hasRgb = hasRGB(bc.type);
+  _hasWhite = hasWhite(bc.type);
+  _hasCCT = hasCCT(bc.type);
+  if (_properties.custom) _autoWhiteMode = bc.autoWhite; // white capability of a custom channel map is not known from the type
+  _colorCalEn = bc.colorCalEn;
+  _colorCalCfg = bc.colorCalCfg;
   _busSpeedFactor = bc.busSpeedFactor; // preserve so config is restored faithfully on reboot
   memcpy(_pins, bc.pins, sizeof(_pins));
   PinOwner pinOwner = PinOwner::None;
@@ -1494,6 +1552,7 @@ void BusManager::removeAll() {
   //prevents crashes due to deleting busses while in use.
   while (!canAllShow()) yield();
   busses.clear();
+  if (!Bus::isGlobalColorCalEnabled()) Bus::freeGlobalColorCal();
   // Reset channel tracking for fresh allocation
   PixelBusAllocator::resetChannelTracking();
 }
@@ -1737,6 +1796,129 @@ uint8_t PixelBusAllocator::_bitBangBusType = 0;
 int16_t Bus::_cct = -1;     // -1 means use approximateKelvinFromRGB(), 0-255 is standard, >1900 use colorBalanceFromKelvin()
 int8_t  Bus::_cctBlend = 0; // -128 to +127 mapped from UI input of -100 to + 100 (percent)
 uint8_t Bus::_gAWM = 255;
+bool           Bus::_gColorCalEn = false;
+ColorCalConfig Bus::_gColorCalCfg = colorCalDefaults();
+ColorCalState* Bus::_gCal = nullptr;
+volatile bool  Bus::_gColorCalPending = false;
+bool           Bus::_gColorCalPendingEn = false;
+ColorCalConfig Bus::_gColorCalPendingCfg = colorCalDefaults();
+
+// Number of calibrated white channels active on this bus (0=RGB-only/non-Accurate, 1=RGBW, 2=RGBCCT).
+uint8_t Bus::colorCalWhiteCh() const {
+  if (!_hasRgb || !_hasWhite || effectiveAWMode() != RGBW_MODE_AUTO_ACCURATE) return 0;
+  return (_hasCCT && !(isPWM() && cctICused)) ? 2 : 1;
+}
+
+// Active color calibration operating mode for this bus.
+ColorCalMode Bus::colorCalMode() const {
+  uint8_t whiteCh = colorCalWhiteCh();
+  if (whiteCh >= 2) return ColorCalMode::RGBCCT;
+  return whiteCh == 1 ? ColorCalMode::RGBW : ColorCalMode::RGB;
+}
+
+// Build, refresh or release this bus' calibration state to match the global and per-bus config.
+void Bus::updateColorCal() {
+  const bool eligible = _valid && _hasRgb && (isDigital() || isPWM());
+  if (!eligible) {
+    if (_cal && _cal != _gCal) { colorCalInvalidateCache(_cal); delete _cal; }
+    _cal = nullptr;
+    return;
+  }
+  if (_gColorCalEn) {
+    if (_cal && _cal != _gCal) { colorCalInvalidateCache(_cal); delete _cal; }
+    if (!_gCal || _gCal->config != &_gColorCalCfg || (isPWM() && !colorCalHasLut16())) {
+      prepareGlobalColorCal(isPWM(), colorCalWhiteCh());
+    }
+    _cal = _gCal;
+  } else if (_colorCalEn) {
+    colorCalValidate(_colorCalCfg, colorCalWhiteCh());
+    ColorCalState tmp;
+    if (colorCalInit(tmp, _colorCalCfg, isPWM())) {
+      if (_cal && _cal != _gCal) {
+        *_cal = tmp;
+        colorCalInvalidateCache(_cal);
+      } else {
+        _cal = new (std::nothrow) ColorCalState(tmp);
+      }
+    } else {
+      if (_cal && _cal != _gCal) { colorCalInvalidateCache(_cal); delete _cal; }
+      _cal = nullptr;
+    }
+  } else {
+    if (_cal && _cal != _gCal) { colorCalInvalidateCache(_cal); delete _cal; }
+    _cal = nullptr;
+  }
+}
+
+// Queue global calibration update safely from network callbacks, or apply immediately at boot.
+void Bus::setGlobalColorCal(bool en, const ColorCalConfig& cfg, bool immediate) {
+  if (immediate) {
+    _gColorCalEn = en;
+    _gColorCalCfg = cfg;
+    _gColorCalPending = false;
+    if (_gCal) _gCal->config = nullptr;
+    return;
+  }
+  _gColorCalPendingEn = en;
+  _gColorCalPendingCfg = cfg;
+  __sync_synchronize();
+  _gColorCalPending = true;
+}
+
+// Commit deferred global calibration config on the main loop task.
+bool Bus::commitPendingGlobalColorCal() {
+  if (!_gColorCalPending) return false;
+  _gColorCalPending = false; // clear before copying: an update queued meanwhile sets it again and is applied on the next loop
+  __sync_synchronize();
+  _gColorCalEn = _gColorCalPendingEn;
+  _gColorCalCfg = _gColorCalPendingCfg;
+  if (_gCal) _gCal->config = nullptr;
+  return true;
+}
+
+// Build or refresh the shared global calibration state once for all eligible buses.
+bool Bus::prepareGlobalColorCal(bool use16bit, uint8_t maxWhiteCh) {
+  if (!_gColorCalEn) return false;
+  colorCalValidate(_gColorCalCfg, maxWhiteCh);
+  if (_gCal && _gCal->config == &_gColorCalCfg && (!use16bit || colorCalHasLut16())) return true;
+  ColorCalState tmp;
+  if (!colorCalInit(tmp, _gColorCalCfg, use16bit)) return false;
+  if (_gCal) {
+    *_gCal = tmp;
+    colorCalInvalidateCache(_gCal);
+  } else {
+    _gCal = new (std::nothrow) ColorCalState(tmp);
+  }
+  return _gCal != nullptr;
+}
+
+// Commit queued global settings and rebuild the calibration state of all buses.
+void BusManager::updateColorCal() {
+  Bus::commitPendingGlobalColorCal();
+  if (Bus::isGlobalColorCalEnabled()) {
+    bool anyPwm = false;
+    uint8_t maxW = 0;
+    for (const auto &bus : busses) {
+      if (bus->isOk() && bus->hasRGB() && bus->isPWM()) anyPwm = true;
+      uint8_t w = bus->colorCalWhiteCh();
+      if (w > maxW) maxW = w;
+    }
+    if (!Bus::prepareGlobalColorCal(anyPwm, maxW)) {
+      for (auto &bus : busses) bus->detachGlobalColorCal();
+      Bus::freeGlobalColorCal();
+      return;
+    }
+    for (auto &bus : busses) bus->updateColorCal();
+  } else {
+    for (auto &bus : busses) bus->updateColorCal();
+    Bus::freeGlobalColorCal();
+  }
+}
+
+// Apply global settings queued by a network callback; call from the main loop task only.
+void BusManager::applyPendingColorCal() {
+  if (Bus::hasPendingGlobalColorCal()) updateColorCal();
+}
 
 uint16_t BusDigital::_milliAmpsTotal = 0;
 

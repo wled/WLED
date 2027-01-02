@@ -10,6 +10,20 @@
 static byte presetCycMin = 1;
 static byte presetCycMax = 5;
 
+// Parse calibration form inputs for a bus suffix (or "" for global); absent inputs get defaults.
+static bool readColorCalForm(AsyncWebServerRequest* request, ColorCalConfig& cfg, const char* suf) {
+  char k[8];
+  snprintf(k, sizeof(k), "CCen%s", suf);
+  bool en = request->hasArg(k);
+  cfg = colorCalDefaults();
+  for (const auto &field : colorCalFields) {
+    const ColorCalField f = colorCalReadField(field);
+    snprintf(k, sizeof(k), "CC%s%s", f.key, suf);
+    if (request->hasArg(k)) colorCalSetField(cfg, f, (int)request->arg(k).toInt());
+  }
+  return en;
+}
+
 //called upon POST settings form submit
 void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 {
@@ -339,6 +353,8 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
         bc.properties.suffixCustom = bc.properties.suffixLen > 0;
       }
       if (bc.properties.numChannels == 0) bc.properties.custom = false; // no channels entered: fall back to type defaults
+      char ccSuf[2] = { (char)(offset + s), 0 };
+      bc.colorCalEn = readColorCalForm(request, bc.colorCalCfg, ccSuf);
       resolveBusConfigLayout(bc); // fill the wire layout from type + color order unless custom
       busesChanged = true;
     }
@@ -463,6 +479,11 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       gammaCorrectCol = false;
     }
     BusManager::updateGammaUse(true);
+    {
+      ColorCalConfig gCfg;
+      bool gEn = readColorCalForm(request, gCfg, "");
+      Bus::setGlobalColorCal(gEn, gCfg, false); // applied on loopTask
+    }
 
     t = request->arg(F("TD")).toInt();
     if (t >= 0) transitionDelayDefault = t;

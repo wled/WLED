@@ -19,6 +19,21 @@
   #define LED_TYPES DEFAULT_LED_TYPE
 #endif
 
+// Read calibration fields from a JSON object, defaulting any absent keys.
+static void readColorCalFromJson(JsonObjectConst obj, ColorCalConfig& cfg) {
+  cfg = colorCalDefaults();
+  if (obj.isNull()) return;
+  for (const auto &field : colorCalFields) {
+    const ColorCalField f = colorCalReadField(field);
+    colorCalSetField(cfg, f, obj[field.key] | (int)f.defVal);
+  }
+}
+
+// Write all calibration fields, including white settings the bus does not use in its current mode.
+static void writeColorCalToJson(JsonObject obj, const ColorCalConfig& cfg) {
+  for (const auto &field : colorCalFields) obj[field.key] = colorCalGetField(cfg, colorCalReadField(field)); // key is stored by pointer, do not use a RAM copy
+}
+
 #ifndef DEFAULT_LED_COLOR_ORDER
   #define DEFAULT_LED_COLOR_ORDER COL_ORDER_GRB  //default to GRB
 #endif
@@ -270,6 +285,11 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
       bc.driverType = driverType;
       bc.text = host;
       bc.busSpeedFactor = bsf;
+      if (elm["cc"].is<JsonObjectConst>()) {
+        JsonObjectConst cc = elm["cc"];
+        bc.colorCalEn = cc["en"] | false;
+        readColorCalFromJson(cc, bc.colorCalCfg);
+      }
       // Wire channel-map/timing properties. Absent or cch==0 means legacy type defaults build the bus.
       bc.properties.numChannels = (uint8_t)constrain((int)(elm["cch"] | 0), 0, WLEDpixelBus::MAX_CUSTOM_CHANNELS);
       if (bc.properties.numChannels > 0) {
@@ -597,6 +617,14 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
     gammaCorrectCol = false;
   }
   BusManager::updateGammaUse(true);
+
+  JsonObjectConst light_cc = light["cc"];
+  if (fromFS || !light_cc.isNull()) {
+    bool ccEn = light_cc["en"] | false;
+    ColorCalConfig ccCfg;
+    readColorCalFromJson(light_cc, ccCfg);
+    Bus::setGlobalColorCal(ccEn, ccCfg, fromFS);
+  }
 
   JsonObject light_tr = light["tr"];
   int tdd = light_tr["dur"] | -1;
@@ -1094,6 +1122,11 @@ void serializeConfig(JsonObject root) {
     setConfigValue(ins, "drv", bus->getDriverType());
     setConfigValue(ins, "text", bus->getCustomText());
     setConfigValue(ins, "bsf", bus->getBusSpeedFactor());
+    if (bus->isColorCalEnabled() || !colorCalIsDefault(bus->getColorCalConfig())) {
+      JsonObject cc = ins.createNestedObject("cc");
+      cc["en"] = bus->isColorCalEnabled();
+      writeColorCalToJson(cc, bus->getColorCalConfig());
+    }
     const WLEDpixelBus::BusProperties *cbp = bus->getBusProperties();
     if (bus->isDigital() && !bus->is2Pin() && cbp) { // always store full wire layout & timings for single-wire digital buses
       const WLEDpixelBus::BusProperties &cb = *cbp;
@@ -1190,6 +1223,12 @@ void serializeConfig(JsonObject root) {
   setConfigValue(light_gc, "bri", (gammaCorrectBri) ? gammaCorrectVal : 1.0f);  // keep compatibility
   setConfigValue(light_gc, "col", (gammaCorrectCol) ? gammaCorrectVal : 1.0f);  // keep compatibility
   setConfigValue(light_gc, "val", gammaCorrectVal);
+
+  if (Bus::isGlobalColorCalEnabled() || !colorCalIsDefault(Bus::getGlobalColorCalConfig())) {
+    JsonObject light_cc = light.createNestedObject("cc");
+    light_cc["en"] = Bus::isGlobalColorCalEnabled();
+    writeColorCalToJson(light_cc, Bus::getGlobalColorCalConfig());
+  }
 
   JsonObject light_tr = light.createNestedObject("tr");
   setConfigValue(light_tr, "dur", transitionDelayDefault / 100);

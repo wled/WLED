@@ -245,6 +245,8 @@ void WLED::loop()
     else strip.fixInvalidSegments();
     BusManager::setBrightness16(scaledBri16(bri<<8)); // fix re-initialised bus' brightness #4005 and #4824
     configNeedsWrite = true;
+  } else {
+    BusManager::applyPendingColorCal(); // global color correction settings changed without a bus re-init
   }
   if (loadLedmap >= 0) {
     strip.deserializeMap(loadLedmap);

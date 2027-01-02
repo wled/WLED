@@ -107,11 +107,12 @@ class Bus {
     , _reversed(reversed)
     , _valid(false)
     , _needsRefresh(refresh)
+    , _colorCalCfg(colorCalDefaults())
     {
       _autoWhiteMode = Bus::hasWhite(type) ? aw : RGBW_MODE_MANUAL_ONLY;
     };
 
-    virtual ~Bus() {} //throw the bus under the bus
+    virtual ~Bus() { if (_cal && _cal != _gCal) { colorCalInvalidateCache(_cal); delete _cal; } } //throw the bus under the bus
 
     virtual void     begin()                                    {};
     virtual void     show()                                     = 0;
@@ -190,6 +191,26 @@ class Bus {
     }
     static CctPixel calculateCCT(uint32_t c, int16_t cctValue);
 
+    // auto-white mode in use: global override if set, else the bus setting
+    inline uint8_t               effectiveAWMode() const      { return _gAWM < AW_GLOBAL_DISABLED ? _gAWM : _autoWhiteMode; }
+    uint8_t                      colorCalWhiteCh() const;
+    ColorCalMode                 colorCalMode() const;
+    inline bool                  hasColorCal() const          { return _cal != nullptr; }
+    inline bool                  isColorCalEnabled() const    { return _colorCalEn; }
+    inline const ColorCalConfig& getColorCalConfig() const    { return _colorCalCfg; }
+    void                         updateColorCal();
+    // stop using the global calibration state; call before freeing it
+    inline void                  detachGlobalColorCal()       { if (_cal == _gCal) _cal = nullptr; }
+    static void                  setGlobalColorCal(bool en, const ColorCalConfig& cfg, bool immediate = false);
+    static bool                  commitPendingGlobalColorCal();
+    static bool                  prepareGlobalColorCal(bool use16bit, uint8_t maxWhiteCh);
+    static inline bool           hasPendingGlobalColorCal()   { return _gColorCalPending; }
+    // global settings, including an update that is queued but not applied yet
+    static inline bool           isGlobalColorCalEnabled()    { return _gColorCalPending ? _gColorCalPendingEn : _gColorCalEn; }
+    // release the global calibration state; no bus may use it anymore
+    static inline void           freeGlobalColorCal()         { if (_gCal) { colorCalInvalidateCache(_gCal); delete _gCal; _gCal = nullptr; } }
+    static inline const ColorCalConfig& getGlobalColorCalConfig() { return _gColorCalPending ? _gColorCalPendingCfg : _gColorCalCfg; }
+
   protected:
     uint8_t  _type;
     uint16_t _bri16;         // Q8.8 bus brightness
@@ -205,7 +226,17 @@ class Bus {
       bool _hasWhite;//     : 1;
       bool _hasCCT;//       : 1;
     //} __attribute__ ((packed));
+    ColorCalState* _cal = nullptr; // active calibration: nullptr = off, _gCal = shared global state, otherwise owned by this bus
+    ColorCalConfig _colorCalCfg;
+    uint8_t _busSpeedFactor = 100; // percent, default 100 = default timings
+    bool    _colorCalEn = false;
+    static ColorCalState* _gCal;
     static uint8_t _gAWM;
+    static bool    _gColorCalEn;
+    static ColorCalConfig _gColorCalCfg;
+    static volatile bool  _gColorCalPending; // settings queued by a network callback, applied by commitPendingGlobalColorCal()
+    static bool           _gColorCalPendingEn;
+    static ColorCalConfig _gColorCalPendingCfg;
     // _cct has the following meanings (see calculateCCT() & BusManager::setSegmentCCT()):
     //    -1 means to extract approximate CCT value in K from RGB (in calculateCCT())
     //    [0,255] is the exact CCT value where 0 means warm and 255 cold
@@ -217,8 +248,6 @@ class Bus {
     //   63 - semi additive/nonlinear (CCT 127 => 66% warm, 66% cold)
     //  127 - additive CCT blending (CCT 127 => 100% warm, 100% cold)
     static int8_t _cctBlend;
-
-    uint8_t _busSpeedFactor = 100; // percent, default 100 = default timings
 
     uint32_t autoWhiteCalc(uint32_t c, CctPixel &cctResult, int16_t cctValue) const;
 };
@@ -256,6 +285,7 @@ class BusDigital : public Bus {
     const WLEDpixelBus::BusProperties* getBusProperties() const override { return &_properties; }
 
   private:
+    [[gnu::noinline]] uint32_t applyColorCal8(uint32_t c, CctPixel &cct);
     uint8_t  _skip;
     uint8_t  _colorOrder;   // saved color-order byte. Encoder indices are built from it once, at creation.
     uint8_t  _protocolType; // used wire protocol: timing is shared in parallel buses, color channels can differ
@@ -298,6 +328,7 @@ class BusPwm : public Bus {
     uint16_t _frequency;
 
     void deallocatePins();
+    bool applyColorCalPwm(uint32_t c, int16_t PWMcct, float pwmBri, unsigned* duty);
 };
 
 
@@ -488,5 +519,7 @@ namespace BusManager {
     return len;
   }
   ColorOrderMap& getColorOrderMap();
+  void           updateColorCal();
+  void           applyPendingColorCal();
 };
 #endif

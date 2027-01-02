@@ -22,6 +22,7 @@
 #include "html_cpal.h"
 #include "html_edit.h"
 #include "json_ledtypes.h"
+#include "json_colorprofiles.h"
 
 // forward declarations
 static void createEditHandler();
@@ -53,6 +54,7 @@ static const char s_expires[]        PROGMEM = "Expires";
 static const char _common_js[]       PROGMEM = "/common.js";
 static const char _iro_js[]          PROGMEM = "/iro.js";
 static const char _ledtypes_json[]   PROGMEM = "/ledtypes.json";
+static const char _colorprofiles_json[] PROGMEM = "/colorprofiles.json";
 #ifdef WLED_ENABLE_GIF
 static const char _omggif_js[]       PROGMEM = "/omggif.js";
 #endif
@@ -323,10 +325,17 @@ static void handleUpload(AsyncWebServerRequest *request, const String& filename,
     DEBUG_PRINTF_P("Uploading %s\n", finalname.c_str());
     if (finalname.equals(FPSTR(getPresetsFileName()))) presetsModifiedTime = toki.second();
   }
-  if (len) {
-    request->_tempFile.write(data,len);
+  if (len && request->_tempFile) {
+    if (request->_tempFile.write(data, len) != len) {
+      request->_tempFile.close(); // close on short write so isFinal detects failure
+    }
   }
   if (isFinal) {
+    if (!request->_tempFile) {
+      request->send(500, FPSTR(CONTENT_TYPE_PLAIN), "Upload failed!");
+      updateFSInfo();
+      return;
+    }
     request->_tempFile.close();
     if (filename.indexOf("cfg.json") >= 0) { // check for filename with or without slash
       doReboot = true;
@@ -485,6 +494,10 @@ void initServer()
 
   server.on(_ledtypes_json, HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, FPSTR(_ledtypes_json), 200, FPSTR(CONTENT_TYPE_JSON), JSON_ledtypes, JSON_ledtypes_length);
+  });
+
+  server.on(_colorprofiles_json, HTTP_GET, [](AsyncWebServerRequest *request) {
+    handleStaticContent(request, FPSTR(_colorprofiles_json), 200, FPSTR(CONTENT_TYPE_JSON), JSON_colorprofiles, JSON_colorprofiles_length);
   });
 
 #ifdef WLED_ENABLE_GIF

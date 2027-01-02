@@ -8,6 +8,18 @@
 // forward declarations
 static void appendGPIOinfo(Print& settingsScript);
 
+// Emit calibration form values; skipped if disabled and default as the UI presets defaults.
+static void printColorCalForm(Print& settingsScript, bool en, const ColorCalConfig& cfg, const char* suf) {
+  char k[8];
+  snprintf(k, sizeof(k), "CCen%s", suf); printSetFormCheckbox(settingsScript, k, en);
+  if (!en && colorCalIsDefault(cfg)) return;
+  for (const auto &field : colorCalFields) {
+    const ColorCalField f = colorCalReadField(field);
+    snprintf(k, sizeof(k), "CC%s%s", f.key, suf);
+    printSetFormValue(settingsScript, k, colorCalGetField(cfg, f));
+  }
+}
+
 //build XML response to HTTP /win API request
 void XML_response(Print& dest)
 {
@@ -472,6 +484,8 @@ void getSettingsJS(byte subPage, Print& settingsScript)
           printSetFormValue(settingsScript, cbsuf, hex);
         }
       }
+      char ccSuf[2] = { (char)(offset + s), 0 };
+      printColorCalForm(settingsScript, bus->isColorCalEnabled(), bus->getColorCalConfig(), ccSuf);
       sumMa += bus->getMaxCurrent();
     }
     printSetFormValue(settingsScript,"MA",BusManager::ablMilliampsMax() ? BusManager::ablMilliampsMax() : sumMa);
@@ -494,6 +508,7 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     printSetFormCheckbox(settingsScript,"GB",gammaCorrectBri);
     printSetFormCheckbox(settingsScript,"GC",gammaCorrectCol);
     dtostrf(gammaCorrectVal,3,1,nS); printSetFormValue(settingsScript,"GV",nS);
+    printColorCalForm(settingsScript, Bus::isGlobalColorCalEnabled(), Bus::getGlobalColorCalConfig(), "");
     printSetFormValue(settingsScript,"TD",transitionDelayDefault);
     printSetFormValue(settingsScript,"TP",randomPaletteChangeTime);
     printSetFormCheckbox(settingsScript,"TH",useHarmonicRandomPalette);
