@@ -269,47 +269,46 @@ void loadCustomPalettes() {
   byte tcp[72]; //support gradient palettes with up to 18 entries
   CRGBPalette16 targetPalette;
   customPalettes.clear(); // start fresh
-  StaticJsonDocument<1536> pDoc; // barely enough to fit 72 numbers -> TODO: current format uses 214 bytes max per palette, why is this buffer so large?
-  unsigned emptyPaletteGap = 0; // count gaps in palette files to stop looking for more (each exists() call takes ~5ms)
-  for (int index = 0; index < WLED_MAX_CUSTOM_PALETTES; index++) {
+  StaticJsonDocument<1280> pDoc; // 18 entries need 1176 bytes as plain numbers (72 x 16 bytes + overhead), 726 bytes in current format (index & hex strings)
+  unsigned emptyPaletteGap = 0; // count gaps in palette files to stop looking for more (each lookup takes ~5ms)
+  const int lastPalette = findLastNumberedFile("palette"); // avoids slow lookups of higher numbers
+  for (int index = 0; index < WLED_MAX_CUSTOM_PALETTES && index <= lastPalette; index++) {
     char fileName[32];
     sprintf_P(fileName, "/palette%d.json", index);
-    if (WLED_FS.exists(fileName)) {
+    if (readObjectFromFile(fileName, nullptr, &pDoc)) {
       // add gray placeholders to preserve palette IDs for subsequent slots (is omitted in UI but shown in cpal.htm)
       for (unsigned g = 0; g < emptyPaletteGap; g++)
         customPalettes.push_back(CRGBPalette16(CRGB(128, 128, 128)));
       emptyPaletteGap = 0;  // reset gap counter if file exists
       DEBUGFX_PRINTF_P("Reading palette from %s\n", fileName);
-      if (readObjectFromFile(fileName, nullptr, &pDoc)) {
-        JsonArray pal = pDoc["palette"];
-        if (!pal.isNull() && pal.size()>3) { // not an empty palette (at least 2 entries)
-          memset(tcp, 255, sizeof(tcp));
-          if (pal[0].is<int>() && pal[1].is<const char *>()) {
-            // we have an array of index & hex strings
-            size_t palSize = MIN(pal.size(), 36);
-            palSize -= palSize % 2; // make sure size is multiple of 2
-            for (size_t i=0, j=0; i<palSize && pal[i].as<int>()<256; i+=2) {
-              uint8_t rgbw[] = {0,0,0,0};
-              if (colorFromHexString(rgbw, pal[i+1].as<const char *>())) { // will catch non-string entires
-                tcp[ j ] = (uint8_t) pal[ i ].as<int>(); // index
-                for (size_t c=0; c<3; c++) tcp[j+1+c] = rgbw[c]; // only use RGB component
-                DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[j]), int(tcp[j+1]), int(tcp[j+2]), int(tcp[j+3]));
-                j += 4;
-              }
-            }
-          } else {
-            size_t palSize = MIN(pal.size(), 72);
-            palSize -= palSize % 4; // make sure size is multiple of 4
-            for (size_t i=0; i<palSize && pal[i].as<int>()<256; i+=4) {
-              tcp[ i ] = (uint8_t) pal[ i ].as<int>(); // index
-              for (size_t c=0; c<3; c++) tcp[i+1+c] = (uint8_t) pal[i+1+c].as<int>();
-              DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
+      JsonArray pal = pDoc["palette"];
+      if (!pal.isNull() && pal.size()>3) { // not an empty palette (at least 2 entries)
+        memset(tcp, 255, sizeof(tcp));
+        if (pal[0].is<int>() && pal[1].is<const char *>()) {
+          // we have an array of index & hex strings
+          size_t palSize = MIN(pal.size(), 36);
+          palSize -= palSize % 2; // make sure size is multiple of 2
+          for (size_t i=0, j=0; i<palSize && pal[i].as<int>()<256; i+=2) {
+            uint8_t rgbw[] = {0,0,0,0};
+            if (colorFromHexString(rgbw, pal[i+1].as<const char *>())) { // will catch non-string entires
+              tcp[ j ] = (uint8_t) pal[ i ].as<int>(); // index
+              for (size_t c=0; c<3; c++) tcp[j+1+c] = rgbw[c]; // only use RGB component
+              DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[j]), int(tcp[j+1]), int(tcp[j+2]), int(tcp[j+3]));
+              j += 4;
             }
           }
-          customPalettes.push_back(targetPalette.loadDynamicGradientPalette(tcp));
         } else {
-          DEBUGFX_PRINTLN("Wrong palette format.");
+          size_t palSize = MIN(pal.size(), 72);
+          palSize -= palSize % 4; // make sure size is multiple of 4
+          for (size_t i=0; i<palSize && pal[i].as<int>()<256; i+=4) {
+            tcp[ i ] = (uint8_t) pal[ i ].as<int>(); // index
+            for (size_t c=0; c<3; c++) tcp[i+1+c] = (uint8_t) pal[i+1+c].as<int>();
+            DEBUGFX_PRINTF_P("%2u -> %3d [%3d,%3d,%3d]\n", i, int(tcp[i]), int(tcp[i+1]), int(tcp[i+2]), int(tcp[i+3]));
+          }
         }
+        customPalettes.push_back(targetPalette.loadDynamicGradientPalette(tcp));
+      } else {
+        DEBUGFX_PRINTLN("Wrong palette format.");
       }
     } else {
       emptyPaletteGap++;

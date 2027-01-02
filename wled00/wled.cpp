@@ -162,6 +162,14 @@ void WLED::loop()
   if (stripMillis > maxStripMillis) maxStripMillis = stripMillis;
   #endif
 
+  static bool fsInfoPending = true;
+  if (fsInfoPending) { // get FS usage once after the first frame is sent, it takes 20-30ms or more
+    fsInfoPending = false;
+    const unsigned long waitStart = millis();
+    while (strip.isUpdating() && millis() - waitStart < 150) delay(1); // accessing FS during sendout causes glitches
+    updateFSInfo();
+  }
+
   yield();
 #ifdef ESP8266
   MDNS.update();
@@ -385,6 +393,30 @@ void WLED::disableWatchdog() {
 }
 #endif
 
+#ifdef ESP8266
+// Replaces WiFi.begin(ssid, pass, 0, bssid), which leads to deriving the WPA2 key at each connect, blocking for ~0.9s: the SDK stores the key along
+// with the credentials but only reuses it if they match including all padding bytes, which WiFi.begin() leaves uninitialized.
+// persist: store credentials and key in SDK flash settings (if changed)
+// note: a factory reset only formats the file system, it does not clear these settings (same as the credentials in NVS on ESP32)
+static void connectStation(const WiFiConfig& wifi, bool persist) {
+  if (!wifi.clientSSID[0]) return;
+  struct station_config stored;
+  wifi_station_get_config_default(&stored);
+  struct station_config conf = stored;
+  strncpy((char*)conf.ssid, wifi.clientSSID, sizeof(conf.ssid)); // strncpy pads with zeros, no terminator needed at full length
+  strncpy((char*)conf.password, wifi.clientPass, sizeof(conf.password));
+  conf.bssid_set = 0;
+  for (uint8_t b : wifi.bssid) if (b) conf.bssid_set = 1;
+  if (conf.bssid_set) memcpy(conf.bssid, wifi.bssid, sizeof(conf.bssid));
+  persist &= memcmp(&stored, &conf, sizeof(conf)) != 0;          // compare before setting thresholds: they are not stored
+  conf.threshold.rssi = -127;                                    // same thresholds as in WiFi.begin(ssid, ...)
+  conf.threshold.authmode = wifi.clientPass[0] ? AUTH_WPA_PSK : AUTH_OPEN;
+  if (persist) wifi_station_set_config(&conf);
+  else         wifi_station_set_config_current(&conf);
+  WiFi.begin(); // connect using the config set above
+}
+#endif
+
 void WLED::setup()
 {
   #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_DISABLE_BROWNOUT_DET)
@@ -484,7 +516,6 @@ void WLED::setup()
 
   handleBootLoop(); // check for bootloop and take action (requires WLED_FS)
   initPresetsFile();
-  updateFSInfo();
 
   // generate module IDs must be done before AP setup
   escapedMac = WiFi.macAddress();
@@ -556,9 +587,16 @@ void WLED::setup()
   getWLEDhostname(hostname, sizeof(hostname), true);   // create DNS name based on mDNS name if set, or fall back to standard WLED server name
   WiFi.setHostname(hostname);
   #else
-  WiFi.persistent(false); // on ESP8266 using NVM for wifi config has no benefit of faster connection
+  WiFi.persistent(false); // credentials are stored in connectStation()
   #endif
   WiFi.onEvent(WiFiEvent);
+  #ifdef ESP8266
+  // WiFi.mode() always waits 100ms after changing the mode but returns immediately if it is already active
+  if (wifi_fpm_get_sleep_type() != NONE_SLEEP_T) { wifi_fpm_do_wakeup(); wifi_fpm_close(); } // WiFi is asleep after boot-up
+  wifi_set_opmode_current(STATION_MODE);
+  for (unsigned i = 0; i < 100 && wifi_get_opmode() != STATION_MODE; i++) delay(1);
+  if (WiFi.getAutoConnect()) WiFi.setAutoConnect(false); // SDK must not connect to the stored WiFi by itself
+  #endif
   WiFi.mode(WIFI_STA); // enable scanning
 
 #if defined(ARDUINO_ARCH_ESP32) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 2))
@@ -769,8 +807,12 @@ void WLED::initConnection()
 #endif
 
   DEBUG_PRINTLN("WiFi disconnect.");
-  WiFi.disconnect(true); // close old connections
-  delay(5);              // wait for hardware to be ready
+  const bool isFirstConnect = (lastReconnectAttempt == 0);
+  const bool resetWiFi = !isFirstConnect || apActive || !WLED_WIFI_CONFIGURED; // setup() just enabled station mode, turning WiFi off and on again only delays first connect
+  if (resetWiFi) {
+    WiFi.disconnect(true, false); // close old connections. Keep stored credentials on ESP8266 (see connectStation())
+    delay(5);              // wait for hardware to be ready
+  }
 #ifdef ESP8266
   WiFi.setPhyMode(force802_3g ? WIFI_PHY_MODE_11G : WIFI_PHY_MODE_11N);
 #endif
@@ -781,11 +823,13 @@ void WLED::initConnection()
 #ifdef ARDUINO_ARCH_ESP32
   // Reset mode to NULL to force a full STA mode transition, so that WiFi.mode(WIFI_STA) below actually applies the hostname (and TX power, etc.).
   // This is required on reconnects when mode is already WIFI_STA.
-  DEBUG_PRINTLN("WiFi mode_null: driver teardown / re-init.");
-  WiFi.mode(WIFI_MODE_NULL);
-  apActive = false;           // the AP is physically torn down by WIFI_MODE_NULL
-  delay(5);                   // give the WiFi stack time to complete the mode transition
-  WiFi.setHostname(hostname);
+  if (resetWiFi) {
+    DEBUG_PRINTLN("WiFi mode_null: driver teardown / re-init.");
+    WiFi.mode(WIFI_MODE_NULL);
+    apActive = false;           // the AP is physically torn down by WIFI_MODE_NULL
+    delay(5);                   // give the WiFi stack time to complete the mode transition
+    WiFi.setHostname(hostname);
+  }
 #endif
 
   if (multiWiFi.empty()) {                       // guard: handle empty WiFi list safely
@@ -810,7 +854,7 @@ void WLED::initConnection()
       initAP();
     } else {
       DEBUG_PRINTLN("Access point disabled (init).");
-      WiFi.softAPdisconnect(true);
+      if (WiFi.getMode() & WIFI_AP) WiFi.softAPdisconnect(true); // on ESP32 this call starts the AP if it is off, just to stop it again (takes ~26ms)
       WiFi.mode(WIFI_STA);
       #if defined(SOC_WIFI_SUPPORT_5G) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 2))
       if (!WiFi.setBandMode((wifi_band_mode_t)wifiBandMode)) {
@@ -824,6 +868,9 @@ void WLED::initConnection()
     showWelcomePage = false;
     
     DEBUG_PRINTF_P("Connecting to %s...\n", multiWiFi[selectedWiFi].clientSSID);
+#ifdef ESP8266
+    const bool persist = isFirstConnect || forceReconnect; // not on retries: would write to flash each time with multiple WiFis
+#endif
 
 #ifdef WLED_ENABLE_WPA_ENTERPRISE
     if (multiWiFi[selectedWiFi].encryptionType == WIFI_ENCRYPTION_TYPE_PSK) {
@@ -844,7 +891,11 @@ void WLED::initConnection()
           break;
         }
       }
+#ifdef ESP8266
+      connectStation(multiWiFi[selectedWiFi], persist);
+#else
       WiFi.begin(multiWiFi[selectedWiFi].clientSSID, multiWiFi[selectedWiFi].clientPass, 0, bssid); // no harm if called multiple times
+#endif
     } else { // WIFI_ENCRYPTION_TYPE_ENTERPRISE
       DEBUG_PRINTF_P("Using WPA2_AUTH_PEAP (Anon: %s, Ident: %s)\n", multiWiFi[selectedWiFi].enterpriseAnonIdentity, multiWiFi[selectedWiFi].enterpriseIdentity);
 #ifdef ESP8266
@@ -871,7 +922,11 @@ void WLED::initConnection()
         break;
       }
     }
+#ifdef ESP8266
+    connectStation(multiWiFi[selectedWiFi], persist);
+#else
     WiFi.begin(multiWiFi[selectedWiFi].clientSSID, multiWiFi[selectedWiFi].clientPass, 0, bssid); // no harm if called multiple times
+#endif
 #endif // WLED_ENABLE_WPA_ENTERPRISE
 
 #ifdef ARDUINO_ARCH_ESP32

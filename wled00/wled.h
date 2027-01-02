@@ -106,14 +106,7 @@
   #include "esp_wifi.h"
   #include <ESPmDNS.h>
   #include <AsyncTCP.h>
-  #if LOROL_LITTLEFS
-    #ifndef CONFIG_LITTLEFS_FOR_IDF_3_2
-      #define CONFIG_LITTLEFS_FOR_IDF_3_2
-    #endif
-    #include <LITTLEFS.h>
-  #else
-    #include <LittleFS.h>
-  #endif
+  #include <LittleFS.h>
   #include "esp_task_wdt.h"
   #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
   #include <wled_ADCmanager.h>
@@ -248,16 +241,8 @@ using PSRAMDynamicJsonDocument = BasicJsonDocument<PSRAM_Allocator>;
   #include <IRutils.h>
 #endif
 
-//Filesystem to use for preset and config files. SPIFFS or LittleFS on ESP8266, SPIFFS only on ESP32 (now using LITTLEFS port by lorol)
-#ifdef ESP8266
-  #define WLED_FS LittleFS
-#else
-  #if LOROL_LITTLEFS
-    #define WLED_FS LITTLEFS
-  #else
-    #define WLED_FS LittleFS
-  #endif
-#endif
+//Filesystem to use for preset and config files
+#define WLED_FS LittleFS
 
 // GLOBAL VARIABLES
 // both declared and defined in header (solution from http://www.keil.com/support/docs/1868.htm)
