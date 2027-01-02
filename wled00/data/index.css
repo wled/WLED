@@ -1142,9 +1142,16 @@ textarea {
 }
 
 .del {
-	position: absolute;
-	bottom: 8px;
-	right: 8px;
+	display: flex;
+	gap: 4px;
+	margin-left: auto;
+}
+
+.segtools {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-top: 12px;
 }
 
 .frz {
@@ -1475,6 +1482,48 @@ dialog {
 .presin {
 	padding: 8px;
 	position: relative;
+}
+.modb {
+	padding: 6px 0;
+	margin: 6px 0;
+	text-align: left;
+}
+.modh, .modr {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+.modh {
+	margin-bottom: 4px;
+}
+.modtitle, .modhc, .modc {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.modtitle {
+	gap: 8px;
+}
+.modc {
+	gap: 2px;
+	cursor: pointer;
+}
+.modh input {
+	margin: 0;
+}
+.modh .icons, .mod-ico {
+	font-size: 18px !important;
+	color: var(--c-d);
+}
+.modr {
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	margin: 2px 0;
+}
+.modr > .sliderwrap {
+	flex: 0 1 190px;
+	width: 190px;
+	max-width: 100%;
 }
 
 .presin {
