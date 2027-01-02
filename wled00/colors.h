@@ -1,8 +1,11 @@
 #pragma once
 #ifndef WLED_COLORS_H
 #define WLED_COLORS_H
-#include <vector>
+#include <stdint.h>
+#include <cstring>
+
 #include "src/dependencies/fastled_slim/fastled_slim.h"
+#include "palettes.h"
 /*
  * Color structs and color utility functions
  */
@@ -63,24 +66,6 @@ inline uint32_t color_blend16(uint32_t c1, uint32_t c2, uint16_t b) { return col
 [[gnu::hot, gnu::pure]] uint32_t color_fade(uint32_t c1, uint8_t amount, bool video = false);
 void adjust_color(CRGBW& rgb, int32_t hueShift, int32_t satChange,int32_t valueChange);
 
-[[gnu::hot, gnu::pure]] uint32_t ColorFromPalette(const CRGBPalette16 &pal, unsigned index, uint8_t brightness = (uint8_t)255U, TBlendType blendType = LINEARBLEND);
-CRGBPalette16 generateHarmonicRandomPalette(const CRGBPalette16 &basepalette);
-CRGBPalette16 generateRandomPalette();
-// Palette registered by a usermod at fixed IDs (255, 254, 253... 201).
-// Display name is "name: palName" (if palName non-null) or falls back to "name index" (e.g. "AudioReactive 1"), see util.cpp
-struct UsermodPalette {
-  CRGBPalette16 palette;
-  const char   *name;      // PROGMEM base name string (must not be nullptr), this name is used in removeUsermodPalettes()
-  uint8_t       palIndex;  // index of the palette for a usermod
-  const char   *palName;   // optional PROGMEM display name; if set, shown as "name: palName" (e.g. "AudioReactive: Audio Responsive Hue"), otherwise falls back to "name index"
-};
-
-void loadCustomPalettes();
-size_t removeUsermodPalettes(const char *name); // remove all entries from usermodPalettes whose name pointer matches 'name'
-extern std::vector<CRGBPalette16> customPalettes;
-extern std::vector<UsermodPalette> usermodPalettes;
-inline size_t getPaletteCount() { return FIXED_PALETTE_COUNT + usermodPalettes.size() + customPalettes.size(); }
-
 void hsv2rgb_spectrum(const CHSV32& hsv, CRGBW& rgb);
 void hsv2rgb_spectrum(const CHSV& hsv, CRGB& rgb);
 void rgb2hsv(const CRGBW& rgb, CHSV32& hsv);
@@ -103,12 +88,6 @@ static inline uint32_t fast_color_scale(const uint32_t c, const uint8_t scale) {
   uint32_t wg = (((c>>8) & 0x00FF00FF) * scale)       & ~0x00FF00FF;
   return rb | wg;
 }
-
-// palettes
-extern const TProgmemRGBPalette16 PartyColors_gc22 PROGMEM;
-extern const TProgmemRGBPalette16* const fastledPalettes[];
-extern const uint8_t* const gGradientPalettes[];
-
 
 struct CHSV32 { // 32bit HSV color with 16bit hue for more accurate conversions
   union {

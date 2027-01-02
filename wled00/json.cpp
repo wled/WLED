@@ -941,49 +941,38 @@ void serializeInfo(JsonObject root)
   root["ip"] = s;
 }
 
-static void setPaletteColors(JsonArray json, CRGBPalette16 palette)
+// Append [pos, r, g, b] stops from a WLEDpalette16 into a JSON array
+static void setPaletteColors(JsonArray json, const WLEDpalette16 &pal)
 {
-    for (int i = 0; i < 16; i++) {
-      JsonArray colors =  json.createNestedArray();
-      CRGB color = palette[i];
-      colors.add(i<<4);
-      colors.add(color.red);
-      colors.add(color.green);
-      colors.add(color.blue);
+    for (uint8_t i = 0; i < WLEDpalette16::MAX_CLR_KEYS; i++) {
+      uint32_t stop = pal.clrKeys[i];
+      uint8_t pos = (uint8_t)(stop >> 24);
+      JsonArray colors = json.createNestedArray();
+      colors.add(pos);
+      colors.add((uint8_t)(stop >> 16));
+      colors.add((uint8_t)(stop >> 8));
+      colors.add((uint8_t)stop);
+      if (pos == 255) break;
     }
 }
 
-static void setPaletteColors(JsonArray json, byte* tcp)
+// Append [pos, r, g, b] stops from a raw gradient byte buffer into a JSON array
+static void setPaletteColors(JsonArray json, const uint8_t* tcp)
 {
-    TRGBGradientPaletteEntryUnion* ent = (TRGBGradientPaletteEntryUnion*)(tcp);
-    TRGBGradientPaletteEntryUnion u;
-
-    // Count entries
-    unsigned count = 0;
-    do {
-        u = *(ent + count);
-        count++;
-    } while ( u.index != 255);
-
-    u = *ent;
-    int indexstart = 0;
-    while( indexstart < 255) {
-      indexstart = u.index;
-
-      JsonArray colors =  json.createNestedArray();
-      colors.add(u.index);
-      colors.add(u.r);
-      colors.add(u.g);
-      colors.add(u.b);
-
-      ent++;
-      u = *ent;
+    for (uint8_t i = 0; i < WLEDpalette16::MAX_CLR_KEYS; i++) {
+      uint8_t pos = tcp[i * 4];
+      JsonArray colors = json.createNestedArray();
+      colors.add(pos);
+      colors.add(tcp[i * 4 + 1]);
+      colors.add(tcp[i * 4 + 2]);
+      colors.add(tcp[i * 4 + 3]);
+      if (pos == 255) break;
     }
 }
 
 void serializePalettes(JsonObject root, int page)
 {
-  byte tcp[72];
+  WLEDpalette16 gradientPal; // holds built-in palettes loaded from PROGMEM
   #ifdef ESP8266
   constexpr int itemPerPage = 5;
   #else
@@ -1015,7 +1004,8 @@ void serializePalettes(JsonObject root, int page)
     JsonArray curPalette = palettes.createNestedArray(String(paletteId));
     switch (i) {
       case 0: //default palette
-        setPaletteColors(curPalette, PartyColors_gc22);
+        gradientPal.loadFromProgmemGradient(PartyColors_gc22_gp);
+        setPaletteColors(curPalette, gradientPal);
         break;
       case 1: //random
            for (int j = 0; j < 4; j++) curPalette.add("r");
@@ -1043,15 +1033,14 @@ void serializePalettes(JsonObject root, int page)
       default:
         if (i >= palettesCount + umPalettesCount) { // user custom palettes (lowest IDs in the custom range)
           int custIdx = i - palettesCount - umPalettesCount;
-          setPaletteColors(curPalette, customPalettes[custIdx]);
+          const uint8_t *cp = customPalettes[custIdx];
+          if (cp) setPaletteColors(curPalette, cp);
         } else if (i >= palettesCount) { // usermod palettes (IDs 255, 254, ...)
           int umIdx = i - palettesCount;
           setPaletteColors(curPalette, usermodPalettes[umIdx].palette);
-        } else if (i < DYNAMIC_PALETTE_COUNT + FASTLED_PALETTE_COUNT) // palette 6 - 12, fastled palettes
-          setPaletteColors(curPalette, *fastledPalettes[i - DYNAMIC_PALETTE_COUNT]);
-        else {
-          memcpy_P(tcp, (byte*)pgm_read_dword(&(gGradientPalettes[i - (DYNAMIC_PALETTE_COUNT + FASTLED_PALETTE_COUNT)])), sizeof(tcp));
-          setPaletteColors(curPalette, tcp);
+        } else {
+          gradientPal.loadFromProgmemGradient((const uint8_t*)pgm_read_dword(&(gGradientPalettes[i - DYNAMIC_PALETTE_COUNT])));
+          setPaletteColors(curPalette, gradientPal);
         }
         break;
     }

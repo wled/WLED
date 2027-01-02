@@ -1013,7 +1013,7 @@ function populatePalettes()
 		for (let j = 0; j < li.cpalcount; j++) {
 			const id = 200 - j;
 			const pd = palettesData[id];
-			if (pd && pd.length === 16 && pd.every(e => e[1] === 128 && e[2] === 128 && e[3] === 128)) continue; // skip gray gap-placeholder entries
+			if (pd && pd.every(e => e[1] === 128 && e[2] === 128 && e[3] === 128)) continue; // skip gray gap-placeholder entries
 			let div = d.createElement("div");
 			gId('pallist').appendChild(div);
 			div.outerHTML = generateListItemHtml(

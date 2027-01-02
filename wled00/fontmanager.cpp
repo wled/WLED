@@ -386,7 +386,9 @@ void FontManager::drawCharacter(uint32_t unicode, int16_t x, int16_t y, uint32_t
   uint8_t w, h;
   const uint8_t* bitmap = getGlyphBitmap(unicode, w, h);
   if (!bitmap || w == 0) return;
-  CRGBPalette16 grad = col2 ? CRGBPalette16(CRGB(color), CRGB(col2)) : SEGPALETTE;
+  WLEDpalette gradPal;
+  if (col2) gradPal = WLEDpalette16(color, col2);
+  const WLEDpalette& grad = col2 ? gradPal : SEGPALETTE;
   uint16_t bitIndex = 0;
   for (int row = 0; row < h; row++) {
     CRGBW c = ColorFromPalette(grad, (row + 1) * 255 / h, 255, LINEARBLEND_NOWRAP);
