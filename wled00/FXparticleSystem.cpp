@@ -215,7 +215,7 @@ int32_t ParticleSystem2D::sprayEmit(const PSsource &emitter) {
 // Spray emitter for particles used for flames (particle TTL depends on source TTL)
 void ParticleSystem2D::flameEmit(const PSsource &emitter) {
   int emitIndex = sprayEmit(emitter);
-  if (emitIndex > 0)  particles[emitIndex].ttl += emitter.source.ttl;
+  if (emitIndex >= 0)  particles[emitIndex].ttl += emitter.source.ttl;
 }
 
 // Emits a particle at given angle and speed, angle is from 0-65535 (=0-360deg), speed is also affected by emitter->var
@@ -1116,7 +1116,8 @@ bool initParticleSystem2D(ParticleSystem2D *&PartSys, uint32_t requestedsources,
     PSPRINTLN("PS 2D alloc failed, trying with less particles...");
   }
   if (!allocsuccess) {
-    PSPRINTLN("PS 2D alloc failed, not enough memory!");
+    PSPRINTLN("PS 2D init failed: not enough mem or seg too small");
+    SEGMENT.deallocateData(); // make sure data is null, or the FX would use data of the previous effect as its PS
     return false; // allocation failed
   }
 
@@ -1857,6 +1858,7 @@ bool initParticleSystem1D(ParticleSystem1D *&PartSys, const uint32_t requestedso
   }
   if (!allocsuccess) {
     PSPRINTLN("PS init failed: memory depleted");
+    SEGMENT.deallocateData(); // make sure data is null, or the FX would use data of the previous effect as its PS
     return false; // allocation failed
   }
   PartSys = new (SEGENV.data) ParticleSystem1D(SEGMENT.virtualLength(), numparticles, numsources, advanced); // particle system constructor
