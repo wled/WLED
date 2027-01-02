@@ -579,6 +579,15 @@ void getSettingsJS(byte subPage, Print& settingsScript)
     printSetFormValue(settingsScript,SET_F("IDME"),dmxInputEnablePin);
     printSetFormValue(settingsScript,SET_F("IDMP"),dmxInputPort);
 #endif
+    printSetFormValue(settingsScript,PSTR("DA"),DMXAddress);
+    printSetFormValue(settingsScript,PSTR("XX"),DMXSegmentSpacing);
+    printSetFormValue(settingsScript,PSTR("PY"),e131Priority);
+    printSetFormValue(settingsScript,PSTR("DM"),DMXMode);
+    printSetFormCheckbox(settingsScript,PSTR("DB"),DMXInstantBri);
+    printSetFormValue(settingsScript,PSTR("ET"),realtimeTimeoutMs);
+    printSetFormCheckbox(settingsScript,PSTR("FB"),arlsForceMaxBri);
+    printSetFormCheckbox(settingsScript,PSTR("RG"),arlsDisableGammaCorrection);
+    printSetFormValue(settingsScript,PSTR("WO"),arlsOffset);
     printSetFormValue(settingsScript,"DA",DMXAddress);
     printSetFormValue(settingsScript,"XX",DMXSegmentSpacing);
     printSetFormValue(settingsScript,"PY",e131Priority);
