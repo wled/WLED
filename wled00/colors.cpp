@@ -186,7 +186,7 @@ CRGBPalette16 generateHarmonicRandomPalette(const CRGBPalette16 &basepalette)
 
   // now generate three new hues based off of the hue of the chosen current color
   uint8_t basehue = palettecolors[keepcolorposition].hue;
-  uint8_t harmonics[3]; // hues that are harmonic but still a little random
+  uint8_t harmonics[3]; // hues that are harmonic but still a little random (256 steps = 360 degrees)
   uint8_t type = hw_random8(5); // choose a harmony type
 
   switch (type) {
@@ -197,26 +197,26 @@ CRGBPalette16 generateHarmonicRandomPalette(const CRGBPalette16 &basepalette)
       break;
 
     case 1: // triadic
-      harmonics[0] = basehue + 113 + hw_random8(15);
-      harmonics[1] = basehue + 233 + hw_random8(15);
+      harmonics[0] = basehue +  78 + hw_random8(15); // 120 degrees
+      harmonics[1] = basehue + 164 + hw_random8(15); // 240 degrees
       harmonics[2] = basehue -   7 + hw_random8(15);
       break;
 
     case 2: // split-complementary
-      harmonics[0] = basehue + 145 + hw_random8(10);
-      harmonics[1] = basehue + 205 + hw_random8(10);
+      harmonics[0] = basehue + 102 + hw_random8(10); // 150 degrees
+      harmonics[1] = basehue + 145 + hw_random8(10); // 210 degrees
       harmonics[2] = basehue -   5 + hw_random8(10);
       break;
 
     case 3: // square
-      harmonics[0] = basehue +  85 + hw_random8(10);
-      harmonics[1] = basehue + 175 + hw_random8(10);
-      harmonics[2] = basehue + 265 + hw_random8(10);
+      harmonics[0] = basehue +  59 + hw_random8(10); //  90 degrees
+      harmonics[1] = basehue + 123 + hw_random8(10); // 180 degrees
+      harmonics[2] = basehue + 187 + hw_random8(10); // 270 degrees
      break;
 
     case 4: // tetradic
-      harmonics[0] = basehue +  80 + hw_random8(20);
-      harmonics[1] = basehue + 170 + hw_random8(20);
+      harmonics[0] = basehue +  54 + hw_random8(20); //  90 degrees
+      harmonics[1] = basehue + 118 + hw_random8(20); // 180 degrees
       harmonics[2] = basehue -  15 + hw_random8(30);
      break;
   }
