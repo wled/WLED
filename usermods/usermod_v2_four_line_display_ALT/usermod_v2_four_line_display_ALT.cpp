@@ -324,7 +324,7 @@ void FourLineDisplayUsermod::redraw(bool forceRedraw) {
     if (displayTurnedOff) needRedraw = true;
     else {
       if (knownPalette != effectPalette) { showCurrentEffectOrPalette(effectPalette, JSON_palette_names, 2); knownPalette = effectPalette; }
-      if (knownMode    != effectCurrent) { showCurrentEffectOrPalette(effectCurrent, JSON_mode_names, 3); knownMode = effectCurrent; }
+      if (knownMode    != effectCurrent) { showCurrentEffect(effectCurrent, 3); knownMode = effectCurrent; }
       lastRedraw = now;
       return;
     }
@@ -382,7 +382,7 @@ void FourLineDisplayUsermod::redraw(bool forceRedraw) {
   showCurrentEffectOrPalette(knownPalette, JSON_palette_names, 2); //Palette info
 
   // Fourth row
-  showCurrentEffectOrPalette(knownMode, JSON_mode_names, 3); //Effect Mode info
+  showCurrentEffect(knownMode, 3); //Effect Mode info
 }
 
 void FourLineDisplayUsermod::updateBrightness() {
@@ -478,16 +478,29 @@ void FourLineDisplayUsermod::drawArrow() {
 //Display the current effect or palette (desiredEntry)
 // on the appropriate line (row).
 void FourLineDisplayUsermod::showCurrentEffectOrPalette(int inputEffPal, const char *qstring, uint8_t row) {
+  char lineBuffer[MAX_JSON_CHARS];
+  extractModeName(inputEffPal, qstring, lineBuffer, MAX_JSON_CHARS-1); // Find the palette name in JSON
+  showName(lineBuffer, row);
+}
+
+//Display the name of an effect on the appropriate line (row).
+void FourLineDisplayUsermod::showCurrentEffect(wled::EffectRef effect, uint8_t row) {
+  char lineBuffer[MAX_JSON_CHARS];
+  std::string_view effectName = effect->name();
+  snprintf_P(lineBuffer, sizeof(lineBuffer), "%.*s", (int)effectName.size(), effectName.data());
+  showName(lineBuffer, row);
+}
+
+//Display the name of an effect or palette on the appropriate line (row).
+void FourLineDisplayUsermod::showName(char *lineBuffer, uint8_t row) {
 #if defined(ARDUINO_ARCH_ESP32) && defined(FLD_ESP32_USE_THREADS)
   unsigned long now = millis();
   while (drawing && millis()-now < 125) delay(1); // wait if someone else is drawing
   if (drawing || lockRedraw) return;
 #endif
-  char lineBuffer[MAX_JSON_CHARS];
   if (overlayUntil == 0) {
     lockRedraw = true;
-    // Find the mode name in JSON
-    unsigned printedChars = extractModeName(inputEffPal, qstring, lineBuffer, MAX_JSON_CHARS-1);
+    unsigned printedChars = strlen(lineBuffer);
     if (lineBuffer[0]=='*' && lineBuffer[1]==' ') {
       // remove "* " from dynamic palettes
       for (unsigned i=2; i<=printedChars; i++) lineBuffer[i-2] = lineBuffer[i]; //include '\0'

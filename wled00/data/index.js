@@ -5,7 +5,7 @@ var hasWhite = false, hasRGB = false, hasCCT = false, has2D = false;
 var nlDur = 60, nlTar = 0;
 var nlMode = false;
 var segLmax = 0; // size (in pixels) of largest selected segment
-var selectedFx = 0;
+var selectedFx = "Solid";
 var selectedPal = 0;
 var csel = 0; // selected color slot (0-2)
 var cpick; // iro color picker
@@ -18,7 +18,6 @@ var tr = 7;
 var d = document;
 const ranges = RangeTouch.setup('input[type="range"]', {});
 var palettesData;
-var fxdata = [];
 var pJson = {}, eJson = {}, lJson = {};
 var plJson = {}; // array of playlists
 var pN = "", pI = 0, pNum = 0;
@@ -292,8 +291,7 @@ function onLoad()
 	(async ()=>{
 		try {
 			await loadPalettes();        // loads base palettes and builds #pallist (safe first)
-			await loadFXData();          // loads fx data
-			await loadFX();              // populates effect list
+			await loadFX();              // loads fx data and populates effect list
 			await requestJson();         // updates info variables
 			await loadPalettesData();    // fills palettesData[] for previews
 			populatePalettes();          // repopulate with custom palettes now that cpalcount is known
@@ -548,38 +546,17 @@ async function loadPalettes(retry=0) {
 
 async function loadFX(retry=0) {
 	return new Promise((resolve) => {
-		fetch(getURL('/json/effects'), {method: 'get'})
+		fetch(getURL('/json/fxmap'), {method: 'get'})
 		.then(res => res.ok ? res.json() : Promise.reject())
 		.then(json => {
-			eJson = Object.entries(json);
+			eJson = json;
+			if (eJson["Solid"] && !eJson["Solid"].info) eJson["Solid"].info = ";!;"; // Solid: no sliders, one color, no palette
 			populateEffects();
 			resolve();
 		})
 		.catch((e) => {
 			if (retry<5) {
 				setTimeout(() => loadFX(retry+1).then(resolve), 100);
-			} else {
-				showToast(e, true);
-				resolve();
-			}
-		});
-	});
-}
-
-async function loadFXData(retry=0) {
-	return new Promise((resolve) => {
-		fetch(getURL('/json/fxdata'), {method: 'get'})
-		.then(res => res.ok ? res.json() : Promise.reject())
-		.then(json => {
-			fxdata = json||[];
-			fxdata.shift();
-			fxdata.unshift(";!;");
-			resolve();
-		})
-		.catch((e) => {
-			fxdata = [];
-			if (retry<5) {
-				setTimeout(() => loadFXData(retry+1).then(resolve), 100);
 			} else {
 				showToast(e, true);
 				resolve();
@@ -929,48 +906,45 @@ function populateSegments(s)
 	tooltip("#Segments");
 }
 
+// key of the effect in "ef": a core effect is a number
+function fxKey(ef)
+{
+	return typeof ef === "number" ? Object.keys(eJson).find(key => eJson[key].id === ef) : ef;
+}
+
+// name to show for an effect key: the key itself, if the effect has no separate name
+function fxName(key)
+{
+	return (eJson[key] && eJson[key].name) || key;
+}
+
 function populateEffects()
 {
-	var effects = eJson;
 	var html = "";
 
-	effects.shift(); // temporary remove solid
-	for (let i = 0; i < effects.length; i++) {
-		effects[i] = {
-			id: effects[i][0],
-			name:effects[i][1]
-		};
+	// Create a sorted list of [name, effect] pairs, Solid first (an array: object keys that look like integers would be reordered)
+	var effects = [["Solid", eJson["Solid"]]];
+	for (let effect of Object.keys(eJson).sort((a,b) => fxName(a).localeCompare(fxName(b)))) {
+		if (effect !== "Solid") effects.push([effect, eJson[effect]]);
 	}
-	effects.sort((a,b) => (a.name).localeCompare(b.name));
-	effects.unshift({
-		"id": 0,
-		"name": "Solid"
-	});
 
-	for (let ef of effects) {
-		// add slider and color control to setFX (used by requestjson)
-		let id = ef.id;
-		let nm = ef.name+" ";
-		let fd = "";
-		if (ef.name.indexOf("RSVD") < 0) {
-			if (Array.isArray(fxdata) && fxdata.length>id) {
-				if (fxdata[id].length==0) fd = ";;!;1"
-				else fd = fxdata[id];
-				let eP = (fd == '')?[]:fd.split(";"); // effect parameters
-				let p = (eP.length<3 || eP[2]==='')?[]:eP[2].split(","); // palette data
-				if (p.length>0 && (p[0] !== "" && !isNumeric(p[0]))) nm += "&#x1F3A8;";	// effects using palette
-				let m = (eP.length<4 || eP[3]==='')?'1':eP[3]; // flags
-				if (id == 0) m = ''; // solid has no flags
-				if (m.length>0) {
-					if (m.includes('0')) nm += "&#8226;"; // 0D effects (PWM & On/Off)
-					if (m.includes('1')) nm += "&#8942;"; // 1D effects
-					if (m.includes('2')) nm += "&#9638;"; // 2D effects
-					if (m.includes('v')) nm += "&#9834;"; // volume effects
-					if (m.includes('f')) nm += "&#9835;"; // frequency effects
-				}
-			}
-			html += generateListItemHtml('fx',id,nm,'setFX','',fd);
+	for (const [name, ef] of effects) {
+		let nm = esc(fxName(name))+" "; // indicators for palette use, dimensions and audio are appended below
+		let fd = ef["info"];
+		if (fd.length==0) fd = ";;!;1"
+		let eP = (fd == '')?[]:fd.split(";"); // effect parameters
+		let p = (eP.length<3 || eP[2]==='')?[]:eP[2].split(","); // palette data
+		if (p.length>0 && (p[0] !== "" && !isNumeric(p[0]))) nm += "&#x1F3A8;";	// effects using palette
+		let m = (eP.length<4 || eP[3]==='')?'1':eP[3]; // flags
+		if (ef["id"] == 0) m = ''; // solid has no flags
+		if (m.length>0) {
+			if (m.includes('0')) nm += "&#8226;"; // 0D effects (PWM & On/Off)
+			if (m.includes('1')) nm += "&#8942;"; // 1D effects
+			if (m.includes('2')) nm += "&#9638;"; // 2D effects
+			if (m.includes('v')) nm += "&#9834;"; // volume effects
+			if (m.includes('f')) nm += "&#9835;"; // frequency effects
 		}
+		html += generateListItemHtml('fx',name,nm,'setFX','',fd,ef["id"]); // the tooltip shows the effect index
 	}
 
 	gId('fxlist').innerHTML=html;
@@ -1083,11 +1057,11 @@ function genPalPrevCss(id)
 	return `background: linear-gradient(to right,${gradient.join()});`;
 }
 
-function generateListItemHtml(listName, id, name, clickAction, extraHtml = '', effectPar = '')
+function generateListItemHtml(listName, id, name, clickAction, extraHtml = '', effectPar = '', title = id)
 {
-	return `<div class="lstI${id==0?' sticky':''}" data-id="${id}" ${effectPar===''?'':'data-opt="'+effectPar+'" '}onClick="${clickAction}(${id})">`+
-		`<label title="(${id})" class="radio schkl" onclick="event.preventDefault()">`+ // (#1984)
-			`<input type="radio" value="${id}" name="${listName}">`+
+	return `<div class="lstI${(listName=='fx' ? id==='Solid' : id==0)?' sticky':''}" data-id="${esc(id)}" ${effectPar===''?'':'data-opt="'+esc(effectPar)+'" '}onClick="${clickAction}(this)">`+
+		`<label title="(${esc(title)})" class="radio schkl" onclick="event.preventDefault()">`+ // (#1984)
+			`<input type="radio" value="${esc(id)}" name="${listName}">`+
 			`<span class="radiomark"></span>`+
 			`<div class="lstIcontent">`+
 				`<span class="lstIname">${name}</span>`+
@@ -1227,7 +1201,7 @@ function updateLen(s)
 			if (stop-start>1 && stopY-startY>1) {
 				// 2D segment
 				if (tPL) tPL.classList.remove('hide'); // unhide transpose checkbox
-				let sE = gId('fxlist').querySelector(`.lstI[data-id="${selectedFx}"]`);
+				let sE = gId('fxlist').querySelector(`.lstI[data-id="${CSS.escape(selectedFx)}"]`);
 				if (sE) {
 					let sN = sE.querySelector(".lstIname").innerText;
 					let seg = gId(`seg${s}map2D`);
@@ -1363,7 +1337,7 @@ function updateSelectedPalette(s)
 function updateSelectedFx()
 {
 	var parent = gId('fxlist');
-	var selEffectInput = parent.querySelector(`input[name="fx"][value="${selectedFx}"]`);
+	var selEffectInput = parent.querySelector(`input[name="fx"][value="${CSS.escape(selectedFx)}"]`);
 	if (selEffectInput) selEffectInput.checked = true;
 
 	var selElement = parent.querySelector('.selected');
@@ -1372,7 +1346,7 @@ function updateSelectedFx()
 		selElement.style.bottom = null; // remove element style added in slider handling
 	}
 
-	var selectedEffect = parent.querySelector(`.lstI[data-id="${selectedFx}"]`);
+	var selectedEffect = parent.querySelector(`.lstI[data-id="${CSS.escape(selectedFx)}"]`);
 	if (selectedEffect) {
 		selectedEffect.classList.add('selected');
 		setEffectParameters(selectedFx);
@@ -1381,7 +1355,7 @@ function updateSelectedFx()
 			let ds = fx.dataset;
 			if (ds.opt) {
 				let opts = ds.opt.split(";");
-				if (ds.id>0) {
+				if (!(eJson[ds.id] && eJson[ds.id].id === 0)) { // all effects except Solid
 					if (segLmax==0) fx.classList.add('hide'); // none of the segments selected (hide all effects)
 					else {
 						if ((segLmax==1 && (!opts[3] || opts[3].indexOf("0")<0)) || (!has2D && opts[3] && ((opts[3].indexOf("2")>=0 && opts[3].indexOf("1")<0)))) fx.classList.add('hide');
@@ -1604,7 +1578,7 @@ function readState(s,command=false)
 	}
 
 	selectedPal = i.pal;
-	selectedFx = i.fx;
+	selectedFx = fxKey(i.ef);
 	redrawPalPrev(); // if any color changed (random palette did at least)
 	updateUI();
 	return true;
@@ -1631,11 +1605,11 @@ function readState(s,command=false)
 // Note: Effects can override default pattern behaviour
 //       - FadeToBlack can override the background setting
 //       - Defining SEGCOL(<i>) can override a specific palette using these values (e.g. Color Gradient)
-function setEffectParameters(idx)
+function setEffectParameters(effect)
 {
-	if (!(Array.isArray(fxdata) && fxdata.length>idx)) return;
-	var controlDefined = fxdata[idx].length;
-	var effectPar = fxdata[idx];
+	if (!eJson[effect]) return;
+	var effectPar = eJson[effect]["info"];
+	var controlDefined = effectPar.length;
 	var effectPars = (effectPar == '')?[]:effectPar.split(";");
 	var slOnOff = (effectPars.length==0 || effectPars[0]=='')?[]:effectPars[0].split(",");
 	var coOnOff = (effectPars.length<2  || effectPars[1]=='')?[]:effectPars[1].split(",");
@@ -1644,7 +1618,7 @@ function setEffectParameters(idx)
 	// set html slider items on/off
 	d.querySelectorAll("#sliders .sliderwrap").forEach((slider, i)=>{
 		let text = slider.getAttribute("title");
-		if ((!controlDefined && i<((idx<128)?2:nSliders)) || (slOnOff.length>i && slOnOff[i]!="")) {
+		if ((!controlDefined && i<((eJson[effect]["id"]<128)?2:nSliders)) || (slOnOff.length>i && slOnOff[i]!="")) {
 			if (slOnOff.length>i && slOnOff[i]!="!") text = slOnOff[i];
 			// restore overwritten default tooltips
 			if (i<2 && slOnOff[i]==="!") text = i==0 ? "Effect speed" : "Effect intensity";
@@ -1691,7 +1665,7 @@ function setEffectParameters(idx)
 			btn.dataset.hide = 0;
 			if (coOnOff[i] != "!") {
 				var abbreviation = coOnOff[i].substr(0,2);
-				btn.innerHTML = abbreviation;
+				btn.textContent = abbreviation;
 				if (abbreviation != coOnOff[i]) {
 					cslLabel += sep + abbreviation + '=' + coOnOff[i];
 					sep = ', ';
@@ -1714,7 +1688,7 @@ function setEffectParameters(idx)
 			btn.innerHTML = `${i+1}`; // name hidden buttons 1..3 for * palettes
 		}
 	});
-	gId("cslLabel").innerHTML = cslLabel;
+	gId("cslLabel").textContent = cslLabel;
 	if (cslLabel!=="") gId("cslLabel").classList.remove("hide");
 	else               gId("cslLabel").classList.add("hide");
 
@@ -1742,7 +1716,7 @@ function setEffectParameters(idx)
 			palw.lastElementChild.close();
 		}
 	}
-	pall.innerHTML = icon + text;
+	pall.innerHTML = icon + esc(text);
 	// not all color selectors shown, hide palettes created from color selectors
 	// NOTE: this will disallow user to select "* Color ..." palettes which may be undesirable in some cases or for some users
 	//for (let e of (gId('pallist').querySelectorAll('.lstI')||[])) {
@@ -2159,7 +2133,7 @@ function makePUtil()
 	p.innerHTML = `<div class="presin expanded">${makeP(0)}</div>`;
 	let pTx = gId('p0txt');
 	pTx.focus();
-	pTx.value = eJson.find((o)=>{return o.id==selectedFx}).name;
+	pTx.value = fxName(selectedFx);
 	pTx.select();
 	p.scrollIntoView({
 		behavior: 'smooth',
@@ -2437,12 +2411,14 @@ function tglFreeze(s=null)
 	requestJson(obj);
 }
 
-function setFX(ind = null)
+function setFX(el = null)
 {
-	if (ind === null) {
-		ind = parseInt(d.querySelector('#fxlist input[name="fx"]:checked').value);
+	var ef;
+	if (el === null) {
+		ef = d.querySelector('#fxlist input[name="fx"]:checked').value;
 	} else {
-		d.querySelector(`#fxlist input[name="fx"][value="${ind}"]`).checked = true;
+		ef = el.getAttribute('data-id');
+		d.querySelector(`#fxlist input[name="fx"][value="${CSS.escape(ef)}"]`).checked = true;
 	}
 
 	// Close effect dialog in simplified UI
@@ -2450,15 +2426,17 @@ function setFX(ind = null)
 		gId("fx").lastElementChild.close();
 	}
 
-	var obj = {"seg": {"fx": parseInt(ind), "fxdef": cfg.comp.fxdef}}; // fxdef sets effect parameters to default values
+	var obj = {"seg": {"ef": ef, "fxdef": cfg.comp.fxdef}}; // select by key; fxdef sets effect parameters to default values
 	requestJson(obj);
 }
 
-function setPalette(paletteId = null)
+function setPalette(el = null)
 {
-	if (paletteId === null) {
+	var paletteId;
+	if (el === null) {
 		paletteId = parseInt(d.querySelector('#pallist input[name="palette"]:checked').value);
 	} else {
+		paletteId = parseInt(el.getAttribute('data-id'));
 		d.querySelector(`#pallist input[name="palette"][value="${paletteId}"]`).checked = true;
 	}
 

@@ -79,7 +79,7 @@ bool needRedraw = true;
 String knownSsid = "";
 IPAddress knownIp;
 uint8_t knownBrightness = 0;
-uint8_t knownMode = 0;
+wled::EffectRef knownMode;
 uint8_t knownPalette = 0;
 uint8_t tftcharwidth = 19;  // Number of chars that fit on screen with text size set to 2
 
@@ -178,7 +178,8 @@ void userLoop() {
   // Third row with mode name
   tft.setCursor(1, 68);
   char lineBuffer[tftcharwidth+1];
-  extractModeName(knownMode, JSON_mode_names, lineBuffer, tftcharwidth);
+  std::string_view effectName = knownMode->name();
+  snprintf_P(lineBuffer, tftcharwidth+1, "%.*s", (int)effectName.size(), effectName.data());
   tft.print(lineBuffer);
 
   // Fourth row with palette name

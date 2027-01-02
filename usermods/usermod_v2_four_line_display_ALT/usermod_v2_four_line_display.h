@@ -105,7 +105,7 @@ class FourLineDisplayUsermod : public Usermod {
       uint8_t knownBrightness = 0;
       uint8_t knownEffectSpeed = 0;
       uint8_t knownEffectIntensity = 0;
-      uint8_t knownMode = 0;
+      wled::EffectRef knownMode;
       uint8_t knownPalette = 0;
       uint8_t knownMinute = 99;
       uint8_t knownHour = 99;
@@ -217,6 +217,8 @@ class FourLineDisplayUsermod : public Usermod {
       //Display the current effect or palette (desiredEntry)
       // on the appropriate line (row).
       void showCurrentEffectOrPalette(int inputEffPal, const char *qstring, uint8_t row);
+      void showCurrentEffect(wled::EffectRef effect, uint8_t row);
+      void showName(char *lineBuffer, uint8_t row); // modifies lineBuffer, which must hold MAX_JSON_CHARS
   
       /**
        * If there screen is off or in clock is displayed,

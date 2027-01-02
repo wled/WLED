@@ -121,9 +121,9 @@ static void setOff() {
   }
 }
 
-static void presetWithFallback(uint8_t presetID, uint8_t effectID, uint8_t paletteID) {
+static void presetWithFallback(uint8_t presetID, wled::EffectRef effect, uint8_t paletteID) {
   resetNightMode();
-  applyPresetWithFallback(presetID, CALL_MODE_BUTTON_PRESET, effectID, paletteID);
+  applyPresetWithFallback(presetID, CALL_MODE_BUTTON_PRESET, effect, paletteID);
 }
 
 // this function follows the same principle as decodeIRJson()
@@ -164,7 +164,7 @@ static bool remoteJson(int button)
         parsed = true;
       } else if (cmdStr.startsWith("!presetF")) { //!presetFallback
         uint8_t p1 = fdo["PL"] | 1;
-        uint8_t p2 = fdo["FX"] | hw_random8(strip.getModeCount() -1);
+        wled::EffectRef p2 = getEffect(fdo["EF"], fdo["FX"], effectCurrent).value_or(wled::Effects::random()); // default
         uint8_t p3 = fdo["FP"] | 0;
         presetWithFallback(p1, p2, p3);
         parsed = true;

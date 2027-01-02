@@ -17,6 +17,7 @@
 #define WS2812FX_h
 
 #include <vector>
+#include <string_view>
 #include "wled.h"
 #include "colors.h"
 #ifdef WLED_DEBUG
@@ -39,7 +40,7 @@
 #endif
 
 #define DEFAULT_BRIGHTNESS (uint8_t)127
-#define DEFAULT_MODE       (uint8_t)0
+#define DEFAULT_MODE       0
 #define DEFAULT_SPEED      (uint8_t)128
 #define DEFAULT_INTENSITY  (uint8_t)128
 #define DEFAULT_COLOR      (uint32_t)0xFFA000
@@ -140,6 +141,7 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define REVERSE      (uint16_t)0x0002
 #define SELECTED     (uint16_t)0x0001
 
+// Saved presets contain these numbers: never change or reuse one, even if its effect is removed
 #define FX_MODE_STATIC                   0
 #define FX_MODE_BLINK                    1
 #define FX_MODE_BREATH                   2
@@ -373,6 +375,154 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 
 #define MODE_COUNT                     223
 
+namespace wled {
+
+// An effect is identified by its key, which stays the same across builds and is what saved state should use ("ef").
+// Only Effect::key(), Effect::name() and Effects::find() know how the key is defined.
+// Its index is its position in the effect list. Core effects (FX_MODE_*) keep their index across builds. Usermod effects
+// follow them from MODE_COUNT up, in order of registration, so their index may differ between builds; 255 is skipped.
+// Only interfaces that carry a number should use an index; everything else holds an EffectRef.
+constexpr int EFFECT_INDEX_NONE = 255;  // never an effect; "does not fit" in byte-wide interfaces
+static_assert(MODE_COUNT <= EFFECT_INDEX_NONE, "core effect indices must be below EFFECT_INDEX_NONE");
+
+typedef void (*effect_function)();  // renders one frame of an effect
+
+namespace Effects { struct CoreTable; }
+
+// An effect: its metadata ("Key|Name@sliders;colors;palette;flags;defaults") and its render function
+// The key identifies the effect, and must not change once it is published. The name is only for display, and optional: an effect
+// with "Key@..." is shown by its key.
+// Saved state has the key of a usermod effect, but the index of a core effect, so core effects can change their key.
+// Only the effect list creates and copies effects (see Effects::addEffect()), so a pointer to one is always in the list.
+struct Effect {
+  const char *data = nullptr;     // in flash; nullptr: empty slot in the core table
+  effect_function fcn = nullptr;
+
+  // These return parts of data without copying. Most of them end before its NUL, so they need a length;
+  // metadata() ends with it, so it is a plain C string, and a string_view would have to count its bytes first.
+  std::string_view name() const;                        // for display
+  std::string_view key() const;                         // identifies the effect in the JSON API, and usermod effects in saved state; see Effects::find()
+  const char *metadata() const;                         // what follows '@', "" if there is nothing
+  std::string_view sliderLabel(unsigned slider) const;  // 0: speed, 1: intensity, 2..: custom; "" if the effect doesn't use it
+  int defaultValue(const char *key) const;              // from the defaults section, e.g. "sx" or "pal"; -1 if there is none. To read several, use EffectDefaults
+
+ private:
+  constexpr Effect() = default;
+  constexpr Effect(const char *data_, effect_function fcn_) : data(data_), fcn(fcn_) {}
+  constexpr Effect(const Effect &) = default;
+  constexpr Effect &operator=(const Effect &) = default;
+  friend struct Effects::CoreTable;
+  friend struct RuntimeEffect;    // effects added by usermods, wled_effect.cpp
+};
+
+// The list of all effects; defined in wled_effect.cpp
+namespace Effects {
+  // Core effects in flash, indexed by FX_MODE_*; use at() or fromIndex() for access
+  struct CoreTable {
+    Effect fx[MODE_COUNT];
+    constexpr CoreTable() : fx{} {}
+    constexpr void add(uint8_t id, effect_function fcn, const char *data) { fx[id] = Effect(data, fcn); }  // fills a slot while the table is built
+  };
+  extern const CoreTable coreTable;    // defined in FX.cpp
+
+  const Effect *at(int index);         // the effect with exactly this index, or nullptr
+  const Effect *fromIndex(int index);  // like at(), but a missing core effect selects the next core effect; use this for input
+  const Effect *find(const char *text);  // by key or name: exact match, case-sensitive; the first one, usermod effects before core effects
+  int indexOf(const Effect *effect);   // EFFECT_INDEX_NONE if it is not in the list
+  int getHighestIndex();
+  const Effect *next(const Effect *effect);  // the following effect in index order, nullptr after the last
+  const Effect *random();              // a random effect
+  const Effect *addEffect(const char *data, effect_function fcn);  // adds a usermod effect (data must stay valid); nullptr on failure
+
+  // Visits all effects in index order: for (const Effect *effect : Effects::all())
+  class Iterator {
+    const Effect *_effect;             // nullptr: end
+   public:
+    explicit Iterator(const Effect *effect) : _effect(effect) {}
+    const Effect *operator*() const { return _effect; }
+    Iterator &operator++() { _effect = next(_effect); return *this; }
+    bool operator!=(const Iterator &other) const { return _effect != other._effect; }
+    bool operator==(const Iterator &other) const { return _effect == other._effect; }
+  };
+  struct Range {
+    Iterator begin() const { return Iterator(&coreTable.fx[FX_MODE_STATIC]); }  // Solid is first and always exists
+    Iterator end() const { return Iterator(nullptr); }
+  };
+  inline Range all() { return Range(); }
+}
+
+// Refers to an effect; never null. It can be assigned an index, compared with one, and stepped; steps visit only existing
+// effects. There is no conversion to a number, because an index may not fit the type or stay the same across builds:
+// use index() where a number is needed, including printf() arguments. A byte must go through Effects::fromIndex().
+// Where "no effect" is possible (e.g. a failed registration), hold a const Effect* instead: 255 selects Solid here.
+class EffectRef {
+  const Effect *_effect;
+  EffectRef &step(int steps);  // visits existing effects in index order, wrapping around
+ public:
+  constexpr EffectRef() : _effect(&Effects::coreTable.fx[FX_MODE_STATIC]) {}
+  constexpr EffectRef(const Effect *effect) : EffectRef() { if (effect) _effect = effect; }  // nullptr selects Solid
+  EffectRef(int index) : EffectRef(Effects::fromIndex(index)) {}                             // no such effect selects Solid
+  EffectRef(unsigned index) : EffectRef((int)index) {}
+  EffectRef(long index) : EffectRef((int)index) {}
+  EffectRef(unsigned long index) : EffectRef((int)index) {}
+  EffectRef(uint8_t) = delete;  // a byte can't hold every index: use Effects::fromIndex() for byte-wide interfaces
+
+  const Effect *operator->() const { return _effect; }
+  const Effect *get() const { return _effect; }
+  int index() const { return Effects::indexOf(_effect); }
+  uint8_t byteIndex() const { int idx = index(); return idx < EFFECT_INDEX_NONE ? idx : EFFECT_INDEX_NONE; }  // for byte-wide interfaces
+
+  EffectRef &operator+=(int steps) { return step(steps); }
+  EffectRef &operator-=(int steps) { return step(-steps); }
+  EffectRef &operator++() { return *this = EffectRef(Effects::next(_effect)); }  // Solid after the last effect
+  EffectRef &operator--() { return step(-1); }
+  EffectRef operator++(int) { EffectRef old = *this; ++*this; return old; }
+  EffectRef operator--(int) { EffectRef old = *this; step(-1); return old; }
+  friend EffectRef operator+(EffectRef effect, int steps) { return effect.step(steps); }
+  friend EffectRef operator-(EffectRef effect, int steps) { return effect.step(-steps); }
+  friend int operator-(EffectRef a, EffectRef b);  // number of steps from b to a, without wrapping around
+
+  // comparison with another effect, or of the index with a number
+  friend bool operator==(EffectRef a, EffectRef b) { return a._effect == b._effect; }
+  friend bool operator!=(EffectRef a, EffectRef b) { return a._effect != b._effect; }
+  friend bool operator==(EffectRef a, const Effect *b) { return a._effect == b; }  // never equal to nullptr
+  friend bool operator!=(EffectRef a, const Effect *b) { return a._effect != b; }
+  friend bool operator==(const Effect *a, EffectRef b) { return a == b._effect; }
+  friend bool operator!=(const Effect *a, EffectRef b) { return a != b._effect; }
+  friend bool operator< (EffectRef a, EffectRef b) { return a.index() <  b.index(); }
+  friend bool operator<=(EffectRef a, EffectRef b) { return a.index() <= b.index(); }
+  friend bool operator> (EffectRef a, EffectRef b) { return a.index() >  b.index(); }
+  friend bool operator>=(EffectRef a, EffectRef b) { return a.index() >= b.index(); }
+  friend bool operator==(EffectRef a, int b) { return a.index() == b; }
+  friend bool operator!=(EffectRef a, int b) { return a.index() != b; }
+  friend bool operator< (EffectRef a, int b) { return a.index() <  b; }
+  friend bool operator<=(EffectRef a, int b) { return a.index() <= b; }
+  friend bool operator> (EffectRef a, int b) { return a.index() >  b; }
+  friend bool operator>=(EffectRef a, int b) { return a.index() >= b; }
+  friend bool operator==(int a, EffectRef b) { return a == b.index(); }
+  friend bool operator!=(int a, EffectRef b) { return a != b.index(); }
+  friend bool operator< (int a, EffectRef b) { return a <  b.index(); }
+  friend bool operator<=(int a, EffectRef b) { return a <= b.index(); }
+  friend bool operator> (int a, EffectRef b) { return a >  b.index(); }
+  friend bool operator>=(int a, EffectRef b) { return a >= b.index(); }
+};
+static_assert(std::is_trivially_copyable<EffectRef>::value, "Segment is copied with memcpy");
+
+// The defaults of an effect, for reading several of them. Copies the metadata to RAM once, because searching it in flash
+// is slow on ESP8266: loading all defaults that way took up to 3 ms, for each segment.
+class EffectDefaults {
+  char _metadata[256];
+  const char *_section;  // first default in _metadata, nullptr if there are none
+ public:
+  explicit EffectDefaults(EffectRef effect);
+  EffectDefaults(const EffectDefaults &) = delete;  // _section points into the object
+  int value(const char *key) const;                 // see Effect::defaultValue()
+};
+
+struct EffectNamesTag {};  // type of JSON_mode_names, only used to pick an overload
+
+} // namespace wled
+
 
 #define TRANSITION_FADE            0x00  // universal
 #define TRANSITION_FAIRY_DUST      0x01  // universal
@@ -465,7 +615,7 @@ class Segment {
     uint8_t  grouping, spacing;
     uint8_t  opacity,  cct;       // 0==1900K, 255==10091K
     // effect data
-    uint8_t  mode;
+    wled::EffectRef mode;
     uint8_t  palette;
     uint8_t  speed;
     uint8_t  intensity;
@@ -691,7 +841,7 @@ class Segment {
     Segment &setCCT(uint16_t k);
     Segment &setOpacity(uint8_t o);
     Segment &setOption(uint8_t n, bool val);
-    Segment &setMode(uint8_t fx, bool loadDefaults = false);
+    Segment &setMode(wled::EffectRef fx, bool loadDefaults = false);
     Segment &setPalette(uint8_t pal);
     Segment &setName(const char* name);
     void    refreshLightCapabilities() const;
@@ -843,14 +993,6 @@ class Segment {
 
 // main "strip" class (108 bytes)
 class WS2812FX {
-  typedef void (*mode_ptr)(); // pointer to mode function
-  typedef struct ModeData {
-    uint8_t     _id;   // mode (effect) id
-    mode_ptr    _fcn;  // mode (effect) function
-    const char *_data; // mode (effect) name and its UI control data
-    ModeData(uint8_t id, void (*fcn)(void), const char *data) : _id(id), _fcn(fcn), _data(data) {}
-  } mode_data_t;
-
   public:
 
     WS2812FX() :
@@ -880,7 +1022,6 @@ class WS2812FX {
       _isOffRefreshRequired(false),
       _hasWhiteChannel(false),
       _triggered(false),
-      _modeCount(MODE_COUNT),
       _segment_index(0),
       _mainSegment(0),
       customMappingSize(0),
@@ -894,7 +1035,6 @@ class WS2812FX {
       p_free(_pixels);
       p_free(_pixelCCT); // just in case
       d_free(customMappingTable);
-      _customModes.clear();
       _segments.clear();
 #ifndef WLED_DISABLE_2D
       panel.clear();
@@ -976,7 +1116,7 @@ class WS2812FX {
     uint8_t getFirstSelectedSegId() const;
     uint8_t getLastActiveSegmentId() const;
     uint8_t getActiveSegsLightCapabilities(bool selectedOnly = false) const;
-    uint8_t addEffect(uint8_t id, mode_ptr mode_fn, const char *mode_name);         // add effect to the list - mode_name must point to PROGMEM; defined in FX.cpp;
+    const wled::Effect *addEffect(uint8_t, wled::effect_function mode_fn, const char *mode_name) { return wled::Effects::addEffect(mode_name, mode_fn); } // add effect to the list - mode_name must point to PROGMEM; the first argument is ignored; returns nullptr on failure
 
     inline uint8_t getBrightness() const    { return _brightness16 >> 8; } // returns current strip brightness
     inline uint16_t getBrightness16() const { return _brightness16; }
@@ -985,7 +1125,6 @@ class WS2812FX {
     inline uint8_t getCurrSegmentId() const { return _segment_index; }    // returns current segment index (only valid while strip.isServicing())
     inline uint8_t getMainSegmentId() const { return _mainSegment; }      // returns main segment index
     inline uint8_t getTargetFps() const     { return _targetFps; }        // returns rough FPS value for las 2s interval
-    inline uint8_t getModeCount() const     { return _modeCount; }        // returns number of registered modes/effects
 
     uint16_t getLengthPhysical() const;
     uint16_t getLengthTotal() const; // will include virtual/nonexistent pixels in matrix
@@ -1017,8 +1156,16 @@ class WS2812FX {
     } // ignores mapping table
     inline uint32_t getLastShow() const             { return _lastShow; }                 // returns millis() timestamp of last strip.show() call
 
-    const char *getModeData(unsigned id = 0) const;
-    const char **getModeDataSrc();
+    [[deprecated("use wled::Effect::data")]] const char *getModeData(wled::EffectRef mode = {}) const { return mode->data; }
+    // These only explain what to use instead: indices are neither contiguous nor limited to a byte, so counting loops and arithmetic would go wrong
+    template <bool Removed = true> int getModeCount() const {
+      static_assert(!Removed, "getModeCount() was removed: use ++/-- on an EffectRef to step, wled::Effects::random(), wled::Effects::fromIndex() to check an index, or loop over wled::Effects::all()");
+      return 0;
+    }
+    template <bool Removed = true> const char **getModeDataSrc() const {
+      static_assert(!Removed, "getModeDataSrc() was removed: loop over wled::Effects::all()");
+      return nullptr;
+    }
 
     Segment&        getSegment(unsigned id);
     inline Segment& getFirstSelectedSeg() { return _segments[getFirstSelectedSegId()]; }  // returns reference to first segment that is "selected"
@@ -1090,16 +1237,6 @@ class WS2812FX {
     bool _hasWhiteChannel ;
     bool _triggered;
 
-    struct CustomMode {
-      uint8_t     id;
-      mode_ptr    fcn;
-      const char *data;
-    };
-    mode_ptr getModeFn(unsigned id) const;
-
-    uint8_t                 _modeCount;
-    std::vector<CustomMode> _customModes; // only populated when usermods call addEffect(); built-in modes live in PROGMEM
-
     uint8_t _segment_index;
     uint8_t _mainSegment;
 
@@ -1112,7 +1249,7 @@ class WS2812FX {
     friend class Segment;
 };
 
-extern const char JSON_mode_names[];
+constexpr wled::EffectNamesTag JSON_mode_names{};  // selects effect names in extractModeName() via overload (fcn_declare.h); for older usermods
 extern const char JSON_palette_names[];
 
 #endif

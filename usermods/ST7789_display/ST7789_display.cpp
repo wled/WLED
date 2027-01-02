@@ -60,7 +60,7 @@ class St7789DisplayUsermod : public Usermod {
     String knownSsid = "";
     IPAddress knownIp;
     uint8_t knownBrightness = 0;
-    uint8_t knownMode = 0;
+    wled::EffectRef knownMode;
     uint8_t knownPalette = 0;
     uint8_t knownEffectSpeed = 0;
     uint8_t knownEffectIntensity = 0;
@@ -288,7 +288,8 @@ class St7789DisplayUsermod : public Usermod {
         tft.setTextColor(TFT_CYAN);
         tft.setCursor(0, 144);
         char lineBuffer[tftcharwidth+1];
-        extractModeName(knownMode, JSON_mode_names, lineBuffer, tftcharwidth);
+        std::string_view effectName = knownMode->name();
+        snprintf_P(lineBuffer, tftcharwidth+1, "%.*s", (int)effectName.size(), effectName.data());
         tft.print(lineBuffer);
 
         // palette name

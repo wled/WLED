@@ -81,10 +81,28 @@
 static const char **listBeingSorted;
 
 /**
- * Modes and palettes are stored as strings that
+ * Orders effects by name, ignoring case.
+ */
+static bool re_effectNameLess(wled::EffectRef a, wled::EffectRef b) {
+  std::string_view nameA = a->name(), nameB = b->name();
+  return std::lexicographical_compare(nameA.begin(), nameA.end(), nameB.begin(), nameB.end(),
+    [](unsigned char x, unsigned char y) { return toupper(x) < toupper(y); });
+}
+
+/**
+ * Copies the label of a slider of the current effect. Returns false if the effect doesn't use this slider.
+ */
+static bool sliderLabel(unsigned slider, char *dest, size_t size) {
+  std::string_view label = effectCurrent->sliderLabel(slider);
+  snprintf_P(dest, size, "%.*s", (int)label.size(), label.data());
+  return !label.empty();
+}
+
+/**
+ * Palettes are stored as strings that
  * end in a quote character. Compare two of them.
- * We are comparing directly within either
- * JSON_mode_names or JSON_palette_names.
+ * We are comparing directly within
+ * JSON_palette_names.
  */
 static int re_qstringCmp(const void *ap, const void *bp) {
   const char *a = listBeingSorted[*((byte *)ap)];
@@ -178,11 +196,8 @@ class RotaryEncoderUIUsermod : public Usermod {
     void* display;
   #endif
 
-    // Pointers the start of the mode names within JSON_mode_names
-    const char **modes_qstrings;
-
-    // Array of mode indexes in alphabetical order.
-    byte *modes_alpha_indexes;
+    // Effects in alphabetical order.
+    std::vector<wled::EffectRef> modes_alpha;
 
     // Pointers the start of the palette names within JSON_palette_names
     const char **palettes_qstrings;
@@ -197,7 +212,7 @@ class RotaryEncoderUIUsermod : public Usermod {
     };
 
     bool currentEffectAndPaletteInitialized;
-    uint8_t effectCurrentIndex;
+    int effectCurrentIndex;       // position in modes_alpha
     uint8_t effectPaletteIndex;
     uint8_t knownMode;
     uint8_t knownPalette;
@@ -232,20 +247,20 @@ class RotaryEncoderUIUsermod : public Usermod {
     byte readPin(uint8_t pin);
 
     /**
-     * Sort the modes and palettes to the index arrays
-     * modes_alpha_indexes and palettes_alpha_indexes.
+     * Sort the modes and palettes to
+     * modes_alpha and palettes_alpha_indexes.
      */
     void sortModesAndPalettes();
     byte *re_initIndexArray(int numModes);
 
     /**
-     * Return an array of mode or palette names from the JSON string.
+     * Return an array of palette names from the JSON string.
      * They don't end in '\0', they end in '"'. 
      */
     const char **re_findModeStrings(const char json[], int numModes);
 
     /**
-     * Sort either the modes or the palettes using quicksort.
+     * Sort the palettes using quicksort.
      */
     void re_sortModes(const char **modeNames, byte *indexes, int count, int numSkip);
 
@@ -265,8 +280,6 @@ class RotaryEncoderUIUsermod : public Usermod {
       , currentSat1(255)
       , currentCCT(128)
       , display(nullptr)
-      , modes_qstrings(nullptr)
-      , modes_alpha_indexes(nullptr)
       , palettes_qstrings(nullptr)
       , palettes_alpha_indexes(nullptr)
       , currentEffectAndPaletteInitialized(false)
@@ -390,15 +403,15 @@ byte RotaryEncoderUIUsermod::readPin(uint8_t pin) {
 }
 
 /**
- * Sort the modes and palettes to the index arrays
- * modes_alpha_indexes and palettes_alpha_indexes.
+ * Sort the modes and palettes to
+ * modes_alpha and palettes_alpha_indexes.
  */
 void RotaryEncoderUIUsermod::sortModesAndPalettes() {
-  DEBUG_PRINT("Sorting modes: "); DEBUG_PRINTLN(strip.getModeCount());
-  //modes_qstrings = re_findModeStrings(JSON_mode_names, strip.getModeCount());
-  modes_qstrings = strip.getModeDataSrc();
-  modes_alpha_indexes = re_initIndexArray(strip.getModeCount());
-  re_sortModes(modes_qstrings, modes_alpha_indexes, strip.getModeCount(), MODE_SORT_SKIP_COUNT);
+  modes_alpha.clear();
+  modes_alpha.reserve(wled::Effects::getHighestIndex() + 1);
+  for (const wled::Effect *effect : wled::Effects::all()) modes_alpha.push_back(effect);
+  DEBUG_PRINT("Sorting modes: "); DEBUG_PRINTLN(modes_alpha.size());
+  std::sort(modes_alpha.begin() + MODE_SORT_SKIP_COUNT, modes_alpha.end(), re_effectNameLess);
 
   DEBUG_PRINT("Sorting palettes: "); DEBUG_PRINT(getPaletteCount()); DEBUG_PRINT('/'); DEBUG_PRINTLN(customPalettes.size());
   palettes_qstrings = re_findModeStrings(JSON_palette_names, getPaletteCount()); // allocates memory for all palette names
@@ -425,7 +438,7 @@ byte *RotaryEncoderUIUsermod::re_initIndexArray(int numModes) {
 }
 
 /**
- * Return an array of mode or palette names from the JSON string.
+ * Return an array of palette names from the JSON string.
  * They don't end in '\0', they end in '"'. 
  */
 const char **RotaryEncoderUIUsermod::re_findModeStrings(const char json[], int numModes) {
@@ -464,7 +477,7 @@ const char **RotaryEncoderUIUsermod::re_findModeStrings(const char json[], int n
 }
 
 /**
- * Sort either the modes or the palettes using quicksort.
+ * Sort the palettes using quicksort.
  */
 void RotaryEncoderUIUsermod::re_sortModes(const char **modeNames, byte *indexes, int count, int numSkip) {
   if (!modeNames) return;
@@ -563,7 +576,7 @@ void RotaryEncoderUIUsermod::loop()
     findCurrentEffectAndPalette();
   }
 
-  if (modes_alpha_indexes[effectCurrentIndex] != effectCurrent || palettes_alpha_indexes[effectPaletteIndex] != effectPalette) {
+  if (modes_alpha[effectCurrentIndex] != effectCurrent || palettes_alpha_indexes[effectPaletteIndex] != effectPalette) {
     DEBUG_PRINTLN("Current mode or palette changed.");
     currentEffectAndPaletteInitialized = false;
   }
@@ -601,8 +614,8 @@ void RotaryEncoderUIUsermod::loop()
         // find new state
         switch (newState) {
           case  0: strcpy_P(lineBuffer, "Brightness"); changedState = true; break;
-          case  1: if (!extractModeSlider(effectCurrent, 0, lineBuffer, 63)) newState++; else changedState = true; break; // speed
-          case  2: if (!extractModeSlider(effectCurrent, 1, lineBuffer, 63)) newState++; else changedState = true; break; // intensity
+          case  1: if (!sliderLabel(0, lineBuffer, sizeof(lineBuffer))) newState++; else changedState = true; break; // speed
+          case  2: if (!sliderLabel(1, lineBuffer, sizeof(lineBuffer))) newState++; else changedState = true; break; // intensity
           case  3: strcpy_P(lineBuffer, "Color Palette"); changedState = true; break;
           case  4: strcpy_P(lineBuffer, "Effect"); changedState = true; break;
           case  5: strcpy_P(lineBuffer, "Main Color"); changedState = true; break;
@@ -614,7 +627,7 @@ void RotaryEncoderUIUsermod::loop()
           case  8: if (presetHigh==0 || presetLow == 0) newState++; else { strcpy_P(lineBuffer, "Preset"); changedState = true; } break;
           case  9:
           case 10:
-          case 11: if (!extractModeSlider(effectCurrent, newState-7, lineBuffer, 63)) newState++; else changedState = true; break; // custom
+          case 11: if (!sliderLabel(newState-7, lineBuffer, sizeof(lineBuffer))) newState++; else changedState = true; break; // custom
         }
         if (newState > LAST_UI_STATE) newState = 0;
       } while (!changedState);
@@ -692,8 +705,8 @@ void RotaryEncoderUIUsermod::findCurrentEffectAndPalette() {
   currentEffectAndPaletteInitialized = true;
 
   effectCurrentIndex = 0;
-  for (int i = 0; i < strip.getModeCount(); i++) {
-    if (modes_alpha_indexes[i] == effectCurrent) {
+  for (size_t i = 0; i < modes_alpha.size(); i++) {
+    if (modes_alpha[i] == effectCurrent) {
       effectCurrentIndex = i;
       DEBUG_PRINTLN("Found current mode.");
       break;
@@ -762,8 +775,8 @@ void RotaryEncoderUIUsermod::changeEffect(bool increase) {
   }
   display->updateRedrawTime();
 #endif
-  effectCurrentIndex = max(min((increase ? effectCurrentIndex+1 : effectCurrentIndex-1), strip.getModeCount()-1), 0);
-  effectCurrent = modes_alpha_indexes[effectCurrentIndex];
+  effectCurrentIndex = max(min((increase ? effectCurrentIndex+1 : effectCurrentIndex-1), (int)modes_alpha.size()-1), 0);
+  effectCurrent = modes_alpha[effectCurrentIndex];
   stateChanged = true;
   if (applyToAll) {
     for (unsigned i=0; i<strip.getSegmentsNum(); i++) {
@@ -777,7 +790,7 @@ void RotaryEncoderUIUsermod::changeEffect(bool increase) {
   }
   lampUdated();
 #ifdef USERMOD_FOUR_LINE_DISPLAY
-  display->showCurrentEffectOrPalette(effectCurrent, JSON_mode_names, 3);
+  display->showCurrentEffect(effectCurrent, 3);
 #endif
 }
 

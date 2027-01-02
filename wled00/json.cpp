@@ -23,7 +23,7 @@ namespace {
     uint16_t startY;
     uint16_t stopY;
     uint16_t options;
-    uint8_t  mode;
+    wled::EffectRef mode;
     uint8_t  palette;
     uint8_t  opacity;
     uint8_t  speed;
@@ -285,10 +285,9 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   seg.transpose = transpose;
   #endif
 
-  byte fx = seg.mode;
-  if (getVal(elem["fx"], fx, 0, strip.getModeCount())) {
+  if (const auto effect = getEffect(elem["ef"], elem["fx"], seg.mode)) {
     if (!presetId && currentPlaylist>=0) unloadPlaylist();
-    if (fx != seg.mode) seg.setMode(fx, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
+    if (*effect != seg.mode) seg.setMode(*effect, elem["fxdef"]); // use transition (WARNING: may change map1D2D causing geometry change)
   }
 
   getVal(elem["sx"], seg.speed);
@@ -621,7 +620,10 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
   strcat(colstr, "]");
   root["col"] = serialized(colstr);
 
-  root["fx"]  = seg.mode;
+  const int effectIndex = seg.mode.index();
+  if (effectIndex < MODE_COUNT) root["ef"] = effectIndex; // stays the same in all versions, and needs no search when it is loaded
+  else root["ef"] = seg.mode->key();                      // the index of a usermod effect differs between builds
+  if (!forPreset) root["fx"] = effectIndex;               // deprecated, for clients that don't know "ef"
   root["sx"]  = seg.speed;
   root["ix"]  = seg.intensity;
   root["pal"] = seg.palette;
@@ -794,7 +796,7 @@ void serializeInfo(JsonObject root)
   root["ws"] = -1;
   #endif
 
-  root["fxcount"] = strip.getModeCount();
+  root["fxcount"] = wled::Effects::getHighestIndex() + 1;
   root["palcount"] = getPaletteCount();
   root["cpalcount"] = customPalettes.size();   // number of user custom palettes (includes gray placeholders)
   root["umpalcount"] = usermodPalettes.size(); // number of usermod-registered palettes
@@ -1237,25 +1239,18 @@ void serializePins(JsonObject root)
   }
 }
 
-// deserializes mode names string into JsonArray
-// also removes effect data extensions (@...) from deserialised names
+// serializes the effect names into JsonArray, by index
 void serializeModeNames(JsonArray arr)
 {
-  char lineBuffer[256];
-  for (size_t i = 0; i < strip.getModeCount(); i++) {
-    strncpy_P(lineBuffer, strip.getModeData(i), sizeof(lineBuffer)/sizeof(char)-1);
-    lineBuffer[sizeof(lineBuffer)/sizeof(char)-1] = '\0'; // terminate string
-    if (lineBuffer[0] != 0) {
-      char* dataPtr = strchr(lineBuffer,'@');
-      if (dataPtr) *dataPtr = 0; // terminate mode data after name
-      arr.add(lineBuffer);
-    }
+  for (int i = 0; i <= wled::Effects::getHighestIndex(); i++) {
+    const wled::Effect* effect = wled::Effects::at(i);
+    arr.add(effect ? effect->name() : std::string_view("RSVD")); // unused index
   }
 }
 
 // Writes a JSON-escaped string (with surrounding quotes) into dest[0..maxLen-1].
 // Returns bytes written, or 0 if the buffer was too small.
-static size_t writeJSONString(uint8_t* dest, size_t maxLen, const char* src) {
+static size_t writeJSONString(uint8_t* dest, size_t maxLen, std::string_view src) {
   size_t pos = 0;
 
   auto emit = [&](char c) -> bool {
@@ -1266,12 +1261,12 @@ static size_t writeJSONString(uint8_t* dest, size_t maxLen, const char* src) {
 
   if (!emit('"')) return 0;
 
-  for (const char* p = src; *p; ++p) {
-    char esc = ARDUINOJSON_NAMESPACE::EscapeSequence::escapeChar(*p);
+  for (char c : src) {
+    char esc = ARDUINOJSON_NAMESPACE::EscapeSequence::escapeChar(c);
     if (esc) {
       if (!emit('\\') || !emit(esc)) return 0;
     } else {
-      if (!emit(*p)) return 0;
+      if (!emit(c)) return 0;
     }
   }
 
@@ -1295,35 +1290,90 @@ static size_t writeJSONStringElement(uint8_t* dest, size_t maxLen, const char* s
 // allows us to send an arbitrarily large response without using any significant amount of
 // memory (so no worries about buffer limits).
 void respondModeData(AsyncWebServerRequest* request) {
-  size_t fx_index = 0;
+  int fx_index = 0;
   request->sendChunked(FPSTR(CONTENT_TYPE_JSON),
     [fx_index](uint8_t* data, size_t len, size_t) mutable {
       size_t bytes_written = 0;
-      char lineBuffer[256];
-      while (fx_index < strip.getModeCount()) {
-        strncpy_P(lineBuffer, strip.getModeData(fx_index), sizeof(lineBuffer)-1); // Copy to stack buffer for strchr
-        if (lineBuffer[0] != 0) {
-          lineBuffer[sizeof(lineBuffer)-1] = '\0'; // terminate string (only needed if strncpy filled the buffer)
-          const char* dataPtr = strchr(lineBuffer,'@'); // Find '@', if there is one
-          size_t mode_bytes = writeJSONStringElement(data, len, dataPtr ? dataPtr + 1 : "");
-          if (mode_bytes == 0) break;  // didn't fit; break loop and try again next packet
-          if (fx_index == 0) *data = '[';
-          data += mode_bytes;
-          len -= mode_bytes;
-          bytes_written += mode_bytes;
-        }
-        ++fx_index;        
+      const int fx_count = wled::Effects::getHighestIndex() + 1;
+      while (fx_index < fx_count) {
+        const wled::Effect* effect = wled::Effects::at(fx_index);
+        size_t mode_bytes = writeJSONStringElement(data, len, effect ? effect->metadata() : "");
+        if (mode_bytes == 0) break;  // didn't fit; break loop and try again next packet
+        if (fx_index == 0) *data = '[';
+        data += mode_bytes;
+        len -= mode_bytes;
+        bytes_written += mode_bytes;
+        ++fx_index;
       }
 
-      if ((fx_index == strip.getModeCount()) && (len >= 1)) {
+      if ((fx_index == fx_count) && (len >= 1)) {
         *data = ']';
         ++bytes_written;
         ++fx_index; // we're really done
       }
 
       // buffer full, but effect list is not complete, try again on next ACK/poll.
-      if ((bytes_written == 0) && (fx_index <= strip.getModeCount())) return RESPONSE_TRY_AGAIN;
+      if ((bytes_written == 0) && (fx_index <= fx_count)) return RESPONSE_TRY_AGAIN;
       return bytes_written;
+  });
+}
+
+// Generate a streamed JSON object of all effects by key: {"<key>":{"info":"<metadata>","id":<index>},...}
+// The entry also has "name" if the effect has a separate one
+// Sent in blocks like respondModeData(), but without entries for unused indices
+static void respondEffectMap(AsyncWebServerRequest* request) {
+  wled::Effects::Iterator next = wled::Effects::all().begin(); // next effect to send
+  bool first = true, done = false;
+  request->sendChunked(FPSTR(CONTENT_TYPE_JSON),
+    [next, first, done](uint8_t* data, size_t len, size_t) mutable -> size_t {
+      if (done) return 0;
+      size_t bytesWritten = 0;
+      const wled::Effects::Iterator last = wled::Effects::all().end();
+      for (; next != last; ++next) {
+        const wled::Effect* effect = *next;
+
+        // write one entry, or stop and write it again to the next packet if it doesn't fit
+        size_t pos = 0;
+        bool fits = true;
+        auto append = [&](const char* text) {
+          const size_t n = strlen_P(text);
+          fits = fits && pos + n <= len;
+          if (fits) { memcpy_P(data + pos, text, n); pos += n; }
+        };
+        auto appendString = [&](std::string_view text) {
+          const size_t n = fits ? writeJSONString(data + pos, len - pos, text) : 0;
+          fits = n > 0;
+          pos += n;
+        };
+        const std::string_view key = effect->key(), name = effect->name();
+        append(first ? "{" : ",");
+        appendString(key);
+        append(":{\"info\":");
+        appendString(effect->metadata());
+        if (name.data() != key.data()) { // the same if the effect has no separate name
+          append(",\"name\":");
+          appendString(name);
+        }
+        char end[16];
+        snprintf_P(end, sizeof(end), ",\"id\":%d}", wled::Effects::indexOf(effect));
+        append(end);
+        if (!fits) break;
+        first = false;
+
+        data += pos;
+        len -= pos;
+        bytesWritten += pos;
+      }
+
+      if (next == last && len >= 1) {
+        *data = '}';
+        ++bytesWritten;
+        done = true;
+      }
+
+      // buffer full, but effect list is not complete, try again on next ACK/poll.
+      if (bytesWritten == 0) return RESPONSE_TRY_AGAIN;
+      return bytesWritten;
   });
 }
 
@@ -1366,6 +1416,7 @@ void serveJson(AsyncWebServerRequest* request)
   else if (url.indexOf("eff")   > 0) subJson = json_target::effects;
   else if (url.indexOf("palx")  > 0) subJson = json_target::palettes;
   else if (url.indexOf("fxda")  > 0) { respondModeData(request); return; }
+  else if (url.indexOf("fxmap") > 0) { respondEffectMap(request); return; }
   else if (url.indexOf("net")   > 0) subJson = json_target::networks;
   else if (url.indexOf("cfg")   > 0) subJson = json_target::config;
   else if (url.indexOf("pins")  > 0) subJson = json_target::pins;

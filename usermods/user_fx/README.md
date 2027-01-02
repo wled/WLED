@@ -280,6 +280,11 @@ It defines how the effect is to be interacted with in the UI:
 static constexpr const char* _data_FX_MODE_DIFFUSIONFIRE = "Diffusion Fire@!,Spark rate,Diffusion Speed,Turbulence,,Use palette;;Color;;2;pal=35";
 ```
 This metadata string is passed into `strip.addEffect()` and parsed by WLED to determine how your effect appears and behaves in the UI. 
+
+The string starts with the **key** of the effect. It identifies the effect in presets and the JSON API, so choose one that no other effect has, and don't change it once the effect is published. To show something else in the UI, add a name after it: `"Key|Name@..."`. You can change the name at any time, but it must not be the key or name of another effect.
+
+The effect above has no separate name, so the UI shows its key, "Diffusion Fire". You can still give such an effect a new key later, if you keep the old one as its name: `"New key|Diffusion Fire@..."`. Effects are also found by their name, so existing presets keep working until the name changes.
+
 The string follows the syntax of `<Effect Parameters>;<Colors>;<Palette>;<Flags>;<Defaults>`, where Effect Parameters are specified by a comma-separated list.
 The values for Effect Parameters will always follow the convention in the table below:
 
@@ -462,7 +467,7 @@ class UserFxUsermod : public Usermod {
   * It's where you should register your effects, initialize hardware, or do any other setup logic.
   * `override` ensures that this matches the Usermod base class definition.
 * The `strip.addEffect` line is an important one that registers the custom effect so WLED knows about it.
-  * 255: Temporary ID — WLED will assign a unique ID automatically.  (**Create all custom effects with the 255 ID.**)
+  * 255: Not used any more; WLED assigns the effect's index
   * `&mode_diffusionfire`: Pointer to the effect function.
   * `_data_FX_MODE_DIFFUSIONFIRE`: Metadata string (a string literal, stored in flash), describing the effect name and UI fields (like sliders).
   * After this, your custom effect shows up in the WLED effects list.
