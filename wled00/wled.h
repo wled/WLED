@@ -193,6 +193,23 @@ using PSRAMDynamicJsonDocument = BasicJsonDocument<PSRAM_Allocator>;
 #endif
 
 #include "const.h"
+
+// ESP8266 with IRAM heap: allocator that puts the global JSON document there. ArduinoJson accesses its pool byte-wise, which works through the
+// non-32-bit exception handler, but slower.
+#ifdef WLED_ESP8266_JSON_IN_IRAM // defined in const.h
+#include <umm_malloc/umm_heap_select.h>
+struct IRAM_Allocator {
+  void* allocate(size_t size) {
+    void* ptr;
+    { HeapSelectIram ephemeral; ptr = malloc(size); }
+    return ptr ? ptr : malloc(size); // fall back to DRAM
+  }
+  void* reallocate(void* ptr, size_t new_size) { return realloc(ptr, new_size); } // stays in the heap ptr belongs to
+  void deallocate(void* pointer) { free(pointer); }
+};
+using IRAMDynamicJsonDocument = BasicJsonDocument<IRAM_Allocator>;
+#endif
+
 #ifndef WLED_DISABLE_ESPNOW
   #include <wled_espnow.h>
 #endif
@@ -833,8 +850,8 @@ WLED_GLOBAL int8_t spi_sclk  _INIT(SPISCLKPIN);
 
 // global ArduinoJson buffer
 // jsonBufferLockMutex/jsonBufferLock are private to util.cpp - see there.
-#ifdef BOARD_HAS_PSRAM
-// if board has PSRAM, use it for JSON document (allocated in setup())
+#if defined(BOARD_HAS_PSRAM) || defined(WLED_ESP8266_JSON_IN_IRAM)
+// if board has PSRAM (or an ESP8266 IRAM heap), use it for JSON document (allocated in setup())
 WLED_GLOBAL JsonDocument *pDoc _INIT(nullptr);
 #else
 WLED_GLOBAL StaticJsonDocument<JSON_BUFFER_SIZE> gDoc;

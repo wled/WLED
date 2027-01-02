@@ -1,4 +1,5 @@
 #include "fastled_slim.h"
+#include "../../../const.h" // IRAM_ATTR_8266
 
 // Code originally from FastLED version 3.6.0. Optimized for WLED use by @dedehai
 // Licensed unter MIT license, see LICENSE.txt for details
@@ -7,7 +8,7 @@
 // this does the same as the FastLED hsv2rgb_rainbow function but with 16bit hue and optimizations for use with CRGB as well as CRGBW
 // note: this function is used when converting CHSV->CRGB or CHSV32->CRGBW by assignment or constructor, there is no need to call it explicitly
 // note: white channel is cleared to 0 for RGBW so CRGBW(CHSV32()) does not leave garbage data, set white explicitly afterwards if needed
-__attribute__((optimize("O2"))) void hsv2rgb_rainbow(uint16_t h, uint8_t s, uint8_t v, uint8_t* rgbdata, bool isRGBW) {
+__attribute__((optimize("O2"))) void IRAM_ATTR_8266 hsv2rgb_rainbow(uint16_t h, uint8_t s, uint8_t v, uint8_t* rgbdata, bool isRGBW) {
   uint8_t hue = h>>8;
   uint8_t sat = s;
   uint32_t val = v;

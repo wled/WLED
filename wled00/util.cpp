@@ -5,6 +5,7 @@
 #ifdef ESP8266
 #include "user_interface.h" // for bootloop detection
 #include <Hash.h>            // for SHA1 on ESP8266
+#include <umm_malloc/umm_heap_select.h> // for HeapSelectIram
 #else
 #include <Update.h>
 // for rtc_get_reset_reason()
@@ -586,23 +587,23 @@ uint16_t crc16(const unsigned char* data_p, size_t length) {
 // Generates a 16-bit "sawtooth" wave at a given BPM, with BPM specified in Q8.8 fixed-point format:
 // for 120 BPM it would be 120*256 = 30720. If you just want to specify "120", use beat16() or beat8().
 // timebase is the time offset of the wave from strip.now, the effect time that sync and the JSON "tb" move
-uint16_t beat88(uint16_t beats_per_minute_88, uint32_t timebase) {
+uint16_t IRAM_ATTR_8266 beat88(uint16_t beats_per_minute_88, uint32_t timebase) {
   return ((strip.now - timebase) * beats_per_minute_88 * 280) >> 16;
 }
 
 // Generates a 16-bit "sawtooth" wave at a given BPM
-uint16_t beat16(uint16_t beats_per_minute, uint32_t timebase) {
+uint16_t IRAM_ATTR_8266 beat16(uint16_t beats_per_minute, uint32_t timebase) {
   if (beats_per_minute < 256) beats_per_minute <<= 8;
   return beat88(beats_per_minute, timebase);
 }
 
 /// Generates an 8-bit "sawtooth" wave at a given BPM
-uint8_t beat8(uint16_t beats_per_minute, uint32_t timebase) {
+uint8_t IRAM_ATTR_8266 beat8(uint16_t beats_per_minute, uint32_t timebase) {
   return beat16(beats_per_minute, timebase) >> 8;
 }
 
 // Generates a 16-bit sine wave at a given BPM that oscillates within a given range. see fastled for details.
-uint16_t beatsin88_t(uint16_t beats_per_minute_88, uint16_t lowest, uint16_t highest, uint32_t timebase, uint16_t phase_offset) {
+uint16_t IRAM_ATTR_8266 beatsin88_t(uint16_t beats_per_minute_88, uint16_t lowest, uint16_t highest, uint32_t timebase, uint16_t phase_offset) {
   uint16_t beat = beat88(beats_per_minute_88, timebase);
   uint16_t beatsin = (sin16_t( beat + phase_offset) + 32768);
   uint16_t rangewidth = highest - lowest;
@@ -612,7 +613,7 @@ uint16_t beatsin88_t(uint16_t beats_per_minute_88, uint16_t lowest, uint16_t hig
 }
 
 // Generates a 16-bit sine wave at a given BPM that oscillates within a given range. see fastled for details.
-uint16_t beatsin16_t(uint16_t beats_per_minute, uint16_t lowest, uint16_t highest, uint32_t timebase, uint16_t phase_offset) {
+uint16_t IRAM_ATTR_8266 beatsin16_t(uint16_t beats_per_minute, uint16_t lowest, uint16_t highest, uint32_t timebase, uint16_t phase_offset) {
   uint16_t beat = beat16(beats_per_minute, timebase);
   uint16_t beatsin = sin16_t(beat + phase_offset) + 32768;
   uint16_t rangewidth = highest - lowest;
@@ -622,7 +623,7 @@ uint16_t beatsin16_t(uint16_t beats_per_minute, uint16_t lowest, uint16_t highes
 }
 
 // Generates an 8-bit sine wave at a given BPM that oscillates within a given range. see fastled for details.
-uint8_t beatsin8_t(uint16_t beats_per_minute, uint8_t lowest, uint8_t highest, uint32_t timebase, uint8_t phase_offset) {
+uint8_t IRAM_ATTR_8266 beatsin8_t(uint16_t beats_per_minute, uint8_t lowest, uint8_t highest, uint32_t timebase, uint8_t phase_offset) {
   uint8_t beat = beat8(beats_per_minute, timebase);
   uint8_t beatsin = sin8_t(beat + phase_offset);
   uint8_t rangewidth = highest - lowest;
@@ -990,6 +991,16 @@ void *allocate_buffer(size_t size, uint32_t type) {
   }
   else
   #endif
+  #if defined(ESP8266) && defined(MMU_IRAM_HEAP)
+  // ESP8266 with PIO_FRAMEWORK_ARDUINO_MMU_CACHE16_IRAM48_SECHEAP_SHARED: IRAM not used by code is a secondary heap.
+  // It only supports 32-bit access (byte access is emulated by the exception handler and very slow), so use it only for
+  // buffers accessed as whole words. These allocations don't use DRAM, so no free heap check is needed. Falls back to DRAM.
+  if (type & BFRALLOC_NOBYTEACCESS) {
+    HeapSelectIram ephemeral;
+    buffer = malloc(size);
+  }
+  if (!buffer)
+  #endif
   #if !defined(BOARD_HAS_PSRAM)
   buffer = d_malloc(size);
   #else
@@ -1258,7 +1269,7 @@ int32_t perlin1D_raw(uint32_t x, bool is16bit) {
 }
 
 // 2D Perlin noise function that returns a value in range of -20633 to 20629
-int32_t perlin2D_raw(uint32_t x, uint32_t y, bool is16bit) {
+int32_t IRAM_ATTR_8266 perlin2D_raw(uint32_t x, uint32_t y, bool is16bit) {
   int32_t x0 = x >> 16;
   int32_t y0 = y >> 16;
   int32_t x1 = x0 + 1;
@@ -1290,7 +1301,7 @@ int32_t perlin2D_raw(uint32_t x, uint32_t y, bool is16bit) {
 }
 
 // 3D Perlin noise function that returns a value in range of -16788 to 16381
-int32_t perlin3D_raw(uint32_t x, uint32_t y, uint32_t z, bool is16bit) {
+int32_t IRAM_ATTR_8266 perlin3D_raw(uint32_t x, uint32_t y, uint32_t z, bool is16bit) {
   int32_t x0 = x >> 16;
   int32_t y0 = y >> 16;
   int32_t z0 = z >> 16;

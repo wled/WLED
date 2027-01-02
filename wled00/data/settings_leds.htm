@@ -147,7 +147,7 @@
 			chipID = c;		// chip/platformID - 0 = ESP8266, 1 = ESP32, 2 = C3, 3 = S2, 4 = S3, 5 = C5, 6 = C6, 7 = C61, 8 = P4
 			maxPB = p;		// maxPB - max LEDs per bus
 			maxM  = m;		// maxM - max LED memory
-			maxL  = l;		// maxL - max LEDs (will serve to determine ESP >1664 == ESP32)
+			maxL  = l;		// maxL - max LEDs (use chipID to determine the platform)
 			maxCO = o;		// maxCO - max Color Order mappings
 			maxD  = di;		// maxD - max digital channels (RMT + PARHW + BB), per-platform values are WLED_MAX_* in const.h
 			maxRMT = r;		// maxRMT - max RMT channels, per-platform values are WLED_MAX_RMT_CHANNELS in const.h
@@ -498,7 +498,7 @@
 				gId("dig"+n+"c").style.display = (isAna(t) || isHub75(t)) ? "none":"inline";              // hide count for analog
 				gId("dig"+n+"r").style.display = (isVir(t)) ? "none":"inline";              // hide reversed for virtual
 				gId("dig"+n+"s").style.display = (isVir(t) || isAna(t) || isHub75(t)) ? "none":"inline";  // hide skip 1st for virtual & analog
-				gId("dig"+n+"f").style.display = (isDig(t) || (isPWM(t) && maxL>2048)) ? "inline":"none"; // hide refresh (PWM hijacks reffresh for dithering on ESP32)
+				gId("dig"+n+"f").style.display = (isDig(t) || (isPWM(t) && !is8266() && !isS2())) ? "inline":"none"; // hide refresh (PWM hijacks reffresh for dithering on ESP32)
 				gId("dig"+n+"a").style.display = busHasWhite(n,t) ? "inline":"none";        // auto calculate white
 				gId("dig"+n+"l").style.display = (isD2P(t) || isPWM(t)) ? "inline":"none";  // bus clock speed / PWM speed (relative) (not On/Off)
 				gId("rev"+n).innerHTML = isAna(t) ? "Inverted output":"Reversed";           // change reverse text for analog else (rotated 180°)

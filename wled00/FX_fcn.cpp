@@ -890,7 +890,7 @@ bool Segment::isPixelClipped(int i, uint8_t style) const {
   return false;
 }
 
-void WLED_O2_ATTR Segment::setPixelColor(int i, uint32_t col) const
+void WLED_O2_ATTR IRAM_ATTR_8266 Segment::setPixelColor(int i, uint32_t col) const
 {
   if (!isActive() || i < 0) return; // not active or invalid index
 #ifndef WLED_DISABLE_2D
@@ -1095,7 +1095,7 @@ void Segment::setPixelColor(float i, uint32_t col, bool aa) const
 }
 #endif
 
-uint32_t WLED_O2_ATTR Segment::getPixelColor(int i) const
+uint32_t WLED_O2_ATTR IRAM_ATTR_8266 Segment::getPixelColor(int i) const
 {
   if (!isActive() || i < 0) return 0; // not active or invalid index
 
@@ -1299,7 +1299,7 @@ uint32_t Segment::color_wheel(uint8_t pos) const {
  * @param pbri Value to scale the brightness of the returned color by. Default is 255. (no scaling)
  * @returns Single color from palette
  */
-uint32_t Segment::color_from_palette(uint16_t i, bool mapping, bool moving, uint8_t mcol, uint8_t pbri) const {
+uint32_t IRAM_ATTR_8266 Segment::color_from_palette(uint16_t i, bool mapping, bool moving, uint8_t mcol, uint8_t pbri) const {
   uint32_t color = getCurrentColor(mcol);
   // default palette or no RGB support on segment
   if ((palette == 0 && mcol < NUM_COLORS) || !_isRGB) {

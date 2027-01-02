@@ -362,8 +362,8 @@ void BusDigital::setStatusPixel(uint32_t c) {
 
 // TODO: this function may still need some optimization, making better use of the new bus architecture
 // Note: using WLED_O2_ATTR makes this function ~7% faster at the expense of 600 bytes of flash
-// Note: there is no benefit of putting this in IRAM: IRAM: 34.2fps, no IRAM: 34.3fps
-void BusDigital::setPixelColor(unsigned pix, uint32_t c) {
+// Note: there is no benefit of putting this in IRAM: IRAM: 34.2fps, no IRAM: 34.3fps (except on ESP8266 with 16K cache, see IRAM_ATTR_8266)
+void IRAM_ATTR_8266 BusDigital::setPixelColor(unsigned pix, uint32_t c) {
   if (!_valid) return;
   const unsigned globalPix = pix + _start;
   if (_reversed) pix = _len - pix -1;
@@ -403,6 +403,7 @@ void BusDigital::setPixelColor(unsigned pix, uint32_t c) {
 }
 
 // returns lossly restored color from bus
+// note: without global pixel buffer, segment blending reads back every pixel (all blend modes except opaque "top")
 uint32_t IRAM_ATTR BusDigital::getPixelColor(unsigned pix) const {
   if (!_valid) return 0;
   const unsigned globalPix = pix + _start;
@@ -431,7 +432,7 @@ size_t BusDigital::getBusSize() const {
   return sizeof(BusDigital) + (isOk() && _busPtr ? _busPtr->getEncodeBufferSize() + _busPtr->getFramingDataSize() : 0);  // does not include common I2S DMA buffer
 }
 
-uint32_t BusDigital::restoreColorLossy(uint32_t c, uint8_t restoreBri) const {
+uint32_t IRAM_ATTR_8266 BusDigital::restoreColorLossy(uint32_t c, uint8_t restoreBri) const {
   // Undo linear brightness & ABL scaling in post-gamma space before gamma32inv()
   if (restoreBri < 255) {
     uint8_t* chan = (uint8_t*) &c;
@@ -1624,7 +1625,7 @@ void BusManager::setSegmentCCT(int16_t cct, bool allowWBCorrection) {
   Bus::setCCT(cct);
 }
 
-uint32_t BusManager::getPixelColor(unsigned pix) {
+uint32_t IRAM_ATTR_8266 BusManager::getPixelColor(unsigned pix) {
   for (auto &bus : busses) {
     if (!bus->containsPixel(pix)) continue;
     return bus->getPixelColor(pix - bus->getStart());

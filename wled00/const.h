@@ -595,9 +595,22 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define NTP_PACKET_SIZE 48       // size of NTP receive buffer
 #define NTP_MIN_PACKET_SIZE 48   // min expected size - NTP v4 allows for "extended information" appended to the standard fields
 
+// ESP8266: no global pixel buffer (4 bytes per LED), segments are blended directly into the bus buffers
+#if defined(ESP8266) && !defined(WLED_DISABLE_GLOBAL_PIXELBUFFER)
+  #define WLED_DISABLE_GLOBAL_PIXELBUFFER
+#endif
+
+// ESP8266 with IRAM heap (PIO_FRAMEWORK_ARDUINO_MMU_CACHE16_IRAM48_SECHEAP_SHARED): the global JSON buffer goes to the IRAM heap
+// (see wled.h), unless WLED_DISABLE_JSON_IN_IRAM is defined. This frees ~10k of DRAM, so some memory limits are raised.
+#if defined(ESP8266) && defined(MMU_IRAM_HEAP) && !defined(BOARD_HAS_PSRAM) && !defined(WLED_DISABLE_JSON_IN_IRAM)
+  #define WLED_ESP8266_JSON_IN_IRAM
+#endif
+
 //maximum number of rendered LEDs - this does not have to match max. physical LEDs, e.g. if there are virtual busses
 #ifndef MAX_LEDS
-  #ifdef ESP8266
+  #if defined(WLED_ESP8266_JSON_IN_IRAM)
+    #define MAX_LEDS 2048 // JSON buffer is in IRAM, leaves more heap for LEDs (2048 = 64x32 matrix)
+  #elif defined(ESP8266)
     #define MAX_LEDS 1536 //can't rely on memory limit to limit this to 1536 LEDs
   #elif defined(CONFIG_IDF_TARGET_ESP32S2)
     #define MAX_LEDS 2048 //due to memory constraints S2
@@ -610,7 +623,9 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 
 // maximum total memory that can be used for bus-buffers and pixel buffers
 #ifndef MAX_LED_MEMORY
-  #ifdef ESP8266
+  #if defined(WLED_ESP8266_JSON_IN_IRAM)
+    #define MAX_LED_MEMORY (10*1024) // JSON buffer is in IRAM: 2k more for bus and segment buffers
+  #elif defined(ESP8266)
     #define MAX_LED_MEMORY (8*1024)
   #else
     #if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32C5) || defined(CONFIG_IDF_TARGET_ESP32C61)
@@ -697,7 +712,9 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #endif
 
 // minimum heap size required to process web requests: try to keep free heap above this value
-#ifdef ESP8266
+#if defined(WLED_ESP8266_JSON_IN_IRAM)
+  #define MIN_HEAP_SIZE (11*1024) // JSON buffer is in IRAM: keep more heap free for a reliable UI
+#elif defined(ESP8266)
   #define MIN_HEAP_SIZE (9*1024)
 #else
   #define MIN_HEAP_SIZE (15*1024) // WLED allocation functions (util.cpp) try to keep this much contiguous heap free for other tasks
@@ -821,6 +838,14 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
   #define IRAM_ATTR_YN
 #else
   #define IRAM_ATTR_YN IRAM_ATTR
+#endif
+
+// hot per-pixel functions that only go to IRAM on ESP8266 builds with 48K IRAM / 16K flash cache: the small cache leads to
+// thrashing in effect loops. Not needed with 32K cache (and there is no IRAM left), other platforms are not affected
+#if defined(ESP8266) && defined(MMU_IRAM_SIZE) && (MMU_IRAM_SIZE > 0x8000) && !defined(WLED_SAVE_IRAM)
+  #define IRAM_ATTR_8266 IRAM_ATTR
+#else
+  #define IRAM_ATTR_8266
 #endif
 
 #define WLED_O2_ATTR __attribute__((optimize("O2")))
