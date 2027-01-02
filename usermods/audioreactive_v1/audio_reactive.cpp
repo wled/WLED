@@ -274,6 +274,7 @@ static float fftAddAvg(int from, int to) {
 void FFTcode(void * parameter)
 {
   DEBUGSR_PRINT("FFT started on core: "); DEBUGSR_PRINTLN(xPortGetCoreID());
+  vTaskDelay(pdMS_TO_TICKS(350)); // after power-on, INMP441 needs ~300ms of clock signal until its output has settled (zeros, then a large offset), I2S buffers hold another 46ms. Waiting here does not delay boot-up
 #ifdef UM_AUDIOREACTIVE_USE_ARDUINO_FFT
   // allocate FFT buffers on first call
   if (valFFT == nullptr) valFFT = (float*) calloc(samplesFFT, sizeof(float));
@@ -1360,7 +1361,6 @@ class AudioReactive : public Usermod {
 
 #ifdef ARDUINO_ARCH_ESP32
 
-      delay(100);         // Give that poor microphone some time to setup.
       useBandPassFilter = false; // filter cuts lowest and highest frequency bands from FFT result (use on very noisy mic inputs)
       useMicFilter = true;       // filter fixes aliasing to base & highest frequency bands and reduces noise floor (recommended for all mic inputs)
 
@@ -1379,26 +1379,22 @@ class AudioReactive : public Usermod {
         case 1:
           DEBUGSR_PRINT("AR: Generic I2S Microphone - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE);
-          delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin);
           break;
         case 2:
           DEBUGSR_PRINTLN("AR: ES7243 Microphone (right channel only).");
           audioSource = new ES7243(SAMPLE_RATE, BLOCK_SIZE);
-          delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin, mclkPin);
           break;
         case 3:
           DEBUGSR_PRINT("AR: SPH0645 Microphone - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new SPH0654(SAMPLE_RATE, BLOCK_SIZE);
-          delay(100);
           audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin);
           break;
         case 4:
           DEBUGSR_PRINT("AR: Generic I2S Microphone with Master Clock - "); DEBUGSR_PRINTLN(I2S_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE, 1.0f/24.0f);
           useMicFilter = false; // I2S with Master Clock is mostly used for line-in, skip sample filtering
-          delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin, mclkPin);
           break;
         #if defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S3)  // PDM is only supported on S3 and classic esp32
@@ -1406,7 +1402,6 @@ class AudioReactive : public Usermod {
           DEBUGSR_PRINT("AR: Generic PDM Microphone - "); DEBUGSR_PRINTLN(I2S_PDM_MIC_CHANNEL_TEXT);
           audioSource = new I2SSource(SAMPLE_RATE, BLOCK_SIZE, 1.0f/4.0f);
           useBandPassFilter = true;  // this reduces the noise floor on SPM1423 from 5% Vpp (~380) down to 0.05% Vpp (~5)
-          delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin);
           break;
         #endif
@@ -1414,7 +1409,6 @@ class AudioReactive : public Usermod {
           DEBUGSR_PRINTLN("AR: ES8388 Source");
           audioSource = new ES8388Source(SAMPLE_RATE, BLOCK_SIZE);
           useMicFilter = false;
-          delay(100);
           if (audioSource) audioSource->initialize(i2swsPin, i2ssdPin, i2sckPin, mclkPin);
           break;
 
@@ -1423,7 +1417,6 @@ class AudioReactive : public Usermod {
         case 0:
           DEBUGSR_PRINTLN("AR: Analog Microphone (left channel only).");
           audioSource = new AdcContinuousSource(SAMPLE_RATE, samplesFFT); // note: ADCmanager uses 128byte blocks internally, we need to pass the number of samples we want per readSamples()
-          delay(100);
           useBandPassFilter = true;  // PDM bandpass filter seems to help for bad quality analog
           if (audioSource) audioSource->initialize(audioPin);
           break;
@@ -1444,8 +1437,6 @@ class AudioReactive : public Usermod {
           enabled = false;
         break;
       }
-      delay(250); // give microphone enough time to initialise
-
       if (!audioSource && (dmType != SR_DMTYPE_NETWORK_ONLY)) enabled = false;// audio failed to initialise
 #endif
       if (enabled) onUpdateBegin(false);                 // create FFT task, and initialize network

@@ -122,6 +122,7 @@ bool writeObjectToFile(const char* file, const char* key, const JsonDocument* co
 bool readObjectFromFileUsingId(const char* file, uint16_t id, JsonDocument* dest, const JsonDocument* filter = nullptr);
 bool readObjectFromFile(const char* file, const char* key, JsonDocument* dest, const JsonDocument* filter = nullptr);
 void updateFSInfo();
+int findLastNumberedFile(const char* prefix);
 size_t getFsBytesUsed();
 size_t getFsBytesTotal();
 void closeFile();
@@ -129,7 +130,29 @@ inline bool writeObjectToFileUsingId(const String &file, uint16_t id, const Json
 inline bool writeObjectToFile(const String &file, const char* key, const JsonDocument* content) { return writeObjectToFile(file.c_str(), key, content); };
 inline bool readObjectFromFileUsingId(const String &file, uint16_t id, JsonDocument* dest, const JsonDocument* filter = nullptr) { return readObjectFromFileUsingId(file.c_str(), id, dest); };
 inline bool readObjectFromFile(const String &file, const char* key, JsonDocument* dest, const JsonDocument* filter = nullptr) { return readObjectFromFile(file.c_str(), key, dest); };
-bool readNextIntFromFile(File &f, int &value); // helper for reading ledmaps
+// reads a file in blocks, a lot faster than using File directly for single characters (e.g. in deserializeJson()). Starts at the current file position
+struct BufferedFileReader {
+  File* file; // must stay valid while reading
+  uint8_t buf[64]; // on stack, keep small for ESP8266
+  int pos = 0, len = 0;
+  explicit BufferedFileReader(File& f) : file(&f) {}
+  int peek() {
+    if (pos >= len) { len = file->read(buf, sizeof(buf)); pos = 0; }
+    return len > 0 ? buf[pos] : -1;
+  }
+  int read() {
+    const int c = peek();
+    if (c >= 0) pos++;
+    return c;
+  }
+  bool available() { return peek() >= 0; }
+  size_t readBytes(char* dest, size_t length) {
+    size_t count = 0;
+    for (int c; count < length && (c = read()) >= 0; count++) dest[count] = c;
+    return count;
+  }
+};
+bool readNextIntFromFile(BufferedFileReader &f, int &value); // helper for reading ledmaps
 bool copyFile(const char* src_path, const char* dst_path);
 bool backupFile(const char* filename);
 bool restoreFile(const char* filename);

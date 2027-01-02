@@ -1,4 +1,7 @@
 #include "wled.h"
+#ifdef ARDUINO_ARCH_ESP32
+#include "esp_littlefs.h"
+#endif
 
 /*
  * Utility for SPIFFS filesystem
@@ -360,8 +363,9 @@ bool readObjectFromFile(const char* file, const char* key, JsonDocument* dest, c
   }
 
   DeserializationError jsonErr = DeserializationError::Ok;
-  if (filter) jsonErr = deserializeJson(*dest, f, DeserializationOption::Filter(*filter));
-  else        jsonErr = deserializeJson(*dest, f);
+  BufferedFileReader reader(f);
+  if (filter) jsonErr = deserializeJson(*dest, reader, DeserializationOption::Filter(*filter));
+  else        jsonErr = deserializeJson(*dest, reader);
 
   f.close();
   DEBUGFS_PRINTF("Read, took %lu ms\n", millis() - s);
@@ -377,7 +381,7 @@ bool readObjectFromFile(const char* file, const char* key, JsonDocument* dest, c
 // reads until it finds "-" or a number char, converts the number, reads until ',' (discarded) or ']' (kept for next call)
 // returns false when the array terminator ']' or EOF is reached without a valid number
 // sets value to -1 if not a number, discards garbage values following a valid number
-bool readNextIntFromFile(File &f, int &value) {
+bool readNextIntFromFile(BufferedFileReader &f, int &value) {
   value = 0;
   bool foundDigit = false;
   bool negative = false;
@@ -418,14 +422,31 @@ bool readNextIntFromFile(File &f, int &value) {
 
 void updateFSInfo() {
   #ifdef ARDUINO_ARCH_ESP32
-    fsBytesTotal = WLED_FS.totalBytes();
-    fsBytesUsed = WLED_FS.usedBytes();
+    esp_littlefs_info("spiffs", &fsBytesTotal, &fsBytesUsed); // totalBytes() and usedBytes() would each scan the whole FS. "spiffs" is the default partition label
   #else
     FSInfo fsi;
     WLED_FS.info(fsi);
     fsBytesUsed  = fsi.usedBytes;
     fsBytesTotal = fsi.totalBytes;
   #endif
+}
+
+// returns the highest number of all files named "/<prefix><number>...", -1 if there are none. Searches the directory only once, each call to exists() does so too
+int findLastNumberedFile(const char* prefix) {
+  int last = -1;
+  const size_t prefixLen = strlen(prefix);
+  #ifdef ESP8266
+  Dir root = WLED_FS.openDir("/");
+  while (root.next()) {
+    const String name = root.fileName();
+  #else
+  File root = WLED_FS.open("/");
+  for (String name = root.getNextFileName(); name.length() > 0; name = root.getNextFileName()) {
+  #endif
+    const char* fileName = name.c_str() + (name[0] == '/');
+    if (strncmp(fileName, prefix, prefixLen) == 0) last = max(last, atoi(fileName + prefixLen));
+  }
+  return last;
 }
 
 
@@ -625,7 +646,8 @@ bool validateJsonFile(const char* filename) {
   File file = WLED_FS.open(filename, "r");
   if (!file) return false;
   StaticJsonDocument<0> doc, filter; // https://arduinojson.org/v6/how-to/validate-json/
-  bool result = deserializeJson(doc, file, DeserializationOption::Filter(filter)) == DeserializationError::Ok;
+  BufferedFileReader reader(file);
+  bool result = deserializeJson(doc, reader, DeserializationOption::Filter(filter)) == DeserializationError::Ok;
   file.close();
   if (!result) {
     DEBUG_PRINTF_P("Invalid JSON file %s\n", filename);

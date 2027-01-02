@@ -755,10 +755,11 @@ void enumerateLedmaps() {
   StaticJsonDocument<64> filter;
   filter["n"] = true;
   ledMaps = 1;
+  const int lastLedmap = findLastNumberedFile("ledmap"); // skip slow exists() calls for higher numbers
   for (size_t i=1; i<WLED_MAX_LEDMAPS; i++) {
     char fileName[33] = "/";
     sprintf_P(fileName+1, s_ledmap_tmpl, i);
-    bool isFile = WLED_FS.exists(fileName);
+    bool isFile = (int)i <= lastLedmap && WLED_FS.exists(fileName);
 
     #ifndef ESP8266
     if (ledmapNames[i-1]) { //clear old name

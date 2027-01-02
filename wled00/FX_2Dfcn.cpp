@@ -85,9 +85,10 @@ void WS2812FX::setUpMatrix() {
         if (f) {
           gapTable = static_cast<int8_t*>(p_malloc(matrixSize));
           if (gapTable) {
+            BufferedFileReader reader(f);
             int value;
             unsigned count = 0;
-            while (count < matrixSize && readNextIntFromFile(f, value)) {
+            while (count < matrixSize && readNextIntFromFile(reader, value)) {
               gapTable[count++] = (int8_t)constrain(value, -1, 1);
             }
             if (count < matrixSize) { // incomplete gap file, ignore it so below loop does not read OOB

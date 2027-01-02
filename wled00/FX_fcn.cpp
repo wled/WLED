@@ -2388,8 +2388,9 @@ bool WS2812FX::deserializeMap(unsigned n) {
     unsigned numPhy = 0;
     File f = WLED_FS.open(fileName, "r");
     if (f && f.find("\"map\"")) {
+      BufferedFileReader reader(f);
       int value;
-      while (entries++ < matrixSize && readNextIntFromFile(f, value)) {
+      while (entries++ < matrixSize && readNextIntFromFile(reader, value)) {
         if (value >= 0 && value < (int)_length) numPhy++; // valid physical pixel entry
       }
       f.seek(0); // go back to the start of the file (closing and re-opening is slow)
@@ -2408,8 +2409,9 @@ bool WS2812FX::deserializeMap(unsigned n) {
         numPhy = 0; // reset
         unsigned mapindex = 0;
         if (f && f.find("\"map\"")) { // advance to "map", readNextIntFromFile discards any chars up to the first number
+          BufferedFileReader reader(f);
           int value;
-          while (mapindex < mapSize && readNextIntFromFile(f, value)) {
+          while (mapindex < mapSize && readNextIntFromFile(reader, value)) {
             if (value < 0 || value >= _length) value = 0xFFFF; // set out of range mappings to unused
             customMappingTable[mapindex++] = (uint16_t)value;
             //if (value < 0xFFFF) numPhy++; // count valid physical pixel entries (needed for auto-trailing only, see below)
@@ -2450,9 +2452,10 @@ bool WS2812FX::deserializeMap(unsigned n) {
       DEBUG_PRINTF_P("ledmap allocated: %uB\n", sizeof(uint16_t)*mapSize);
       File f = WLED_FS.open(fileName, "r");
       if (f && f.find("\"map\"")) { // advance to "map", readNextIntFromFile discards any chars up to the first number
+        BufferedFileReader reader(f);
         int value;
         unsigned mapindex = 0;
-        while (mapindex < mapSize && readNextIntFromFile(f, value)) {
+        while (mapindex < mapSize && readNextIntFromFile(reader, value)) {
           if (value < 0 || value >= _length) value = 0xFFFF; // prevent integer wrap around
           customMappingTable[mapindex++] = (uint16_t)value;
         }
