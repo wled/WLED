@@ -65,9 +65,9 @@ bool deserializeConfig(JsonObject doc, bool fromFS) {
   JsonObject nw = doc["nw"];
 #ifndef WLED_DISABLE_ESPNOW
   CJSON(enableESPNow, nw["espnow"]);
-  linked_remotes.clear();
   JsonVariant lrem = nw["linked_remote"];
-  if (!lrem.isNull()) {
+  if (!lrem.isNull()) { // keep current remotes if not present (partial /json/cfg update)
+    linked_remotes.clear();
      if (lrem.is<JsonArray>()) {
       for (size_t i = 0; i < lrem.size(); i++) {
         std::array<char, 13> entry{};
