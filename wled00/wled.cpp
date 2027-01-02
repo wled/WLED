@@ -240,6 +240,7 @@ void WLED::loop()
     doInitBusses = false;
     DEBUG_PRINTLN("Re-init busses.");
     bool aligned = strip.checkSegmentAlignment(); //see if old segments match old bus(ses)
+    enumerateLedmaps();
     strip.finalizeInit(); // will create buses and also load default ledmap if present
     if (aligned) strip.makeAutoSegments();
     else strip.fixInvalidSegments();
@@ -483,8 +484,6 @@ void WLED::setup()
   }
 
   handleBootLoop(); // check for bootloop and take action (requires WLED_FS)
-  initPresetsFile();
-  updateFSInfo();
 
   // generate module IDs must be done before AP setup
   escapedMac = WiFi.macAddress();
@@ -544,6 +543,16 @@ void WLED::setup()
     handlePlaylist(); // handle playlist if preset queued one
     handlePresets();  // handle presets again to give a chance for anything queued by the boot preset or playlist
   }
+  showFirstFrame(); // light up before WiFi is started, as that takes 100-300ms
+
+  // slow file system work that the startup light state does not depend on (each FS lookup takes 2-5ms)
+  initPresetsFile();
+  updateFSInfo();
+  // for the lack of better place enumerate ledmaps here
+  // if we do it in json.cpp (serializeInfo()) we are getting flashes on LEDs
+  // unfortunately this means we do not get updates after uploads
+  // the other option is saving UI settings which will cause enumeration
+  enumerateLedmaps();
   
   if (strcmp(multiWiFi[0].clientSSID, DEFAULT_CLIENT_SSID) == 0 && !configBackupExists())
     showWelcomePage = true;
@@ -691,6 +700,23 @@ void WLED::beginStrip()
 
   strip.setTransition(transitionDelayDefault);  // restore default transition time
   colorUpdated(CALL_MODE_INIT); // apply color & initiate transition, do not send notification
+}
+
+// output the startup state during setup() instead of waiting for the first loop()
+// only if it is static: a transition or effect would visibly stall while WiFi is started
+void WLED::showFirstFrame()
+{
+  if (bri == 0 || strip.getTransition() > 0) return;
+  for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
+    const Segment& seg = strip.getSegment(i);
+    if (seg.isActive() && seg.on && seg.mode != FX_MODE_STATIC) return;
+  }
+  handleOnOff();   // switch on relay (if any) before sending LED data
+  strip.service();
+  // let digital outputs finish sending, file system access and WiFi startup may corrupt the data
+  constexpr unsigned long maxSendTime = 100; // ms, enough for more than 3000 RGB LEDs on one output
+  const unsigned long sendStart = millis();
+  while (strip.isUpdating() && millis() - sendStart < maxSendTime) delay(1);
 }
 
 void WLED::initAP(bool resetAP)

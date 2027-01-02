@@ -927,6 +927,7 @@ public:
   void reset();
 
   void beginStrip();
+  void showFirstFrame();
   void handleConnection();
   void initAP(bool resetAP = false);
   void initConnection();
